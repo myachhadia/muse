@@ -2,3 +2,16 @@ muse-ui-upgrade/muse.local.json
 rack/local-config.js
 .DS_Store
 __pycache__/
+
+# Secrets and local Worker state. Examples are safe to commit.
+.env
+.env.*
+!.env.example
+!**/.env.example
+.dev.vars
+**/.dev.vars
+!**/.dev.vars.example
+node_modules/
+.wrangler/
+dist/
+*.tsbuildinfo

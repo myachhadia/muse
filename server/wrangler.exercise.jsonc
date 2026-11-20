@@ -1,0 +1,24 @@
+{
+  // Local exercise only. Do not deploy this file.
+  // It omits global_fetch_strictly_public so `wrangler dev` can reach a
+  // loopback mock of Supabase. Production wrangler.jsonc keeps that flag.
+  "name": "muse-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "ISSUER": "http://127.0.0.1:8787",
+    "MCP_SERVER_URL": "http://127.0.0.1:8787/mcp"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+  }
+}

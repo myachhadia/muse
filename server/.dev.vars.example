@@ -1,0 +1,9 @@
+# Copy to server/.dev.vars for `wrangler dev`. Never commit .dev.vars.
+# These are placeholders. The Worker validates Supabase access tokens.
+# It does not store passwords and it must not receive a service-role key.
+
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=your-anon-key
+
+# Optional HS256 fallback. Leave unset when the project publishes a JWKS.
+# SUPABASE_JWT_SECRET=

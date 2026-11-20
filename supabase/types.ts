@@ -1,0 +1,125 @@
+/**
+ * Shared contract for the Muse Worker and the later web app.
+ * Unknown prices, stock, and reviews stay unknown. Nothing here is a payment.
+ */
+
+export interface Money {
+  amount: string;
+  currency: string;
+}
+
+export type ItemSource = "user" | "affiliate";
+
+/** A product the signed-in person added, or a later affiliate row. */
+export interface UserItem {
+  id: string;
+  source: ItemSource;
+  /** Null for items the person added. Reserved for a later affiliate feed id. */
+  external_id: string | null;
+  url: string;
+  title: string;
+  /** Null means the price is unknown. */
+  price: Money | null;
+  image_url: string | null;
+  brand_name: string | null;
+  created_at: string;
+}
+
+export interface TasteSummary {
+  summary: string;
+  updated_at: string | null;
+}
+
+export interface Brand {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface Style {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface Dismissal {
+  id: string;
+  item_id: string;
+  reason: string;
+  created_at: string;
+}
+
+/** Stored row. There is no charge, order id, or card column. */
+export interface PurchaseRecordRow {
+  id: string;
+  item_id: string;
+  note: string;
+  recorded_at: string;
+  kind: "approval";
+}
+
+/**
+ * Tool response for a purchase note. The false fields are not stored.
+ * They tell the caller this record did not place an order or take payment.
+ */
+export interface PurchaseRecord extends PurchaseRecordRow {
+  order_placed: false;
+  payment_captured: false;
+}
+
+export interface ClosetItem {
+  id: string;
+  item_id: string | null;
+  purchase_record_id: string | null;
+  title: string;
+  url: string | null;
+  note: string;
+  created_at: string;
+}
+
+export interface StorefrontItem extends UserItem {
+  saved: boolean;
+  stock: null;
+  reviews: null;
+  rating: null;
+  buyable: { ok: false; reason: "availability_unknown" };
+}
+
+export interface Storefront {
+  taste_summary: string;
+  brands: string[];
+  styles: string[];
+  items: StorefrontItem[];
+  notes: {
+    price: "null means unknown";
+    stock: "unknown";
+    reviews: "unknown";
+    buyable: "false until suitable-size availability is known";
+    retailer_page: "opening the link is not a purchase";
+  };
+}
+
+/** Later feed. Slice 1 has no client and does not download retailer photos. */
+export interface AffiliateOffer {
+  externalId: string;
+  url: string;
+  title: string;
+  price: Money | null;
+  imageUrl: string | null;
+}
+
+/**
+ * Later feed client. It must not write taste, brands, styles, saves,
+ * dismissals, purchase records, closet rows, or approvals.
+ */
+export interface AffiliateFeed {
+  pull(input: { brand?: string; style?: string }): Promise<readonly AffiliateOffer[]>;
+}
+
+/**
+ * Later payment provider. Slice 1 does not call this.
+ * Purchases happen on retailer sites. Muse does not capture cards.
+ */
+export interface PaymentProvider {
+  readonly name: "stripe";
+}
