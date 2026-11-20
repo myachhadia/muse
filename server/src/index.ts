@@ -1,0 +1,141 @@
+import {
+  AuthorizationError,
+  insufficientScope,
+  OAuthAuthorizationServer,
+  OAuthError,
+  OAuthResourceServer,
+} from "@cloudflare/workers-oauth-provider";
+import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
+import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
+import { affiliateFeed, paymentProvider } from "./seams.ts";
+import { assertSupabaseConfigured, refreshSupabaseSession, type AuthProps } from "./supabase-auth.ts";
+
+const SCOPES = ["muse:read", "muse:write", "offline_access"];
+let servers: { auth: OAuthAuthorizationServer<Env>; resource: OAuthResourceServer<Env, AuthProps> } | undefined;
+
+function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: OAuthResourceServer<Env, AuthProps> } {
+  if (servers) return servers;
+  const auth = new OAuthAuthorizationServer<Env>({
+    issuer: env.ISSUER,
+    resources: [env.MCP_SERVER_URL],
+    scopesSupported: SCOPES,
+    clientIdMetadataDocumentEnabled: true,
+    clientRegistrationEndpoint: "/oauth/register",
+    accessTokenTTL: 10 * 60,
+    allowPrivateUseRedirectUris: true,
+    tokenExchangeCallback: async (options) => {
+      if (options.grantType !== "refresh_token") return;
+      try {
+        assertSupabaseConfigured(options.env);
+        const refreshed = await refreshSupabaseSession({
+          supabaseUrl: options.env.SUPABASE_URL,
+          anonKey: options.env.SUPABASE_ANON_KEY,
+          jwtSecret: options.env.SUPABASE_JWT_SECRET,
+          props: options.props as AuthProps,
+        });
+        if (refreshed === options.props) return;
+        return { newProps: refreshed };
+      } catch (error) {
+        console.error(JSON.stringify({ message: "supabase refresh failed", error: error instanceof Error ? error.message : "error" }));
+        throw new OAuthError("invalid_grant", { description: "Supabase session is no longer valid" });
+      }
+    },
+  });
+  const resource = new OAuthResourceServer<Env, AuthProps>({
+    resourceMetadata: {
+      resource: env.MCP_SERVER_URL,
+      authorization_servers: [env.ISSUER],
+    },
+    requiredScopes: ["muse:read"],
+    validateToken: (workerEnv) => (resourceUrl, token) => auth.validateToken(resourceUrl, token, workerEnv),
+    handler: {
+      async fetch(request, workerEnv, ctx) {
+        if (!ctx.auth.scope.includes("muse:read")) return insufficientScope(ctx.auth, ["muse:read"]);
+        if (request.method === "POST") {
+          const body = await readLimitedJson(request);
+          if (body === "too-big") return new Response("Payload too large", { status: 413 });
+          if (needsWrite(body) && !ctx.auth.scope.includes("muse:write")) {
+            return insufficientScope(ctx.auth, ["muse:read", "muse:write"]);
+          }
+        }
+        return runWithEnv(workerEnv, () => mcpHandler(request, workerEnv, ctx));
+      },
+    },
+  });
+  servers = { auth, resource };
+  return servers;
+}
+
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  console.log(JSON.stringify({ message: "request", method: request.method, path }));
+  const { auth, resource } = getServers(env);
+  if (path === "/mcp" || path.startsWith("/.well-known/oauth-protected-resource")) {
+    return resource.fetch(request, env, ctx);
+  }
+  if (path === "/" && request.method === "GET") {
+    return Response.json(
+      {
+        name: "muse-mcp",
+        mcp: "/mcp",
+        payments: paymentProvider() === null ? "not_configured" : "configured",
+        affiliate_feed: affiliateFeed() === null ? "not_configured" : "configured",
+      },
+      { headers: { "cache-control": "no-store" } },
+    );
+  }
+  const oauth = auth.getOAuthApi(env);
+  if (path === "/authorize") return handleAuthorize(request, env, oauth);
+  if (path === "/login") return handleLogin(request, env);
+  if (path === "/callback") return handleCallback(request, env, oauth);
+  return auth.fetch(request, env, ctx);
+}
+
+async function readLimitedJson(request: Request): Promise<unknown | "too-big"> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > 262_144) return "too-big";
+  const text = await request.clone().text();
+  if (text.length > 262_144) return "too-big";
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    try {
+      return await route(request, env, ctx);
+    } catch (error) {
+      if (error instanceof AuthorizationError) {
+        if (error.redirectTo) return Response.redirect(error.redirectTo, 302);
+        return new Response(error.description, { status: 400, headers: { "cache-control": "no-store" } });
+      }
+      console.error(JSON.stringify({ message: "request failed", error: error instanceof Error ? error.message : "error" }));
+      return new Response("Something went wrong", { status: 500, headers: { "cache-control": "no-store" } });
+    }
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(
+      (async () => {
+        try {
+          const result = await getServers(env).auth.purgeExpiredData(env);
+          console.log(JSON.stringify({
+            message: "purged oauth storage",
+            cron: controller.cron,
+            grantsChecked: result.grantsChecked,
+            grantsPurged: result.grantsPurged,
+            tokensChecked: result.tokensChecked,
+            tokensPurged: result.tokensPurged,
+            done: result.done,
+          }));
+        } catch (error) {
+          console.error(JSON.stringify({ message: "oauth purge failed", error: error instanceof Error ? error.message : "error" }));
+        }
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;

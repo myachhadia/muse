@@ -4,6 +4,7 @@
 import contextlib
 import io
 import json
+import os
 import pathlib
 import threading
 import unittest
@@ -162,6 +163,198 @@ class RelayTest(unittest.TestCase):
             upstream.shutdown()
             upstream.server_close()
             upstream_thread.join(timeout=2)
+            for path in sorted(root.rglob("*"), reverse=True):
+                if path.is_file():
+                    path.unlink()
+                else:
+                    path.rmdir()
+            if root.exists():
+                root.rmdir()
+
+
+class AccountRouteTest(unittest.TestCase):
+    def test_catalog_json_and_fixture_account(self):
+        root = pathlib.Path(__file__).resolve().parent / "_account_route_test"
+        if root.exists():
+            for path in sorted(root.rglob("*"), reverse=True):
+                if path.is_file():
+                    path.unlink()
+                else:
+                    path.rmdir()
+        rack = root / "rack"
+        rack.mkdir(parents=True)
+        secret = "fixture-password-do-not-store"
+        catalog = {
+            "products": [{
+                "id": "piece",
+                "name": "Tee",
+                "remote_image": {"url": "https://cdn.example/tee.jpg"},
+                "remote_images": [{"url": "https://cdn.example/tee-2.jpg"}],
+            }],
+            "training_references": [{
+                "id": "ref",
+                "remote_image": {"url": "https://cdn.example/ref.jpg"},
+            }],
+        }
+        (rack / "catalog.js").write_text(
+            "var MUSE_CATALOG = " + json.dumps(catalog) + ";\n",
+            encoding="utf-8",
+        )
+        (rack / "index.html").write_text("<!doctype html><title>MUSE</title>", encoding="utf-8")
+        relay = serve.make_server(root / "missing-local.json", rack, None)
+        thread = start(relay)
+        stderr = io.StringIO()
+        previous = {
+            "SUPABASE_URL": os.environ.get("SUPABASE_URL"),
+            "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY"),
+        }
+        os.environ["SUPABASE_URL"] = "https://your-project.supabase.co"
+        os.environ["SUPABASE_ANON_KEY"] = "your-anon-key"
+        try:
+            port = relay.server_address[1]
+            with contextlib.redirect_stderr(stderr):
+                status, payload, headers = request(port, "GET", "/catalog.json")
+                public_status, public_payload, _public_headers = request(port, "GET", "/catalog.json?public=1")
+                config_status, config_payload, _config_headers = request(port, "GET", "/account-config.json")
+                denied, denied_body, _denied_headers = request(
+                    port,
+                    "POST",
+                    "/auth/v1/token?grant_type=password",
+                    body=b"grant_type=password&email=a%40example.com&password=",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                signed, signed_body, _signed_headers = request(
+                    port,
+                    "POST",
+                    "/auth/v1/token?grant_type=password",
+                    body=("grant_type=password&email=a%40example.com&password=" + secret).encode("utf-8"),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                other, other_body, _other_headers = request(
+                    port,
+                    "POST",
+                    "/auth/v1/token?grant_type=password",
+                    body=b"grant_type=password&email=b%40example.com&password=different",
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+            self.assertEqual(status, 200)
+            self.assertTrue(any(name.lower() == "content-type" and value.startswith("application/json") for name, value in headers))
+            self.assertFalse(payload.startswith(b"var "))
+            parsed = json.loads(payload.decode("utf-8"))
+            self.assertEqual(parsed["products"][0]["remote_image"]["url"], "https://cdn.example/tee.jpg")
+            self.assertEqual(public_status, 200)
+            public = json.loads(public_payload.decode("utf-8"))
+            self.assertNotIn("remote_image", public["products"][0])
+            self.assertNotIn("remote_images", public["products"][0])
+            self.assertNotIn("remote_image", public["training_references"][0])
+            config = json.loads(config_payload.decode("utf-8"))
+            self.assertEqual(config_status, 200)
+            self.assertEqual(config["mode"], "fixture")
+            self.assertEqual(config["payments"], "not_configured")
+            self.assertEqual(config["affiliate_feed"], "not_configured")
+            self.assertEqual(config["anonKey"], "fixture-anon")
+            self.assertNotIn("service_role", config_payload.decode("utf-8"))
+            self.assertEqual(denied, 400)
+            self.assertNotIn(secret.encode(), denied_body)
+            session = json.loads(signed_body.decode("utf-8"))
+            self.assertEqual(signed, 200)
+            self.assertNotIn(secret.encode(), signed_body)
+            self.assertNotIn(secret, stderr.getvalue())
+            self.assertTrue(session["access_token"].startswith("fixture."))
+            self.assertNotIn("password", session)
+            token = session["access_token"]
+            user_headers = {
+                "Content-Type": "application/json",
+                "apikey": "fixture-anon",
+                "authorization": "Bearer " + token,
+                "prefer": "return=representation",
+            }
+            with contextlib.redirect_stderr(stderr):
+                created, created_body, _created_headers = request(
+                    port,
+                    "POST",
+                    "/rest/v1/items",
+                    body=json.dumps({
+                        "source": "affiliate",
+                        "url": "https://shop.example/tee",
+                        "title": "Tee",
+                        "price_amount": None,
+                        "price_currency": None,
+                        "image_url": None,
+                        "brand_name": None,
+                        "stripe": "tok_secret",
+                        "password": secret,
+                        "order_placed": True,
+                    }).encode("utf-8"),
+                    headers=user_headers,
+                )
+                purchased, purchased_body, _purchased_headers = request(
+                    port,
+                    "POST",
+                    "/rest/v1/purchase_records",
+                    body=json.dumps({
+                        "item_id": json.loads(created_body.decode("utf-8"))[0]["id"],
+                        "note": "Approved",
+                        "kind": "charge",
+                        "card": "4242",
+                    }).encode("utf-8"),
+                    headers=user_headers,
+                )
+                other_headers = {
+                    "apikey": "fixture-anon",
+                    "authorization": "Bearer " + json.loads(other_body.decode("utf-8"))["access_token"],
+                }
+                hidden, hidden_body, _hidden_headers = request(
+                    port, "GET", "/rest/v1/items?select=id,title", headers=other_headers
+                )
+            item = json.loads(created_body.decode("utf-8"))[0]
+            self.assertEqual(created, 201)
+            self.assertEqual(item["source"], "user")
+            self.assertIsNone(item["external_id"])
+            self.assertNotIn("stripe", item)
+            self.assertNotIn("password", item)
+            self.assertNotIn("order_placed", item)
+            self.assertNotIn(secret.encode(), created_body)
+            purchase = json.loads(purchased_body.decode("utf-8"))[0]
+            self.assertEqual(purchased, 201)
+            self.assertEqual(purchase["kind"], "approval")
+            self.assertEqual(purchase["note"], "Approved")
+            self.assertNotIn("card", purchase)
+            self.assertEqual(hidden, 200)
+            self.assertEqual(json.loads(hidden_body.decode("utf-8")), [])
+            self.assertNotIn(secret, stderr.getvalue())
+            os.environ["SUPABASE_URL"] = "https://project.supabase.co"
+            os.environ["SUPABASE_ANON_KEY"] = "service_role-secret"
+            blocked, blocked_body, _blocked_headers = request(port, "GET", "/account-config.json")
+            blocked_config = json.loads(blocked_body.decode("utf-8"))
+            self.assertEqual(blocked, 200)
+            self.assertEqual(blocked_config["mode"], "fixture")
+            self.assertNotIn(b"service_role-secret", blocked_body)
+            os.environ["SUPABASE_ANON_KEY"] = "anon-public-key"
+            live, live_body, _live_headers = request(port, "GET", "/account-config.json")
+            live_config = json.loads(live_body.decode("utf-8"))
+            self.assertEqual(live, 200)
+            self.assertEqual(live_config["mode"], "supabase")
+            self.assertEqual(live_config["supabaseUrl"], "https://project.supabase.co")
+            self.assertEqual(live_config["anonKey"], "anon-public-key")
+            self.assertEqual(live_config["payments"], "not_configured")
+            closed, _closed_body, _closed_headers = request(
+                port,
+                "POST",
+                "/auth/v1/token?grant_type=password",
+                body=b"grant_type=password&email=a%40example.com&password=x",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+            self.assertEqual(closed, 404)
+        finally:
+            for name, value in previous.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            relay.shutdown()
+            relay.server_close()
+            thread.join(timeout=2)
             for path in sorted(root.rglob("*"), reverse=True):
                 if path.is_file():
                     path.unlink()

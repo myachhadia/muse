@@ -1,0 +1,36 @@
+{
+  // Muse MCP, slice 1. Local URLs below are for `wrangler dev` only.
+  // Before a real deploy, set ISSUER and MCP_SERVER_URL to the public https
+  // origin (MCP_SERVER_URL includes /mcp), create the KV namespace, and put
+  // Supabase values in secrets. Do not deploy this slice from CI.
+  "name": "muse-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "vars": {
+    "ISSUER": "http://127.0.0.1:8787",
+    "MCP_SERVER_URL": "http://127.0.0.1:8787/mcp"
+  },
+  // Placeholder id so `wrangler dev --local` can simulate KV without an account.
+  // Replace it with `npx wrangler kv namespace create OAUTH_KV` before deploy.
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ],
+  "triggers": {
+    "crons": ["15 4 * * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  }
+}

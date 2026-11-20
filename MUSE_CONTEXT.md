@@ -8,7 +8,7 @@ Read `README.md`, then this context, then `muse-ui-upgrade/GROK_BUILD_REFINEMENT
 ## Purpose and deliverable
 MUSE is Mya's own original personal clothing storefront, curated by Muse. Muse proposes candidates; Mya explores, filters, saves, queues or dismisses, visits retailers, explicitly confirms purchases, and may add them to a closet. Do not impersonate a retailer or copy its branding.
 
-Current output is the existing self-contained offline HTML DESIGN PACK at `docs/muse-design-pack.html`. Four tabs: Overview; Interactive UI; Features/Data/Integration; Phased PR Plan. No backend or deployment now; architecture/authentication remain proposed, not implemented.
+Current output includes the design pack at `docs/muse-design-pack.html` and the local rack. The rack signs in with Supabase Auth and stores saves, dismissals, purchase notes, and closet rows in the same per-user tables the MCP server uses. A purchase note does not place an order or take payment. Stripe is not connected. Do not deploy from this slice.
 
 Use the six observed real reference pieces in `muse-ui-upgrade/REAL_PRODUCT_EXAMPLES.json` and the six associated photos in its `assets/` folder. Resolve catalog image paths relative to `muse-ui-upgrade/`, not the project root. These are style references, not verified buyable offers or live sync. Prices intentionally null; stock unknown. Any synthetic edge-case scenario must be clearly labeled and separate from real-product facts. Inline assets/data/CSS/JS into the final one-file HTML; no runtime network dependencies.
 

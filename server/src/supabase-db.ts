@@ -1,0 +1,256 @@
+import type { Brand, ClosetItem, Dismissal, Money, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
+import { NotFoundError, QueryError, type ItemPatch, type NewItem, type UserDb } from "./db.ts";
+
+interface ItemRow {
+  id: string;
+  source: "user" | "affiliate";
+  external_id: string | null;
+  url: string;
+  title: string;
+  price_amount: string | number | null;
+  price_currency: string | null;
+  image_url: string | null;
+  brand_name: string | null;
+  created_at: string;
+}
+
+const itemSelect =
+  "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,created_at";
+
+export interface SupabaseDbOptions {
+  supabaseUrl: string;
+  anonKey: string;
+  accessToken: string;
+  fetchImpl?: typeof fetch;
+}
+
+export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
+  const base = options.supabaseUrl.replace(/\/$/, "");
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}): Promise<T> {
+    const headers = new Headers();
+    headers.set("apikey", options.anonKey);
+    headers.set("authorization", `Bearer ${options.accessToken}`);
+    headers.set("accept", "application/json");
+    if (init.body !== undefined) headers.set("content-type", "application/json");
+    if (init.prefer) headers.set("prefer", init.prefer);
+    const response = await fetchImpl(new URL(`/rest/v1/${path}`, base), {
+      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      let code = `http_${response.status}`;
+      if (text) {
+        try {
+          const payload = JSON.parse(text) as { message?: string; code?: string };
+          if (payload.message === "item_not_found") throw new NotFoundError("Item");
+          if (payload.message === "purchase_not_found") throw new NotFoundError("Purchase record");
+          if (typeof payload.code === "string" && payload.code.length < 40) code = payload.code;
+        } catch (error) {
+          if (error instanceof NotFoundError) throw error;
+        }
+      }
+      console.error(JSON.stringify({ message: "supabase query failed", status: response.status, code }));
+      throw new QueryError(response.status, code);
+    }
+    return (text ? JSON.parse(text) : null) as T;
+  }
+
+  function one<T>(rows: T[]): T {
+    const row = rows[0];
+    if (!row) throw new QueryError(502, "empty_result");
+    return row;
+  }
+
+  return {
+    async getProfile() {
+      const rows = await rest<{ taste_summary: string; updated_at: string }[]>(
+        "profiles?select=taste_summary,updated_at",
+      );
+      return rows[0] ?? null;
+    },
+    async upsertProfile(summary) {
+      const rows = await rest<{ taste_summary: string; updated_at: string }[]>(
+        "profiles?on_conflict=user_id",
+        {
+          body: { taste_summary: summary },
+          prefer: "resolution=merge-duplicates,return=representation",
+        },
+      );
+      return one(rows);
+    },
+    async listBrands() {
+      return rest<Brand[]>("brands?select=id,name,created_at&order=name.asc");
+    },
+    async insertBrand(name) {
+      return one(await rest<Brand[]>("brands", { body: { name }, prefer: "return=representation" }));
+    },
+    async deleteBrand(id) {
+      const rows = await rest<Brand[]>(`brands?id=eq.${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        prefer: "return=representation",
+      });
+      return rows.length > 0;
+    },
+    async listStyles() {
+      return rest<Style[]>("styles?select=id,name,created_at&order=name.asc");
+    },
+    async insertStyle(name) {
+      return one(await rest<Style[]>("styles", { body: { name }, prefer: "return=representation" }));
+    },
+    async deleteStyle(id) {
+      const rows = await rest<Style[]>(`styles?id=eq.${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        prefer: "return=representation",
+      });
+      return rows.length > 0;
+    },
+    listItems() {
+      return rest<ItemRow[]>(`items?select=${itemSelect}&order=created_at.desc`).then((rows) => rows.map(toItem));
+    },
+    async findItemById(id) {
+      const rows = await rest<ItemRow[]>(`items?select=${itemSelect}&id=eq.${encodeURIComponent(id)}`);
+      return rows[0] ? toItem(rows[0]) : null;
+    },
+    async findItemByUrl(url) {
+      const rows = await rest<ItemRow[]>(`items?select=${itemSelect}&url=eq.${encodeURIComponent(url)}`);
+      return rows[0] ? toItem(rows[0]) : null;
+    },
+    async insertItem(input) {
+      const rows = await rest<ItemRow[]>("items", {
+        body: itemBody(input),
+        prefer: "return=representation",
+      });
+      return toItem(one(rows));
+    },
+    async updateItem(id, patch) {
+      const rows = await rest<ItemRow[]>(`items?id=eq.${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: patchBody(patch),
+        prefer: "return=representation",
+      });
+      return toItem(one(rows));
+    },
+    listSaves() {
+      return rest<{ item_id: string; created_at: string }[]>("saves?select=item_id,created_at");
+    },
+    async insertSave(itemId) {
+      try {
+        await rest("saves", { body: { item_id: itemId }, prefer: "return=minimal" });
+      } catch (error) {
+        if (error instanceof QueryError && error.status === 409) return;
+        throw error;
+      }
+    },
+    listDismissals() {
+      return rest<Dismissal[]>("dismissals?select=id,item_id,reason,created_at");
+    },
+    async upsertDismissal(itemId, reason) {
+      const existing = await rest<Dismissal[]>(
+        `dismissals?select=id,item_id,reason,created_at&item_id=eq.${encodeURIComponent(itemId)}`,
+      );
+      if (existing[0]) {
+        const rows = await rest<Dismissal[]>(`dismissals?id=eq.${encodeURIComponent(existing[0].id)}`, {
+          method: "PATCH",
+          body: { reason },
+          prefer: "return=representation",
+        });
+        return one(rows);
+      }
+      return one(
+        await rest<Dismissal[]>("dismissals", {
+          body: { item_id: itemId, reason },
+          prefer: "return=representation",
+        }),
+      );
+    },
+    async insertPurchase(itemId, note) {
+      return one(
+        await rest<PurchaseRecordRow[]>("purchase_records", {
+          body: { item_id: itemId, note, kind: "approval" },
+          prefer: "return=representation",
+        }),
+      );
+    },
+    async findPurchase(id) {
+      const rows = await rest<{ id: string }[]>(`purchase_records?select=id&id=eq.${encodeURIComponent(id)}`);
+      return rows[0] ?? null;
+    },
+    listCloset() {
+      return rest<ClosetItem[]>(
+        "closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc",
+      );
+    },
+    async insertCloset(input) {
+      return one(
+        await rest<ClosetItem[]>("closet_items", {
+          body: {
+            title: input.title,
+            url: input.url,
+            note: input.note,
+            item_id: input.item_id,
+            purchase_record_id: input.purchase_record_id,
+          },
+          prefer: "return=representation",
+        }),
+      );
+    },
+  };
+}
+
+function itemBody(input: NewItem): Record<string, unknown> {
+  return {
+    source: "user",
+    external_id: null,
+    url: input.url,
+    title: input.title,
+    image_url: input.image_url,
+    brand_name: input.brand_name,
+    ...priceColumns(input.price),
+  };
+}
+
+function patchBody(patch: ItemPatch): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (patch.title !== undefined) body.title = patch.title;
+  if (patch.image_url !== undefined) body.image_url = patch.image_url;
+  if (patch.brand_name !== undefined) body.brand_name = patch.brand_name;
+  if (patch.price !== undefined) Object.assign(body, priceColumns(patch.price));
+  return body;
+}
+
+function priceColumns(price: Money | null): { price_amount: string | null; price_currency: string | null } {
+  if (price === null) return { price_amount: null, price_currency: null };
+  return { price_amount: price.amount, price_currency: price.currency };
+}
+
+export function formatAmount(value: string | number): string {
+  const text = String(value);
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) throw new QueryError(502, "bad_price");
+  const fraction = match[2] ?? "";
+  if (fraction.length > 2 && /[1-9]/.test(fraction.slice(2))) throw new QueryError(502, "bad_price");
+  return `${match[1]}.${fraction.padEnd(2, "0").slice(0, 2)}`;
+}
+
+function toItem(row: ItemRow): UserItem {
+  const price =
+    row.price_amount == null || row.price_currency == null
+      ? null
+      : { amount: formatAmount(row.price_amount), currency: row.price_currency };
+  return {
+    id: row.id,
+    source: row.source,
+    external_id: row.external_id,
+    url: row.url,
+    title: row.title,
+    price,
+    image_url: row.image_url,
+    brand_name: row.brand_name,
+    created_at: row.created_at,
+  };
+}

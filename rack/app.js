@@ -1,7 +1,8 @@
 (function () {
   "use strict";
   var KEY = "muse.rack.local.v1";
-  var CATALOG = window.MUSE_CATALOG;
+  var CATALOG = window.MUSE_CATALOG || null;
+  var addedPieces = [];
 
   function isGone(p) {
     return !!(p && p.status === "gone");
@@ -930,29 +931,65 @@
     if (line) line.textContent = state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "";
   }
 
+  function catalogRequestUrl() {
+    var local = location.hostname === "127.0.0.1" || location.hostname === "localhost" || location.protocol === "file:";
+    return local ? "catalog.json" : "catalog.json?public=1";
+  }
+
+  function adoptCatalog(catalog) {
+    CATALOG = catalog;
+    window.MUSE_CATALOG = catalog;
+    FACTS = {};
+    (CATALOG.products || []).forEach(function (p) { if (p && p.id) FACTS[p.id] = p; });
+    addedPieces.forEach(function (p) { FACTS[p.id] = p; });
+    ORDER = addedPieces.map(function (p) { return p.id; }).concat(listedIds(CATALOG));
+  }
+
+  function loadCatalogScript() {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "catalog.js?ts=" + Date.now();
+      script.onload = function () {
+        script.remove();
+        if (window.MUSE_CATALOG && window.MUSE_CATALOG.products) resolve(window.MUSE_CATALOG);
+        else reject(new Error("catalog"));
+      };
+      script.onerror = function () {
+        script.remove();
+        reject(new Error("catalog"));
+      };
+      document.body.appendChild(script);
+    });
+  }
+
+  function loadCatalog() {
+    if (window.MUSE_CATALOG && window.MUSE_CATALOG.products) return Promise.resolve(window.MUSE_CATALOG);
+    var url = catalogRequestUrl() + (catalogRequestUrl().indexOf("?") === -1 ? "?" : "&") + "ts=" + Date.now();
+    return fetch(url, { cache: "no-store" }).then(function (response) {
+      if (!response.ok) throw new Error("catalog");
+      var type = response.headers.get("content-type") || "";
+      if (type.indexOf("json") === -1) throw new Error("catalog");
+      return response.json();
+    }).catch(function () {
+      return loadCatalogScript();
+    });
+  }
+
   function reloadCatalog() {
     if (catalogReloading) return;
     catalogReloading = true;
-    var script = document.createElement("script");
-    script.src = "catalog.js?ts=" + Date.now();
-    script.onload = function () {
+    var previous = window.MUSE_CATALOG;
+    window.MUSE_CATALOG = null;
+    loadCatalog().then(function (catalog) {
       catalogReloading = false;
-      if (window.MUSE_CATALOG) {
-        CATALOG = window.MUSE_CATALOG;
-        ORDER = listedIds(CATALOG);
-        FACTS = {};
-        (CATALOG.products || []).forEach(function (p) { FACTS[p.id] = p; });
-      }
-      script.remove();
+      adoptCatalog(catalog);
       say("Catalog reloaded.");
       render();
-    };
-    script.onerror = function () {
+    }, function () {
       catalogReloading = false;
-      script.remove();
+      window.MUSE_CATALOG = previous;
       say("The catalog file did not reload.");
-    };
-    document.body.appendChild(script);
+    });
   }
 
   function rememberPurchase(productId, label) {
@@ -1023,6 +1060,7 @@
   function relLabel(p) {
     if (p.relationship === "user_owned") return "Owned favorite";
     if (p.relationship === "user_liked_reference") return "Liked reference";
+    if (p.relationship === "user_added") return "Added by you";
     return p.relationship;
   }
 
@@ -1032,6 +1070,7 @@
 
   function liveLoved(p) {
     if (!p || isProposal(p) || p.reference_only === true) return false;
+    if (p.relationship === "user_added") return safeStoreUrl(p.product_url);
     if (p.relationship !== "user_owned" && p.relationship !== "user_liked_reference") return false;
     return safeStoreUrl(p.product_url) && finiteAmount(p.price) != null;
   }
@@ -1096,6 +1135,7 @@
   function undoPurchase(productId) {
     if (!isPurchased(productId)) return;
     appendPurchaseUndo(productId);
+    syncClosetRemove(productId);
     state.purchaseApprovals = (state.purchaseApprovals || []).filter(function (row) { return row.productId !== productId; });
     if (state.manualPurchases) {
       for (var i = state.manualPurchases.length - 1; i >= 0; i--) {
@@ -1122,6 +1162,8 @@
       return;
     }
     var before = Object.keys(state.dismissed || {});
+    var previousSaved = state.saved;
+    var previousDismissed = state.dismissed;
     var data = JSON.parse(state.undo.data);
     state.saved = data.saved;
     state.dismissed = data.dismissed;
@@ -1133,6 +1175,7 @@
       if (!state.dismissed[id]) appendFeedback(id, "undismiss", [], "");
     });
     persist();
+    syncUndo(previousSaved, previousDismissed);
     say("Undone.");
     render();
   }
@@ -2584,6 +2627,8 @@
     );
     var utils = h("div", { class: "utilities" });
     utils.append(
+      h("button", { type: "button", class: "texty", "data-action": "add-piece", text: "Add a piece" }),
+      h("button", { type: "button", class: "texty", "data-action": "open-account", text: accountLabel() }),
       h("button", {
         type: "button",
         class: "menu-btn",
@@ -2651,6 +2696,8 @@
     if (closetCount) closetCount.textContent = String(Object.keys(closetMap()).length);
     var bag = document.getElementById("bag-count");
     if (bag) bag.textContent = String(state.bag.length);
+    var accountBtn = document.querySelector("[data-action='open-account']");
+    if (accountBtn) accountBtn.textContent = accountLabel();
     var catNav = document.getElementById("cat-nav");
     if (catNav) catNav.hidden = currentView !== "discover";
     syncScanRow();
@@ -3095,6 +3142,7 @@
     if (!piece || isPurchased(id)) return;
     appendPurchaseEvent(id, reasons, note, size);
     rememberPurchase(id);
+    syncPurchase(id, reasons, note, size);
     say("Purchased " + piece.name + ". Muse is not placing an order.");
   }
 
@@ -3103,6 +3151,7 @@
     if (!piece || inCloset(id)) return;
     appendPurchaseEvent(id, reasons, note, size);
     rememberPurchase(id, "Added " + piece.name);
+    syncPurchase(id, reasons, note, size);
     say("Added " + piece.name + " to the closet.");
     dismissDrawer();
     go("#store/closet");
@@ -3114,6 +3163,7 @@
     remember("Dismissed " + piece.name);
     state.dismissed[id] = { reasons: [], note: "" };
     appendFeedback(id, "dismiss", [], "");
+    syncDismiss(id);
     say("Dismissed " + piece.name + ".");
   }
 
@@ -3243,6 +3293,7 @@
     dismissDrawer();
     appendPurchaseEvent(productId, [], "", cardSize(byId(productId)));
     rememberPurchase(productId, "Added " + byId(productId).name);
+    syncPurchase(productId, [], "", cardSize(byId(productId)));
     say("Added to the closet.");
     go("#store/closet");
   }
@@ -3250,6 +3301,7 @@
   function removeFromCloset(productId) {
     if (!inCloset(productId)) return;
     appendClosetRemove(productId);
+    syncClosetRemove(productId);
     say("Removed from the closet.");
     if (ui.drawerId === productId) fillDrawer();
     if (currentView === "closet") render();
@@ -3337,9 +3389,11 @@
       if (state.saved[id]) {
         delete state.saved[id];
         persist();
+        syncSave(id, false);
       } else {
         state.saved[id] = true;
         appendFeedback(id, "save", [], "");
+        syncSave(id, true);
       }
       say((state.saved[id] ? "Saved " : "Removed ") + byId(id).name + ".");
       render();
@@ -3372,12 +3426,23 @@
       syncFeedback();
     } else if (action === "export-feedback") {
       exportFeedback();
+    } else if (action === "open-account") {
+      openAccount(t);
+    } else if (action === "close-account") {
+      document.getElementById("account").close();
+    } else if (action === "sign-out") {
+      signOutAccount();
+    } else if (action === "add-piece") {
+      openAddPiece(t);
+    } else if (action === "close-add-piece") {
+      document.getElementById("add-piece").close();
     } else if (action === "undo") {
       doUndo();
     } else if (action === "restore") {
       remember("Restored " + byId(id).name);
       delete state.dismissed[id];
       appendFeedback(id, "undismiss", [], "");
+      syncRestore(id);
       say("Restored " + byId(id).name + ".");
       render();
     } else if (action === "note-choice") {
@@ -3573,6 +3638,7 @@
       } else if (state.dismissed[id] && (reasons.length || note)) {
         state.dismissed[id] = { reasons: reasons, note: note };
         appendFeedback(id, "dismiss", reasons, note);
+        syncDismiss(id);
         say("Reason saved.");
       }
       document.getElementById("modal").close();
@@ -3585,6 +3651,10 @@
       document.getElementById("mark").close();
       dismissDrawer();
       go("#store/discover");
+    } else if (e.target.id === "account-form") {
+      submitAccount();
+    } else if (e.target.id === "add-piece-form") {
+      submitAddPiece();
     } else if (e.target.id === "scan-form") {
       if (!scanReady()) return;
       var payload = readScanForm();
@@ -4289,7 +4359,7 @@
         var p = byId(pid);
         return { price: p.price, rating: p.reviews.rating, buyable: p.buyable_for_user, rel: p.relationship };
       })) === JSON.stringify(JSON.parse(factSnap).map(function (row) { return { price: row.price, rating: row.rating, buyable: row.buyable, rel: row.rel }; })));
-      check("no-signin", !document.querySelector("input[type='password'], [data-action='sign-in']") && document.body.textContent.indexOf("Sign in") === -1);
+      check("signin-does-not-pay", !!document.getElementById("account-password") && document.getElementById("account-copy").textContent.indexOf("does not store it") !== -1 && document.getElementById("account-copy").textContent.indexOf("take payment") !== -1 && !document.querySelector("input[autocomplete='cc-number'], iframe[src*='stripe']"));
       var css = "";
       Array.prototype.forEach.call(document.styleSheets, function (sheet) {
         try { Array.prototype.forEach.call(sheet.cssRules, function (rule) { css += rule.cssText; }); } catch (err) {}
@@ -4559,6 +4629,345 @@
     finishReport();
   }
 
+  var accountItemIds = {};
+  var accountClosetIds = {};
+  var applyingAccount = false;
+
+  function accountApi() {
+    return window.__museSessionApi || null;
+  }
+
+  function accountLabel() {
+    var api = accountApi();
+    return api && api.session() ? "Account" : "Sign in";
+  }
+
+  function withAccount(work) {
+    var api = accountApi();
+    if (INSTANT || applyingAccount || !api || !api.session()) return;
+    try {
+      var pending = work(api);
+      if (pending && pending.catch) {
+        pending.catch(function () {
+          say("The account did not save that. It is still on this page.");
+        });
+      }
+    } catch (err) {
+      say("The account did not save that. It is still on this page.");
+    }
+  }
+
+  function pieceBody(p) {
+    var amount = finiteAmount(p.price);
+    var currency = typeof p.currency === "string" && /^[A-Z]{3}$/.test(p.currency) ? p.currency : "USD";
+    var image = null;
+    if (p.source === "user" && p.relationship === "user_added" && p.remote_image && remoteUrlIsHttps(p.remote_image.url)) {
+      image = p.remote_image.url;
+    }
+    return {
+      url: p.product_url,
+      title: p.name,
+      price: amount == null ? null : { amount: amount, currency: currency },
+      image_url: image,
+      brand_name: p.brand || p.source_name || null
+    };
+  }
+
+  function syncSave(id, on) {
+    var p = byId(id);
+    if (!p || !p.product_url) return;
+    withAccount(function (api) {
+      if (on) {
+        return api.saveItem(pieceBody(p)).then(function (result) {
+          accountItemIds[id] = result.item.id;
+        });
+      }
+      var itemId = accountItemIds[id];
+      if (!itemId) return Promise.resolve();
+      return api.unsaveItem({ item_id: itemId });
+    });
+  }
+
+  function syncDismiss(id) {
+    var p = byId(id);
+    var row = state.dismissed[id];
+    if (!p || !row || !p.product_url) return;
+    var labels = dismissReasons(row).map(reasonLabel);
+    var body = pieceBody(p);
+    withAccount(function (api) {
+      return api.dismissItem({
+        url: body.url,
+        title: body.title,
+        price: body.price,
+        image_url: body.image_url,
+        brand_name: body.brand_name,
+        reason: window.MuseAccount.dismissalReason(labels, row.note)
+      }).then(function (result) {
+        accountItemIds[id] = result.item_id;
+      });
+    });
+  }
+
+  function syncRestore(id) {
+    withAccount(function (api) {
+      if (!accountItemIds[id]) return Promise.resolve();
+      return api.restoreItem(accountItemIds[id]);
+    });
+  }
+
+  function syncUndo(previousSaved, previousDismissed) {
+    var ids = {};
+    Object.keys(previousSaved || {}).forEach(function (id) { ids[id] = true; });
+    Object.keys(state.saved || {}).forEach(function (id) { ids[id] = true; });
+    Object.keys(previousDismissed || {}).forEach(function (id) { ids[id] = true; });
+    Object.keys(state.dismissed || {}).forEach(function (id) { ids[id] = true; });
+    Object.keys(ids).forEach(function (id) {
+      var wasSaved = !!(previousSaved && previousSaved[id]);
+      if (wasSaved !== !!state.saved[id]) syncSave(id, !!state.saved[id]);
+      var wasDismissed = !!(previousDismissed && previousDismissed[id]);
+      if (!wasDismissed && state.dismissed[id]) syncDismiss(id);
+      else if (wasDismissed && !state.dismissed[id]) syncRestore(id);
+    });
+  }
+
+  function syncPurchase(id, reasons, note, size) {
+    var p = byId(id);
+    if (!p || !p.product_url) return;
+    var parts = (reasons || []).slice();
+    if (size) parts.push("Size " + size);
+    if (note) parts.push(note);
+    var body = pieceBody(p);
+    withAccount(function (api) {
+      return api.recordPurchase({
+        url: body.url,
+        title: body.title,
+        price: body.price,
+        image_url: body.image_url,
+        brand_name: body.brand_name,
+        note: parts.join(". ").slice(0, 1000)
+      }).then(function (record) {
+        accountItemIds[id] = record.item_id;
+        return api.addClosetItem({
+          title: p.name,
+          url: safeStoreUrl(p.product_url) ? p.product_url : null,
+          note: record.note,
+          item_id: record.item_id,
+          purchase_record_id: record.id
+        });
+      }).then(function (closet) {
+        if (closet && closet.id) accountClosetIds[id] = closet.id;
+      });
+    });
+  }
+
+  function syncClosetRemove(id) {
+    withAccount(function (api) {
+      var closetId = accountClosetIds[id];
+      if (!closetId) return Promise.resolve();
+      return api.removeClosetItem(closetId).then(function () {
+        delete accountClosetIds[id];
+      });
+    });
+  }
+
+  function rememberAdded(piece) {
+    if (FACTS[piece.id]) return FACTS[piece.id];
+    addedPieces.unshift(piece);
+    FACTS[piece.id] = piece;
+    ORDER = addedPieces.map(function (row) { return row.id; }).concat(listedIds(CATALOG));
+    return piece;
+  }
+
+  function productForItem(item) {
+    var found = null;
+    ORDER.forEach(function (id) {
+      var piece = byId(id);
+      if (piece && piece.product_url === item.url) found = piece;
+    });
+    if (found) return found;
+    return rememberAdded(window.MuseAccount.userPiece({
+      id: "user-" + item.id,
+      url: item.url,
+      title: item.title,
+      price: item.price,
+      image_url: item.image_url,
+      brand_name: item.brand_name
+    }));
+  }
+
+  function applyAccountSnapshot(snapshot) {
+    if (!snapshot) return;
+    applyingAccount = true;
+    try {
+      var byItem = {};
+      (snapshot.items || []).forEach(function (item) {
+        var piece = productForItem(item);
+        accountItemIds[piece.id] = item.id;
+        byItem[item.id] = piece.id;
+      });
+      (snapshot.saves || []).forEach(function (row) {
+        var id = byItem[row.item_id];
+        if (id) state.saved[id] = true;
+      });
+      (snapshot.dismissals || []).forEach(function (row) {
+        var id = byItem[row.item_id];
+        if (id) state.dismissed[id] = { reasons: [], note: row.reason || "" };
+      });
+      (snapshot.purchases || []).forEach(function (row) {
+        var id = byItem[row.item_id];
+        if (id && !isPurchased(id)) appendPurchaseEvent(id, [], row.note || "", "");
+      });
+      (snapshot.closet || []).forEach(function (row) {
+        var id = row.item_id ? byItem[row.item_id] : "";
+        if (!id && row.url) {
+          ORDER.forEach(function (productId) {
+            var piece = byId(productId);
+            if (piece && piece.product_url === row.url) id = productId;
+          });
+        }
+        if (id) accountClosetIds[id] = row.id;
+        if (id && !inCloset(id)) appendPurchaseEvent(id, [], row.note || "", "");
+      });
+      persist();
+    } finally {
+      applyingAccount = false;
+    }
+    render();
+  }
+
+  function fillAccount() {
+    var api = accountApi();
+    var signed = api && api.session();
+    var fields = document.getElementById("account-fields");
+    var submit = document.getElementById("account-submit");
+    var signOut = document.getElementById("account-signout");
+    var signedIn = document.getElementById("account-signed-in");
+    var subscription = document.getElementById("account-subscription");
+    var fixture = document.getElementById("account-fixture");
+    var copy = document.getElementById("account-copy");
+    if (!fields) return;
+    fields.hidden = !!signed;
+    submit.hidden = !!signed;
+    signOut.hidden = !signed;
+    signedIn.hidden = !signed;
+    subscription.hidden = !signed;
+    if (fixture) fixture.hidden = !api || api.mode !== "fixture" || !!signed;
+    document.getElementById("account-error").textContent = "";
+    document.getElementById("account-email").required = !signed;
+    document.getElementById("account-password").required = !signed;
+    if (signed) {
+      document.getElementById("account-title").textContent = "Account";
+      signedIn.textContent = "Signed in as " + signed.email + ".";
+      copy.textContent = "Saves, dismissals, purchase notes, and the closet stay on this account. A purchase note does not place an order or take payment.";
+    } else if (api && api.mode === "fixture") {
+      document.getElementById("account-title").textContent = "Sign in";
+      copy.textContent = "This machine is using a local fixture. The password is discarded. Muse does not store it, place orders, or take payment.";
+    } else {
+      document.getElementById("account-title").textContent = "Sign in";
+      copy.textContent = "Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.";
+    }
+  }
+
+  function openAccount(opener) {
+    ui.accountOpener = opener || null;
+    fillAccount();
+    var dialog = document.getElementById("account");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openAddPiece(opener) {
+    ui.addOpener = opener || null;
+    document.getElementById("add-piece-error").textContent = "";
+    var dialog = document.getElementById("add-piece");
+    if (!dialog.open) dialog.showModal();
+    document.getElementById("piece-url").focus();
+  }
+
+  function submitAccount() {
+    var api = accountApi();
+    var error = document.getElementById("account-error");
+    if (!api) {
+      error.textContent = "Sign-in is not available on this page.";
+      return;
+    }
+    var email = document.getElementById("account-email").value;
+    var password = document.getElementById("account-password").value;
+    document.getElementById("account-password").value = "";
+    api.signIn(email, password).then(function () {
+      fillAccount();
+      render();
+      say("Signed in.");
+      return api.listState().then(applyAccountSnapshot);
+    }).catch(function () {
+      error.textContent = api.mode === "fixture" ? "That sign-in did not start." : "Supabase refused that sign-in.";
+    });
+  }
+
+  function signOutAccount() {
+    var api = accountApi();
+    if (api) api.signOut();
+    fillAccount();
+    say("Signed out. This page still shows what you did in this window.");
+    render();
+    document.getElementById("account").close();
+  }
+
+  function submitAddPiece() {
+    var error = document.getElementById("add-piece-error");
+    error.textContent = "";
+    if (!window.MuseAccount) {
+      error.textContent = "Adding a piece is not available on this page.";
+      return;
+    }
+    var price = document.getElementById("piece-price").value;
+    var image = document.getElementById("piece-image").value;
+    try {
+      var piece = window.MuseAccount.userPiece({
+        url: document.getElementById("piece-url").value,
+        title: document.getElementById("piece-title").value,
+        price: price,
+        image_url: image
+      });
+      if (byId(piece.id)) {
+        error.textContent = "That link is already on the rack.";
+        return;
+      }
+      rememberAdded(piece);
+      document.getElementById("add-piece-form").reset();
+      document.getElementById("add-piece").close();
+      withAccount(function (api) {
+        return api.addItem({
+          url: piece.product_url,
+          title: piece.name,
+          price: piece.price == null ? null : { amount: piece.price, currency: piece.currency },
+          image_url: piece.remote_image ? piece.remote_image.url : null
+        }).then(function (item) {
+          accountItemIds[piece.id] = item.id;
+        });
+      });
+      say(accountApi() && accountApi().session() ? ("Added " + piece.name + ".") : ("Added " + piece.name + ". Sign in to keep it on your account."));
+      go("#store/discover");
+    } catch (err) {
+      error.textContent = "Use an http or https link and a title. Leave price blank when it is unknown.";
+    }
+  }
+
+  function loadAccount() {
+    if (INSTANT || !window.MuseAccount) return;
+    if (window.MuseAccount.paymentProvider() !== null || window.MuseAccount.affiliateFeed() !== null) return;
+    fetch("account-config.json", { cache: "no-store" }).then(function (response) {
+      if (!response.ok) throw new Error("config");
+      return response.json();
+    }).then(function (config) {
+      if (!config || config.payments !== "not_configured" || config.affiliate_feed !== "not_configured") return;
+      var api = window.MuseAccount.create(config);
+      window.__museSessionApi = api;
+      if (document.getElementById("account") && document.getElementById("account").open) fillAccount();
+      if (api.restore()) return api.listState().then(applyAccountSnapshot);
+      render();
+    }).catch(function () {});
+  }
+
   function init() {
     if (!CATALOG || !CATALOG.products) {
       document.getElementById("store-root").textContent = "The local catalog is missing. In the Muse folder, run python3 rack/build.py and reload.";
@@ -4584,16 +4993,29 @@
     bindDialog(document.getElementById("modal"), "modalOpener");
     bindDialog(document.getElementById("mark"), "markOpener");
     bindDialog(document.getElementById("scan"), "scanOpener");
+    bindDialog(document.getElementById("account"), "accountOpener");
+    bindDialog(document.getElementById("add-piece"), "addOpener");
     window.addEventListener("hashchange", function () {
       if ((location.hash || "") === renderedHash) return;
       render();
     });
     render();
     loadFeedbackHandle();
+    loadAccount();
     window.__muse = { readyQuote: readyQuote, settle: settle, state: state, facts: FACTS };
     if (INSTANT) runSelfTest();
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
-  else init();
+  function boot() {
+    loadCatalog().then(function (catalog) {
+      adoptCatalog(catalog);
+      init();
+    }, function () {
+      var root = document.getElementById("store-root");
+      if (root) root.textContent = "The local catalog is missing. In the Muse folder, run python3 rack/build.py and open the rack from the local server.";
+    });
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
 })();

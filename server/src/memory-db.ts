@@ -1,0 +1,192 @@
+import type { Brand, ClosetItem, Dismissal, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
+import { NotFoundError, type ItemPatch, type NewClosetItem, type NewItem, type UserDb } from "./db.ts";
+
+interface MemoryData {
+  profiles: Map<string, { taste_summary: string; updated_at: string }>;
+  brands: (Brand & { userId: string })[];
+  styles: (Style & { userId: string })[];
+  items: (UserItem & { userId: string })[];
+  saves: { userId: string; item_id: string; created_at: string }[];
+  dismissals: (Dismissal & { userId: string })[];
+  purchases: (PurchaseRecordRow & { userId: string })[];
+  closet: (ClosetItem & { userId: string })[];
+}
+
+export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
+  const data: MemoryData = {
+    profiles: new Map(),
+    brands: [],
+    styles: [],
+    items: [],
+    saves: [],
+    dismissals: [],
+    purchases: [],
+    closet: [],
+  };
+
+  function forUser(userId: string): UserDb {
+    return {
+      async getProfile() {
+        return data.profiles.get(userId) ?? null;
+      },
+      async upsertProfile(summary) {
+        const row = { taste_summary: summary, updated_at: new Date().toISOString() };
+        data.profiles.set(userId, row);
+        return row;
+      },
+      async listBrands() {
+        return data.brands.filter((row) => row.userId === userId).map(stripUser);
+      },
+      async insertBrand(name) {
+        const row = { id: crypto.randomUUID(), userId, name, created_at: new Date().toISOString() };
+        data.brands.push(row);
+        return stripUser(row);
+      },
+      async deleteBrand(id) {
+        const index = data.brands.findIndex((row) => row.userId === userId && row.id === id);
+        if (index < 0) return false;
+        data.brands.splice(index, 1);
+        return true;
+      },
+      async listStyles() {
+        return data.styles.filter((row) => row.userId === userId).map(stripUser);
+      },
+      async insertStyle(name) {
+        const row = { id: crypto.randomUUID(), userId, name, created_at: new Date().toISOString() };
+        data.styles.push(row);
+        return stripUser(row);
+      },
+      async deleteStyle(id) {
+        const index = data.styles.findIndex((row) => row.userId === userId && row.id === id);
+        if (index < 0) return false;
+        data.styles.splice(index, 1);
+        return true;
+      },
+      async listItems() {
+        return data.items.filter((row) => row.userId === userId).map(stripUser);
+      },
+      async findItemById(id) {
+        return stripMaybe(data.items.find((row) => row.userId === userId && row.id === id));
+      },
+      async findItemByUrl(url) {
+        return stripMaybe(data.items.find((row) => row.userId === userId && row.url === url));
+      },
+      async insertItem(input: NewItem) {
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          source: "user" as const,
+          external_id: null,
+          url: input.url,
+          title: input.title,
+          price: input.price,
+          image_url: input.image_url,
+          brand_name: input.brand_name,
+          created_at: new Date().toISOString(),
+        };
+        data.items.push(row);
+        return stripUser(row);
+      },
+      async updateItem(id, patch: ItemPatch) {
+        const row = data.items.find((item) => item.userId === userId && item.id === id);
+        if (!row) throw new NotFoundError("Item");
+        if (patch.title !== undefined) row.title = patch.title;
+        if (patch.image_url !== undefined) row.image_url = patch.image_url;
+        if (patch.brand_name !== undefined) row.brand_name = patch.brand_name;
+        if (patch.price !== undefined) row.price = patch.price;
+        return stripUser(row);
+      },
+      async listSaves() {
+        return data.saves
+          .filter((row) => row.userId === userId)
+          .map((row) => ({ item_id: row.item_id, created_at: row.created_at }));
+      },
+      async insertSave(itemId) {
+        if (!data.items.some((item) => item.userId === userId && item.id === itemId)) {
+          throw new NotFoundError("Item");
+        }
+        if (data.saves.some((row) => row.userId === userId && row.item_id === itemId)) return;
+        data.saves.push({ userId, item_id: itemId, created_at: new Date().toISOString() });
+      },
+      async listDismissals() {
+        return data.dismissals.filter((row) => row.userId === userId).map(stripUser);
+      },
+      async upsertDismissal(itemId, reason) {
+        if (!data.items.some((item) => item.userId === userId && item.id === itemId)) {
+          throw new NotFoundError("Item");
+        }
+        const existing = data.dismissals.find((row) => row.userId === userId && row.item_id === itemId);
+        if (existing) {
+          existing.reason = reason;
+          return stripUser(existing);
+        }
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          item_id: itemId,
+          reason,
+          created_at: new Date().toISOString(),
+        };
+        data.dismissals.push(row);
+        return stripUser(row);
+      },
+      async insertPurchase(itemId, note) {
+        if (!data.items.some((item) => item.userId === userId && item.id === itemId)) {
+          throw new NotFoundError("Item");
+        }
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          item_id: itemId,
+          note,
+          recorded_at: new Date().toISOString(),
+          kind: "approval" as const,
+        };
+        data.purchases.push(row);
+        return stripUser(row);
+      },
+      async findPurchase(id) {
+        const row = data.purchases.find((purchase) => purchase.userId === userId && purchase.id === id);
+        return row ? { id: row.id } : null;
+      },
+      async listCloset() {
+        return data.closet.filter((row) => row.userId === userId).map(stripUser);
+      },
+      async insertCloset(input: NewClosetItem) {
+        if (input.item_id && !data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
+          throw new NotFoundError("Item");
+        }
+        if (
+          input.purchase_record_id &&
+          !data.purchases.some((row) => row.userId === userId && row.id === input.purchase_record_id)
+        ) {
+          throw new NotFoundError("Purchase record");
+        }
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          item_id: input.item_id,
+          purchase_record_id: input.purchase_record_id,
+          title: input.title,
+          url: input.url,
+          note: input.note,
+          created_at: new Date().toISOString(),
+        };
+        data.closet.push(row);
+        return stripUser(row);
+      },
+    };
+  }
+
+  return { forUser };
+}
+
+function stripUser<T extends { userId: string }>(row: T): Omit<T, "userId"> {
+  const { userId, ...rest } = row;
+  void userId;
+  return rest;
+}
+
+function stripMaybe<T extends { userId: string }>(row: T | undefined): Omit<T, "userId"> | null {
+  return row ? stripUser(row) : null;
+}
