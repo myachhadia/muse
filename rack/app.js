@@ -20,6 +20,8 @@
   }
 
   var ORDER = listedIds(CATALOG);
+  var catalogFeed = false;
+  var recommendationPieces = [];
   var DEMO_UNIT_CENTS = {
     "cottonon-blue-top": 3200,
     "cottonon-bomber": 5600,
@@ -912,7 +914,12 @@
     trigger.appendChild(btn);
     row.append(
       trigger,
-      h("button", { type: "button", class: "texty", "data-action": "reload-catalog", text: "Check for new picks" }),
+      h("button", {
+        type: "button",
+        class: "texty",
+        "data-action": catalogFeed ? "reload-catalog" : "refresh-recommendations",
+        text: catalogFeed ? "Check for new picks" : "Refresh"
+      }),
       h("p", { id: "last-scan", class: "meta", text: state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "" })
     );
     return row;
@@ -1061,11 +1068,17 @@
     if (p.relationship === "user_owned") return "Owned favorite";
     if (p.relationship === "user_liked_reference") return "Liked reference";
     if (p.relationship === "user_added") return "Added by you";
+    if (p.relationship === "bot_recommendation") return "Picked for you";
     return p.relationship;
   }
 
   function isProposal(p) {
     return !!(p && p.relationship === "muse_proposal");
+  }
+
+  function showsStoreLink(p) {
+    if (isProposal(p) || liveLoved(p)) return true;
+    return !!(p && p.relationship === "bot_recommendation" && safeStoreUrl(p.product_url));
   }
 
   function liveLoved(p) {
@@ -1942,7 +1955,7 @@
     if (isPurchased(p.id)) root.appendChild(purchasedBadge(p.id));
     root.appendChild(priceRow(p));
     if (!isProposal(p)) root.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
-    if (isProposal(p) || liveLoved(p)) root.appendChild(storeAnchor(p, "card", "Open at retailer"));
+    if (showsStoreLink(p)) root.appendChild(storeAnchor(p, "card", "Open at retailer"));
     var actions = h("div", { class: "card-actions" });
     if (!isPurchased(p.id)) actions.appendChild(h("button", { type: "button", "data-action": "ask-purchase", "data-id": p.id, text: "Purchased" }));
     actions.appendChild(h("button", { type: "button", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" }));
@@ -2067,7 +2080,8 @@
     if (!list.length) {
       var empty = h("div", { class: "empty", id: "empty" });
       empty.appendChild(h("p", { text: emptyText }));
-      if (currentView === "discover" || currentView === "saved" || currentView === "purchased") empty.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "clear-filters", text: "Clear filters" }));
+      var filteredEmpty = !!(ui.q.trim() || activeChips().length || ui.inSize || ui.category !== "All" || ui.subcategory || ui.colors.length || ui.occasions.length || ui.relation || ui.newTonight || ui.priceMin || ui.priceMax);
+      if ((currentView === "discover" || currentView === "saved" || currentView === "purchased") && filteredEmpty) empty.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "clear-filters", text: "Clear filters" }));
       grid.appendChild(empty);
     } else {
       list.forEach(function (p) { grid.appendChild(card(p)); });
@@ -2101,6 +2115,9 @@
   }
 
   function emptyCopy() {
+    if (!catalogFeed && currentView === "discover" && !recommendationPieces.length && !ui.q.trim() && !activeChips().length && ui.category === "All" && !ui.inSize) {
+      return "Connect your bot to fill this rack. Muse shows only the pieces your bot writes for you.";
+    }
     if (ui.inSize) {
       var reasons = [];
       ORDER.forEach(function (id) {
@@ -2890,7 +2907,7 @@
     info.appendChild(colorSet);
 
     var actions = h("div", { class: "stack" });
-    actions.appendChild(storeAnchor(p, "button", (isProposal(p) || liveLoved(p)) ? "Open at retailer" : ""));
+    actions.appendChild(storeAnchor(p, "button", showsStoreLink(p) ? "Open at retailer" : ""));
     if (!isPurchased(p.id)) {
       actions.appendChild(h("button", {
         type: "button",
@@ -3550,6 +3567,15 @@
       openScan(t);
     } else if (action === "close-scan") {
       document.getElementById("scan").close();
+    } else if (action === "refresh-recommendations") {
+      var refreshApi = accountApi();
+      if (!refreshApi || !refreshApi.session()) {
+        say("Sign in, then connect your bot.");
+        return;
+      }
+      refreshApi.listState().then(applyAccountSnapshot, function () {
+        say("The recommendations did not refresh.");
+      });
     } else if (action === "reload-catalog") {
       reloadCatalog();
     }
@@ -3630,10 +3656,14 @@
         return;
       }
       if (ui.feedbackMode === "love") {
-        if (note) appendFeedback(id, "save", [], note);
+        if (note) {
+          appendFeedback(id, "save", [], note);
+          syncLike(id, note);
+        }
       } else if (ui.feedbackMode === "edit" && state.dismissed[id]) {
         state.dismissed[id] = { reasons: reasons, note: note };
         appendFeedback(id, "dismiss", reasons, note);
+        syncDismiss(id);
         say("Reason saved.");
       } else if (state.dismissed[id] && (reasons.length || note)) {
         state.dismissed[id] = { reasons: reasons, note: note };
@@ -4661,7 +4691,7 @@
     var amount = finiteAmount(p.price);
     var currency = typeof p.currency === "string" && /^[A-Z]{3}$/.test(p.currency) ? p.currency : "USD";
     var image = null;
-    if (p.source === "user" && p.relationship === "user_added" && p.remote_image && remoteUrlIsHttps(p.remote_image.url)) {
+    if (p.remote_image && remoteUrlIsHttps(p.remote_image.url) && (p.relationship === "user_added" || p.relationship === "bot_recommendation")) {
       image = p.remote_image.url;
     }
     return {
@@ -4694,16 +4724,41 @@
     if (!p || !row || !p.product_url) return;
     var labels = dismissReasons(row).map(reasonLabel);
     var body = pieceBody(p);
+    var itemId = accountItemIds[id];
+    if (!itemId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) itemId = id;
     withAccount(function (api) {
       return api.dismissItem({
+        item_id: itemId,
         url: body.url,
         title: body.title,
         price: body.price,
         image_url: body.image_url,
         brand_name: body.brand_name,
+        reasons: labels,
+        note: row.note || "",
         reason: window.MuseAccount.dismissalReason(labels, row.note)
       }).then(function (result) {
         accountItemIds[id] = result.item_id;
+      });
+    });
+  }
+
+  function syncLike(id, note) {
+    var p = byId(id);
+    if (!p || !p.product_url) return;
+    var itemId = accountItemIds[id];
+    if (!itemId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) itemId = id;
+    withAccount(function (api) {
+      return api.recordFeedback({
+        item_id: itemId,
+        url: p.product_url,
+        title: p.name,
+        action: "like",
+        reason: "",
+        note: note || "",
+        reasons: []
+      }).then(function (result) {
+        if (result && result.item_id) accountItemIds[id] = result.item_id;
       });
     });
   }
@@ -4778,6 +4833,25 @@
     return piece;
   }
 
+  function clearRecommendationFeed() {
+    recommendationPieces.forEach(function (piece) { delete FACTS[piece.id]; });
+    recommendationPieces = [];
+    if (!catalogFeed) ORDER = addedPieces.map(function (row) { return row.id; });
+  }
+
+  function showRecommendationFeed(items) {
+    if (!window.MuseAccount || catalogFeed) return;
+    var active = window.MuseAccount.activeRecommendations(items || [], Date.now());
+    var nextIds = {};
+    active.forEach(function (item) { nextIds[item.id] = true; });
+    recommendationPieces.forEach(function (piece) {
+      if (!nextIds[piece.id]) delete FACTS[piece.id];
+    });
+    recommendationPieces = active.map(window.MuseAccount.recommendationPiece);
+    recommendationPieces.forEach(function (piece) { FACTS[piece.id] = piece; });
+    ORDER = recommendationPieces.map(function (piece) { return piece.id; });
+  }
+
   function productForItem(item) {
     var found = null;
     ORDER.forEach(function (id) {
@@ -4799,8 +4873,19 @@
     if (!snapshot) return;
     applyingAccount = true;
     try {
+      if (!catalogFeed) showRecommendationFeed(snapshot.items || []);
       var byItem = {};
+      var latestDismiss = {};
+      (snapshot.events || []).forEach(function (event) {
+        if (event && event.action === "dismiss") latestDismiss[event.item_id] = event;
+      });
       (snapshot.items || []).forEach(function (item) {
+        if (!catalogFeed) {
+          if (item.source !== "bot") return;
+          accountItemIds[item.id] = item.id;
+          byItem[item.id] = item.id;
+          return;
+        }
         var piece = productForItem(item);
         accountItemIds[piece.id] = item.id;
         byItem[item.id] = piece.id;
@@ -4811,7 +4896,14 @@
       });
       (snapshot.dismissals || []).forEach(function (row) {
         var id = byItem[row.item_id];
-        if (id) state.dismissed[id] = { reasons: [], note: row.reason || "" };
+        if (!id) return;
+        var event = latestDismiss[row.item_id];
+        var chips = event && Array.isArray(event.reason_chips) ? event.reason_chips : [];
+        if (chips.length || (event && event.note)) {
+          state.dismissed[id] = { reasons: chips.map(reasonSlug), note: event.note || "" };
+        } else {
+          state.dismissed[id] = { reasons: [], note: row.reason || "" };
+        }
       });
       (snapshot.purchases || []).forEach(function (row) {
         var id = byItem[row.item_id];
@@ -4903,9 +4995,15 @@
     });
   }
 
+  function reasonSlug(label) {
+    var found = REASONS.filter(function (row) { return row[1] === label || row[0] === label; })[0];
+    return found ? found[0] : label;
+  }
+
   function signOutAccount() {
     var api = accountApi();
     if (api) api.signOut();
+    if (!catalogFeed) clearRecommendationFeed();
     fillAccount();
     say("Signed out. This page still shows what you did in this window.");
     render();
@@ -4970,8 +5068,11 @@
 
   function init() {
     if (!CATALOG || !CATALOG.products) {
-      document.getElementById("store-root").textContent = "The local catalog is missing. In the Muse folder, run python3 rack/build.py and reload.";
-      return;
+      if (catalogFeed) {
+        document.getElementById("store-root").textContent = "The local catalog is missing. In the Muse folder, run python3 rack/build.py and reload.";
+        return;
+      }
+      CATALOG = { products: [] };
     }
     CATALOG.products.forEach(function (p) { FACTS[p.id] = p; });
     state = load();
@@ -5007,6 +5108,15 @@
   }
 
   function boot() {
+    if (!INSTANT) {
+      catalogFeed = false;
+      CATALOG = { products: [] };
+      window.MUSE_CATALOG = CATALOG;
+      ORDER = [];
+      init();
+      return;
+    }
+    catalogFeed = true;
     loadCatalog().then(function (catalog) {
       adoptCatalog(catalog);
       init();

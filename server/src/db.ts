@@ -1,4 +1,14 @@
-import type { Brand, ClosetItem, Dismissal, Money, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
+import type {
+  Brand,
+  ClosetItem,
+  Dismissal,
+  FeedbackAction,
+  FeedbackEvent,
+  Money,
+  PurchaseRecordRow,
+  Style,
+  UserItem,
+} from "../../supabase/types.ts";
 
 export class QueryError extends Error {
   constructor(
@@ -31,6 +41,26 @@ export interface NewItem {
   brand_name: string | null;
 }
 
+export interface RecommendationWrite {
+  url: string;
+  title: string;
+  price: Money | null;
+  image_url: string | null;
+  brand_name: string | null;
+  category: string;
+  why_picked: string;
+  recommendation_source: string;
+  expires_at: string | null;
+}
+
+export interface NewFeedback {
+  item_id: string;
+  action: FeedbackAction;
+  reason: string;
+  note: string;
+  reasons: string[];
+}
+
 export interface NewClosetItem {
   title: string;
   url: string | null;
@@ -54,6 +84,11 @@ export interface UserDb {
   findItemByUrl(url: string): Promise<UserItem | null>;
   insertItem(input: NewItem): Promise<UserItem>;
   updateItem(id: string, patch: ItemPatch): Promise<UserItem>;
+  insertRecommendation(input: RecommendationWrite): Promise<UserItem>;
+  updateRecommendation(id: string, input: RecommendationWrite): Promise<UserItem>;
+  clearRecommendations(expiresAt: string): Promise<number>;
+  insertFeedback(input: NewFeedback): Promise<FeedbackEvent>;
+  listFeedbackEvents(since: string | null): Promise<FeedbackEvent[]>;
   listSaves(): Promise<{ item_id: string; created_at: string }[]>;
   insertSave(itemId: string): Promise<void>;
   listDismissals(): Promise<Dismissal[]>;

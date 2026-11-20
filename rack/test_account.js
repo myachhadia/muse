@@ -23,7 +23,7 @@ function memoryStorage() {
 }
 
 function memoryApi() {
-  const tables = { items: [], saves: [], dismissals: [], purchase_records: [], closet_items: [] };
+  const tables = { items: [], saves: [], dismissals: [], purchase_records: [], closet_items: [], feedback_events: [] };
   const calls = [];
   let user = null;
 
@@ -251,6 +251,33 @@ test("catalog JSON is not the script global", () => {
   const parsed = account.parseCatalogDocument('{"products":[{"id":"a"}]}');
   assert.equal(parsed.products[0].id, "a");
   assert.throws(() => account.parseCatalogDocument('var MUSE_CATALOG = {"products":[]};'));
+});
+
+test("a recommendation keeps the bot item id and drops when it expires", () => {
+  const item = {
+    id: "33333333-3333-4333-8333-333333333333",
+    source: "bot",
+    url: "https://shop.example/tee",
+    title: "Cobalt tee",
+    price: null,
+    image_url: null,
+    brand_name: "Vuori",
+    category: "Tops",
+    why_picked: "The color.",
+    recommendation_source: "nightly",
+    expires_at: null,
+  };
+  const piece = account.recommendationPiece(item);
+  assert.equal(piece.id, item.id);
+  assert.equal(piece.relationship, "bot_recommendation");
+  assert.equal(piece.why_muse_picked, "The color.");
+  assert.equal(piece.buyable_for_user, false);
+  const active = account.activeRecommendations([
+    item,
+    { ...item, id: "user-item", source: "user", recommendation_source: null },
+    { ...item, id: "old", expires_at: "2020-01-01T00:00:00Z" },
+  ], Date.parse("2026-11-20T00:00:00Z"));
+  assert.deepEqual(active.map((row) => row.id), [item.id]);
 });
 
 test("an empty dismissal still carries a reason string", () => {

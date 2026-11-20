@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
 const migration = readFileSync(new URL("../../supabase/migrations/20261120120000_init_user_state.sql", import.meta.url), "utf8");
+const recommendations = readFileSync(new URL("../../supabase/migrations/20261120143000_bot_recommendations.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -17,6 +18,11 @@ describe("migration text", () => {
     }
     assert.doesNotMatch(migration, /using\s*\(\s*true\s*\)/i);
     assert.doesNotMatch(migration, /service_role|SUPABASE_SERVICE_ROLE|payment_intent/);
+    assert.match(recommendations, /alter table public\.feedback_events enable row level security/);
+    assert.match(recommendations, /alter table public\.feedback_events force row level security/);
+    assert.match(recommendations, /create policy feedback_events_owner on public\.feedback_events[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.doesNotMatch(recommendations, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.doesNotMatch(recommendations, /using\s*\(\s*true\s*\)/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }
@@ -36,6 +42,7 @@ describe("row level security in postgres", () => {
       create role authenticated nologin;
     `);
     await db.exec(migration);
+    await db.exec(recommendations);
     await db.exec(`
       grant authenticated to current_user;
       grant anon to current_user;
@@ -58,7 +65,30 @@ describe("row level security in postgres", () => {
     assert.deepEqual(price, [{ price_amount: null, price_currency: null }]);
     await assert.rejects(() => asUser(db, USER_A, "insert into public.items (url, title, price_amount) values ('https://shop.example/bad', 'Bad', 10)"));
 
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.items (url, title, source, category, why_picked, recommendation_source)
+       values ('https://shop.example/rec', 'Cobalt tee', 'bot', 'Tops', 'The color', 'nightly')`,
+    );
+    const rec = await asUser(db, USER_A, "select id::text, source from public.items where source = 'bot'");
+    assert.equal(rec[0]?.source, "bot");
+    const hiddenRec = await asUser(db, USER_B, "select id from public.items where source = 'bot'");
+    assert.deepEqual(hiddenRec, []);
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.feedback_events (item_id, action, reason, note, reason_chips)
+       values ('${String(rec[0]?.id)}', 'dismiss', 'Too expensive', 'Not this one', array['Too expensive'])`,
+    );
+    const ownEvents = await asUser(db, USER_A, "select action, reason from public.feedback_events");
+    assert.deepEqual(ownEvents, [{ action: "dismiss", reason: "Too expensive" }]);
+    const hiddenEvents = await asUser(db, USER_B, "select action from public.feedback_events");
+    assert.deepEqual(hiddenEvents, []);
+
     await assert.rejects(() => db.exec("set role anon; select * from public.brands"));
+    await db.exec("reset role");
+    await assert.rejects(() => db.exec("set role anon; select * from public.feedback_events"));
     await db.exec("reset role");
   });
 });

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  addRecommendationsSchema,
   closetItemSchema,
   dismissItemSchema,
+  listFeedbackSchema,
   recordPurchaseSchema,
   saveItemSchema,
   tasteSummarySchema,
@@ -46,5 +48,35 @@ describe("tool input schemas", () => {
     assert.equal(WRITE_TOOLS.has("record_purchase"), true);
     assert.equal(WRITE_TOOLS.has("get_storefront"), false);
     assert.equal(WRITE_TOOLS.has("list_saved"), false);
+    assert.equal(WRITE_TOOLS.has("add_recommendations"), true);
+    assert.equal(WRITE_TOOLS.has("clear_recommendations"), true);
+    assert.equal(WRITE_TOOLS.has("list_feedback"), false);
+  });
+
+  it("types recommendation batches and the feedback cursor", () => {
+    const parsed = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/tee",
+        title: "Tee",
+        brand: "Vuori",
+        category: "Tops",
+        why_picked: "The color.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(parsed.success, true);
+    assert.equal(addRecommendationsSchema.safeParse({ items: [] }).success, false);
+    assert.equal(addRecommendationsSchema.safeParse({
+      items: [{ url: "https://shop.example/tee", title: "Tee", category: "Tops", why_picked: "Because.", source: "nightly", price: null }],
+    }).success, true);
+    assert.equal(listFeedbackSchema.safeParse({}).success, true);
+    assert.equal(listFeedbackSchema.safeParse({ since: "2026-11-20T00:00:00Z" }).success, true);
+    assert.equal(listFeedbackSchema.safeParse({ since: "yesterday" }).success, false);
+    assert.match(toolDescriptions.add_recommendations, /same item id/);
+    assert.match(toolDescriptions.list_feedback, /since/);
+    assert.match(toolDescriptions.list_feedback, /does not mean an order was placed/);
+    assert.match(toolDescriptions.get_storefront, /no shared catalog/i);
+    assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);
+    assert.match(toolDescriptions.clear_recommendations, /expired/);
   });
 });
