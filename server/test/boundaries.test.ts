@@ -13,7 +13,11 @@ describe("boundaries", () => {
     assert.match(gitignore, /^\.dev\.vars$/m);
     assert.match(gitignore, /^\.env$/m);
 
-    const files = walk(serverSrc).concat([new URL("../../supabase/migrations/20261120120000_init_user_state.sql", import.meta.url)]);
+    const migrationDir = new URL("../../supabase/migrations/", import.meta.url);
+    const migrations = readdirSync(migrationDir)
+      .filter((name) => name.endsWith(".sql"))
+      .map((name) => new URL(name, migrationDir));
+    const files = walk(serverSrc).concat(migrations);
     const banned = [/muse-ui-upgrade/, /REAL_PRODUCT/, /SUPABASE_SERVICE_ROLE/, /sk_live/, /sk_test/, /payment_intent/];
     for (const file of files) {
       const text = readFileSync(file, "utf8");

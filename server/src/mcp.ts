@@ -4,10 +4,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import { NotFoundError, QueryError } from "./db.ts";
 import {
+  addRecommendationsSchema,
   brandNameSchema,
+  clearRecommendationsSchema,
   closetItemSchema,
   dismissItemSchema,
   emptyInputSchema,
+  listFeedbackSchema,
   recordPurchaseSchema,
   saveItemSchema,
   storefrontSchema,
@@ -19,12 +22,15 @@ import { assertSupabaseConfigured, type AuthProps } from "./supabase-auth.ts";
 import {
   addBrand,
   addClosetItem,
+  addRecommendations,
   addStyle,
+  clearRecommendations,
   dismissItem,
   getStorefront,
   getTasteSummary,
   listBrands,
   listClosetItems,
+  listFeedback,
   listSaved,
   listStyles,
   recordPurchase,
@@ -46,10 +52,12 @@ export const WRITE_TOOLS = new Set([
   "dismiss_item",
   "record_purchase",
   "add_closet_item",
+  "add_recommendations",
+  "clear_recommendations",
 ]);
 
 export const toolDescriptions = {
-  get_taste_summary: "Read the signed-in person's short taste summary. It is empty when they have not written one.",
+  get_taste_summary: "Read the signed-in person's short taste summary and a learned-preferences signal. The summary is empty when they have not written one. learned groups recent reasons by brand, category, and price so the next recommendations can use them. Unknown prices stay unknown. This does not read anyone else's reactions.",
   update_taste_summary: "Replace the signed-in person's short taste summary. Send an empty string to clear it. This does not invent a taste or read anyone else's notes.",
   list_brands: "List brands the signed-in person has added.",
   add_brand: "Add a brand name for the signed-in person. This does not look up a catalog or download photos.",
@@ -57,7 +65,10 @@ export const toolDescriptions = {
   list_styles: "List style names the signed-in person has added.",
   add_style: "Add a style name for the signed-in person.",
   remove_style: "Remove a style name for the signed-in person.",
-  get_storefront: "Return this person's storefront from items they added, ranked with their taste summary, brands, and styles. Dismissed items are left out. Price is null when unknown. Stock, reviews, and ratings are unknown. Nothing is buyable until size and stock are known. A link is the retailer page they supplied; opening it is not a purchase.",
+  get_storefront: "Return this person's storefront. It contains only recommendations their own bot wrote with add_recommendations. Dismissed and expired recommendations are left out. There is no shared catalog. When items is empty, they need to connect their bot. Price is null when unknown. Stock, reviews, and ratings are unknown. Nothing is buyable until size and stock are known. A link is the retailer page; opening it is not a purchase.",
+  add_recommendations: "Write a batch of recommendations for the signed-in person. Each item needs a retailer url, title, category, why_picked, and source. brand, price, image_url, and expires_at are optional. Omit price when it is unknown. The same url keeps the same item id, so a later dismissal maps back to this recommendation. This does not place an order, take payment, or read another person's rack.",
+  clear_recommendations: "Take this person's bot-written recommendations off the storefront by setting them expired. Item ids stay so earlier feedback still matches. This does not delete their saves, dismissals, purchases, or closet.",
+  list_feedback: "Read this person's reactions since an optional cursor: save, unsave, dismiss (reason chips plus note), purchase, closet_add, like, and rating. Each event has item_id, action, reason, note, and created_at. Pass the previous cursor as since to fetch only newer reactions. A purchase event is an approval note. It does not mean an order was placed or payment was taken. Another person's reactions are not included.",
   save_item: "Save an item the person is adding: url, title, and optional price, image URL, and brand name. Omit price when it is unknown. This does not look up a price, stock, or reviews, and it does not fetch the image. This is not a purchase.",
   dismiss_item: "Dismiss an item with a reason. It leaves the storefront and stays in their history. This does not contact a retailer.",
   list_saved: "List items the signed-in person saved, including whether each one was also dismissed.",
@@ -105,6 +116,15 @@ function createServer(): McpServer {
   register(server, "remove_style", toolDescriptions.remove_style, styleNameSchema, async (db, input) => removeStyle(db, input.name));
   register(server, "get_storefront", toolDescriptions.get_storefront, storefrontSchema, async (db, input) =>
     getStorefront(db, input.limit ?? 50),
+  );
+  register(server, "add_recommendations", toolDescriptions.add_recommendations, addRecommendationsSchema, async (db, input) =>
+    addRecommendations(db, input),
+  );
+  register(server, "clear_recommendations", toolDescriptions.clear_recommendations, clearRecommendationsSchema, async (db) =>
+    clearRecommendations(db),
+  );
+  register(server, "list_feedback", toolDescriptions.list_feedback, listFeedbackSchema, async (db, input) =>
+    listFeedback(db, input.since),
   );
   register(server, "save_item", toolDescriptions.save_item, saveItemSchema, async (db, input) => saveItem(db, input));
   register(server, "dismiss_item", toolDescriptions.dismiss_item, dismissItemSchema, async (db, input) => dismissItem(db, input));

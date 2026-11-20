@@ -11,7 +11,18 @@ import uuid
 from datetime import datetime, timezone
 from urllib.parse import parse_qs
 
-TABLES = ("items", "saves", "dismissals", "purchase_records", "closet_items")
+TABLES = (
+    "profiles",
+    "brands",
+    "styles",
+    "items",
+    "saves",
+    "dismissals",
+    "purchase_records",
+    "closet_items",
+    "feedback_events",
+)
+FEEDBACK_ACTIONS = {"save", "unsave", "dismiss", "purchase", "closet_add", "like", "rating"}
 DROPPED = {
     "card",
     "cvv",
@@ -106,6 +117,8 @@ class FixtureBackend:
             if method == "GET":
                 return 200, [_public(row) for row in _order(matched, order)]
             if method == "POST":
+                if table == "feedback_events" and (body or {}).get("action") not in FEEDBACK_ACTIONS:
+                    return 400, {"message": "action"}
                 if _conflict(self._rows[table], user, table, body or {}):
                     return 409, {"message": "duplicate", "code": "23505"}
                 owned = _owned(self._rows, user, table, body or {})
@@ -136,15 +149,38 @@ def _query(query):
             continue
         raw = values[0]
         if raw.startswith("eq."):
-            filters.append((key, raw[3:]))
+            filters.append((key, "eq", raw[3:]))
+        elif raw.startswith("gt."):
+            filters.append((key, "gt", raw[3:]))
     return filters, order
 
 
 def _match(row, filters):
-    for key, value in filters:
-        if str(row.get(key)) != value:
+    for key, op, value in filters:
+        if op == "gt":
+            if not _after(row.get(key), value):
+                return False
+        elif str(row.get(key)) != value:
             return False
     return True
+
+
+def _after(left, right):
+    left_time = _parse_time(left)
+    right_time = _parse_time(right)
+    if left_time is None or right_time is None:
+        return str(left) > str(right)
+    return left_time > right_time
+
+
+def _parse_time(value):
+    if not isinstance(value, str) or "T" not in value:
+        return None
+    text = value.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
 
 
 def _order(rows, order):
@@ -168,7 +204,7 @@ def _conflict(rows, user, table, body):
 
 def _owned(tables, user, table, body):
     item_id = body.get("item_id")
-    if table in ("saves", "dismissals", "purchase_records") or (table == "closet_items" and item_id):
+    if table in ("saves", "dismissals", "purchase_records", "feedback_events") or (table == "closet_items" and item_id):
         if not item_id:
             return "item_not_found"
         if not any(row["id"] == item_id and row["user_id"] == user for row in tables["items"]):
@@ -181,7 +217,7 @@ def _owned(tables, user, table, body):
 
 
 def _stamp():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _new_row(table, user, body):
@@ -189,8 +225,9 @@ def _new_row(table, user, body):
     now = _stamp()
     row = {"id": str(uuid.uuid4()), "user_id": user, "created_at": now}
     if table == "items":
+        bot = _bot_fields(body)
         row.update({
-            "source": "user",
+            "source": "bot" if bot else "user",
             "external_id": None,
             "url": body.get("url"),
             "title": body.get("title"),
@@ -198,6 +235,10 @@ def _new_row(table, user, body):
             "price_currency": body.get("price_currency"),
             "image_url": body.get("image_url"),
             "brand_name": body.get("brand_name"),
+            "category": body.get("category") if bot else None,
+            "why_picked": body.get("why_picked") if bot else None,
+            "recommendation_source": body.get("recommendation_source") if bot else None,
+            "expires_at": body.get("expires_at") if bot else None,
         })
     elif table == "saves":
         row["item_id"] = body.get("item_id")
@@ -215,15 +256,46 @@ def _new_row(table, user, body):
         row["title"] = body.get("title")
         row["url"] = body.get("url")
         row["note"] = body.get("note") or ""
+    elif table == "feedback_events":
+        row["item_id"] = body.get("item_id")
+        row["action"] = body.get("action")
+        row["reason"] = body.get("reason") or ""
+        row["note"] = body.get("note") or ""
+        chips = body.get("reason_chips") or []
+        row["reason_chips"] = chips if isinstance(chips, list) else []
     return row
+
+
+def _bot_fields(body):
+    return (
+        body.get("source") == "bot"
+        and isinstance(body.get("category"), str)
+        and body.get("category").strip()
+        and isinstance(body.get("why_picked"), str)
+        and body.get("why_picked").strip()
+        and isinstance(body.get("recommendation_source"), str)
+        and body.get("recommendation_source").strip()
+    )
 
 
 def _apply_patch(table, row, body):
     body = _clean(body)
     if table == "items":
-        for key in ("title", "image_url", "brand_name", "price_amount", "price_currency"):
+        for key in (
+            "title",
+            "image_url",
+            "brand_name",
+            "price_amount",
+            "price_currency",
+            "category",
+            "why_picked",
+            "recommendation_source",
+            "expires_at",
+        ):
             if key in body:
                 row[key] = body[key]
+        if body.get("source") == "bot" and _bot_fields({**row, "source": "bot"}):
+            row["source"] = "bot"
     elif table == "dismissals" and "reason" in body:
         row["reason"] = body["reason"]
 

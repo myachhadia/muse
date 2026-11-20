@@ -1,5 +1,13 @@
-import type { Brand, ClosetItem, Dismissal, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
-import { NotFoundError, type ItemPatch, type NewClosetItem, type NewItem, type UserDb } from "./db.ts";
+import type { Brand, ClosetItem, Dismissal, FeedbackEvent, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
+import {
+  NotFoundError,
+  type ItemPatch,
+  type NewClosetItem,
+  type NewFeedback,
+  type NewItem,
+  type RecommendationWrite,
+  type UserDb,
+} from "./db.ts";
 
 interface MemoryData {
   profiles: Map<string, { taste_summary: string; updated_at: string }>;
@@ -10,6 +18,7 @@ interface MemoryData {
   dismissals: (Dismissal & { userId: string })[];
   purchases: (PurchaseRecordRow & { userId: string })[];
   closet: (ClosetItem & { userId: string })[];
+  feedback: (FeedbackEvent & { userId: string })[];
 }
 
 export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
@@ -22,6 +31,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
     dismissals: [],
     purchases: [],
     closet: [],
+    feedback: [],
   };
 
   function forUser(userId: string): UserDb {
@@ -82,10 +92,61 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           price: input.price,
           image_url: input.image_url,
           brand_name: input.brand_name,
+          category: null,
+          why_picked: null,
+          recommendation_source: null,
+          expires_at: null,
           created_at: new Date().toISOString(),
         };
         data.items.push(row);
         return stripUser(row);
+      },
+      async insertRecommendation(input: RecommendationWrite) {
+        const row = recommendationRow(userId, crypto.randomUUID(), input);
+        data.items.push(row);
+        return stripUser(row);
+      },
+      async updateRecommendation(id, input: RecommendationWrite) {
+        const row = data.items.find((item) => item.userId === userId && item.id === id);
+        if (!row) throw new NotFoundError("Item");
+        const next = recommendationRow(userId, row.id, input);
+        next.created_at = row.created_at;
+        Object.assign(row, next);
+        return stripUser(row);
+      },
+      async clearRecommendations(expiresAt) {
+        let cleared = 0;
+        for (const row of data.items) {
+          if (row.userId !== userId || row.source !== "bot") continue;
+          row.expires_at = expiresAt;
+          cleared += 1;
+        }
+        return cleared;
+      },
+      async insertFeedback(input: NewFeedback) {
+        if (!data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
+          throw new NotFoundError("Item");
+        }
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          item_id: input.item_id,
+          action: input.action,
+          reason: input.reason,
+          reasons: input.reasons,
+          note: input.note,
+          created_at: new Date().toISOString(),
+        };
+        data.feedback.push(row);
+        return stripUser(row);
+      },
+      async listFeedbackEvents(since) {
+        const cutoff = since ? Date.parse(since) : null;
+        return data.feedback
+          .filter((row) => row.userId === userId)
+          .filter((row) => cutoff === null || Number.isNaN(cutoff) || Date.parse(row.created_at) > cutoff)
+          .map(stripUser)
+          .sort((left, right) => left.created_at.localeCompare(right.created_at));
       },
       async updateItem(id, patch: ItemPatch) {
         const row = data.items.find((item) => item.userId === userId && item.id === id);
@@ -179,6 +240,25 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
   }
 
   return { forUser };
+}
+
+function recommendationRow(userId: string, id: string, input: RecommendationWrite): UserItem & { userId: string } {
+  return {
+    id,
+    userId,
+    source: "bot",
+    external_id: null,
+    url: input.url,
+    title: input.title,
+    price: input.price,
+    image_url: input.image_url,
+    brand_name: input.brand_name,
+    category: input.category,
+    why_picked: input.why_picked,
+    recommendation_source: input.recommendation_source,
+    expires_at: input.expires_at,
+    created_at: new Date().toISOString(),
+  };
 }
 
 function stripUser<T extends { userId: string }>(row: T): Omit<T, "userId"> {

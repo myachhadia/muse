@@ -5,10 +5,13 @@ import { rankStorefront } from "../src/tools.ts";
 import {
   addBrand,
   addClosetItem,
+  addRecommendations,
   addStyle,
+  clearRecommendations,
   dismissItem,
   getStorefront,
   getTasteSummary,
+  listFeedback,
   listSaved,
   recordPurchase,
   removeBrand,
@@ -30,14 +33,34 @@ function item(overrides: Partial<UserItem> = {}): UserItem {
     price: overrides.price === undefined ? null : overrides.price,
     image_url: overrides.image_url ?? null,
     brand_name: overrides.brand_name ?? null,
+    category: overrides.category ?? null,
+    why_picked: overrides.why_picked ?? null,
+    recommendation_source: overrides.recommendation_source ?? null,
+    expires_at: overrides.expires_at ?? null,
     created_at: overrides.created_at ?? "2026-11-20T00:00:00.000Z",
+  };
+}
+
+function recommendation(overrides: { url?: string; title?: string; brand?: string; price?: { amount: string; currency: string } | null } = {}) {
+  return {
+    url: overrides.url ?? "https://shop.example/tee",
+    title: overrides.title ?? "Cobalt mock neck",
+    brand: overrides.brand ?? "Vuori",
+    price: overrides.price === undefined ? null : overrides.price,
+    category: "Tops",
+    why_picked: "The cobalt is the color she wears.",
+    source: "nightly",
   };
 }
 
 describe("taste, brands, and styles", () => {
   it("starts with an empty taste summary and stores only what the person wrote", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
-    assert.deepEqual(await getTasteSummary(db), { summary: "", updated_at: null });
+    assert.deepEqual(await getTasteSummary(db), {
+      summary: "",
+      updated_at: null,
+      learned: { brands: [], categories: [], prices: [] },
+    });
     const updated = await updateTasteSummary(db, "cobalt and mock necks");
     assert.equal(updated.summary, "cobalt and mock necks");
     assert.ok(updated.updated_at);
@@ -61,20 +84,25 @@ describe("taste, brands, and styles", () => {
 describe("items, storefront, purchases, and closet", () => {
   it("leaves an omitted price unknown and does not invent stock or a buyable offer", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
+    const written = await addRecommendations(db, { items: [recommendation()] });
+    assert.equal(written.items[0]?.price, null);
+    assert.equal(written.items[0]?.source, "bot");
+    assert.equal(written.items[0]?.why_picked, "The cobalt is the color she wears.");
+
     const saved = await saveItem(db, {
-      url: "https://shop.example/tee",
-      title: "Cobalt mock neck",
+      url: "https://shop.example/other",
+      title: "Added by hand",
       brand_name: "Vuori",
     });
-    assert.equal(saved.item.price, null);
     assert.equal(saved.item.source, "user");
-    assert.equal(saved.item.external_id, null);
     assert.equal(saved.saved, true);
 
     await addBrand(db, "Vuori");
     await addStyle(db, "mock neck");
     const storefront = await getStorefront(db);
-    assert.equal(storefront.items.length, 1);
+    assert.equal(storefront.feed, "recommendations");
+    assert.equal(storefront.empty, false);
+    assert.deepEqual(storefront.items.map((entry) => entry.id), [written.items[0]?.id]);
     assert.equal(storefront.items[0]?.price, null);
     assert.equal(storefront.items[0]?.stock, null);
     assert.equal(storefront.items[0]?.reviews, null);
@@ -98,15 +126,24 @@ describe("items, storefront, purchases, and closet", () => {
 
   it("drops dismissed items from the storefront and records an approval without an order", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
-    const saved = await saveItem(db, { url: "https://shop.example/vest", title: "Alpine vest" });
-    await dismissItem(db, { item_id: saved.item.id, reason: "too fuzzy for everyday" });
+    const written = await addRecommendations(db, {
+      items: [recommendation({ url: "https://shop.example/vest", title: "Alpine vest" })],
+    });
+    const saved = written.items[0];
+    assert.ok(saved);
+    await dismissItem(db, { item_id: saved.id, reason: "too fuzzy for everyday", reasons: ["Too trendy"] });
     const storefront = await getStorefront(db);
+    assert.equal(storefront.empty, true);
     assert.equal(storefront.items.length, 0);
+    const feedback = await listFeedback(db);
+    assert.equal(feedback.events.some((event) => event.action === "dismiss" && event.item_id === saved.id), true);
+    await saveItem(db, { url: "https://shop.example/vest", title: "Alpine vest" });
     const listed = await listSaved(db);
+    assert.equal(listed.items[0]?.id, saved.id);
     assert.equal(listed.items[0]?.dismissed, true);
     assert.equal(listed.items[0]?.dismissal_reason, "too fuzzy for everyday");
 
-    const purchase = await recordPurchase(db, { item_id: saved.item.id, note: "Bought on the retailer site" });
+    const purchase = await recordPurchase(db, { item_id: saved.id, note: "Bought on the retailer site" });
     assert.equal(purchase.kind, "approval");
     assert.equal(purchase.order_placed, false);
     assert.equal(purchase.payment_captured, false);
@@ -115,7 +152,7 @@ describe("items, storefront, purchases, and closet", () => {
     const closet = await addClosetItem(db, {
       title: "Alpine vest",
       url: "https://shop.example/vest",
-      item_id: saved.item.id,
+      item_id: saved.id,
       purchase_record_id: purchase.id,
       note: "owned",
     });
@@ -124,10 +161,71 @@ describe("items, storefront, purchases, and closet", () => {
 
   it("does not show one person's items to another", async () => {
     const database = createMemoryDatabase();
-    await saveItem(database.forUser(USER_A), { url: "https://shop.example/a", title: "Only A" });
+    await addRecommendations(database.forUser(USER_A), {
+      items: [recommendation({ url: "https://shop.example/a", title: "Only A" })],
+    });
     const other = await getStorefront(database.forUser(USER_B));
+    assert.equal(other.empty, true);
     assert.deepEqual(other.items, []);
+    assert.deepEqual((await listFeedback(database.forUser(USER_B))).events, []);
     await assert.rejects(() => dismissItem(database.forUser(USER_B), { url: "https://shop.example/a", reason: "no" }));
+  });
+});
+
+describe("recommendations and feedback", () => {
+  it("keeps the same item id when the bot writes the url again and hides cleared rows", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const first = await addRecommendations(db, { items: [recommendation()] });
+    const second = await addRecommendations(db, {
+      items: [recommendation({ title: "Cobalt mock neck, updated" })],
+    });
+    assert.equal(second.items[0]?.id, first.items[0]?.id);
+    assert.equal(second.items[0]?.title, "Cobalt mock neck, updated");
+    assert.equal((await db.listItems()).length, 1);
+
+    const cleared = await clearRecommendations(db);
+    assert.equal(cleared.cleared, 1);
+    const storefront = await getStorefront(db);
+    assert.equal(storefront.empty, true);
+    assert.equal(storefront.items.length, 0);
+    const again = await addRecommendations(db, { items: [recommendation()] });
+    assert.equal(again.items[0]?.id, first.items[0]?.id);
+    assert.equal((await getStorefront(db)).items[0]?.id, first.items[0]?.id);
+  });
+
+  it("returns only newer reactions and groups reasons for the next round", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const written = await addRecommendations(db, {
+      items: [recommendation({ price: { amount: "48.00", currency: "USD" } })],
+    });
+    const itemId = written.items[0]?.id;
+    assert.ok(itemId);
+    await saveItem(db, { url: "https://shop.example/tee", title: "Cobalt mock neck", brand_name: "Vuori" });
+    await dismissItem(db, {
+      item_id: itemId,
+      reason: "Too expensive for this piece",
+      reasons: ["Too expensive"],
+      note: "Not at 48",
+    });
+    const feedback = await listFeedback(db);
+    assert.deepEqual(
+      feedback.events.map((event) => event.action),
+      ["save", "dismiss"],
+    );
+    assert.equal(feedback.events[1]?.item_id, itemId);
+    assert.deepEqual(feedback.events[1]?.reasons, ["Too expensive"]);
+    assert.equal(feedback.events[1]?.note, "Not at 48");
+    assert.equal(feedback.events[1]?.brand_name, "Vuori");
+    assert.equal(feedback.events[1]?.category, "Tops");
+    assert.equal(feedback.has_more, false);
+    const next = await listFeedback(db, feedback.cursor ?? undefined);
+    assert.deepEqual(next.events, []);
+
+    const taste = await getTasteSummary(db);
+    assert.equal(taste.learned.brands[0]?.brand, "Vuori");
+    assert.equal(taste.learned.brands[0]?.signals.includes("Too expensive"), true);
+    assert.equal(taste.learned.categories[0]?.category, "Tops");
+    assert.equal(taste.learned.prices[0]?.price, "48.00 USD");
   });
 });
 

@@ -1,6 +1,9 @@
 import type {
   Brand,
   ClosetItem,
+  FeedbackEvent,
+  LearnedPreferences,
+  Money,
   PurchaseRecord,
   Storefront,
   StorefrontItem,
@@ -8,11 +11,13 @@ import type {
   TasteSummary,
   UserItem,
 } from "../../supabase/types.ts";
-import { NotFoundError, type UserDb } from "./db.ts";
+import { NotFoundError, type RecommendationWrite, type UserDb } from "./db.ts";
 import {
   normalizeLabel,
+  type AddRecommendationsInput,
   type ClosetItemInput,
   type DismissItemInput,
+  type RecommendationItemInput,
   type RecordPurchaseInput,
   type SaveItemInput,
 } from "./schemas.ts";
@@ -26,14 +31,15 @@ const storefrontNotes = {
 } as const;
 
 export async function getTasteSummary(db: UserDb): Promise<TasteSummary> {
-  const row = await db.getProfile();
-  if (!row) return { summary: "", updated_at: null };
-  return { summary: row.taste_summary, updated_at: row.updated_at };
+  const [row, learned] = await Promise.all([db.getProfile(), learnedPreferences(db)]);
+  if (!row) return { summary: "", updated_at: null, learned };
+  return { summary: row.taste_summary, updated_at: row.updated_at, learned };
 }
 
 export async function updateTasteSummary(db: UserDb, summary: string): Promise<TasteSummary> {
   const row = await db.upsertProfile(summary);
-  return { summary: row.taste_summary, updated_at: row.updated_at };
+  const learned = await learnedPreferences(db);
+  return { summary: row.taste_summary, updated_at: row.updated_at, learned };
 }
 
 export async function listBrands(db: UserDb): Promise<Brand[]> {
@@ -91,6 +97,7 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         brand_name: input.brand_name ?? null,
       });
   await db.insertSave(item.id);
+  await db.insertFeedback({ item_id: item.id, action: "save", reason: "", note: "", reasons: [] });
   return { item, saved: true };
 }
 
@@ -100,6 +107,13 @@ export async function dismissItem(
 ): Promise<{ item_id: string; reason: string; dismissed: true }> {
   const item = await resolveItem(db, input);
   const dismissal = await db.upsertDismissal(item.id, input.reason);
+  await db.insertFeedback({
+    item_id: item.id,
+    action: "dismiss",
+    reason: input.reason,
+    note: input.note ?? "",
+    reasons: input.reasons ?? [],
+  });
   return { item_id: dismissal.item_id, reason: dismissal.reason, dismissed: true };
 }
 
@@ -133,19 +147,78 @@ export async function getStorefront(db: UserDb, limit = 50): Promise<Storefront>
     db.listSaves(),
     db.listDismissals(),
   ]);
+  const now = Date.now();
+  const recommendations = items.filter((item) => item.source === "bot" && !isExpired(item, now));
+  const ranked = rankStorefront({
+    items: recommendations,
+    savedIds: new Set(saves.map((row) => row.item_id)),
+    dismissedIds: new Set(dismissals.map((row) => row.item_id)),
+    brands: brands.map((brand) => brand.name),
+    styles: styles.map((style) => style.name),
+    limit,
+  });
   return {
     taste_summary: taste.summary,
     brands: brands.map((brand) => brand.name),
     styles: styles.map((style) => style.name),
-    items: rankStorefront({
-      items,
-      savedIds: new Set(saves.map((row) => row.item_id)),
-      dismissedIds: new Set(dismissals.map((row) => row.item_id)),
-      brands: brands.map((brand) => brand.name),
-      styles: styles.map((style) => style.name),
-      limit,
-    }),
+    feed: "recommendations",
+    empty: ranked.length === 0,
+    items: ranked,
     notes: storefrontNotes,
+  };
+}
+
+export async function addRecommendations(
+  db: UserDb,
+  input: AddRecommendationsInput,
+): Promise<{ items: UserItem[] }> {
+  const items: UserItem[] = [];
+  for (const entry of input.items) {
+    const existing = await db.findItemByUrl(entry.url);
+    const write = recommendationWrite(entry, existing);
+    const row = existing ? await db.updateRecommendation(existing.id, write) : await db.insertRecommendation(write);
+    items.push(row);
+  }
+  return { items };
+}
+
+export async function clearRecommendations(db: UserDb): Promise<{ cleared: number }> {
+  const cleared = await db.clearRecommendations(new Date().toISOString());
+  return { cleared };
+}
+
+export async function listFeedback(
+  db: UserDb,
+  since?: string,
+): Promise<{
+  cursor: string | null;
+  has_more: boolean;
+  events: (FeedbackEvent & {
+    title: string | null;
+    url: string | null;
+    brand_name: string | null;
+    category: string | null;
+    price: Money | null;
+  })[];
+}> {
+  const [events, items] = await Promise.all([db.listFeedbackEvents(since ?? null), db.listItems()]);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const page = events.slice(0, 100);
+  const last = page[page.length - 1];
+  return {
+    cursor: last?.created_at ?? since ?? null,
+    has_more: events.length > 100,
+    events: page.map((event) => {
+      const item = byId.get(event.item_id);
+      return {
+        ...event,
+        title: item?.title ?? null,
+        url: item?.url ?? null,
+        brand_name: item?.brand_name ?? null,
+        category: item?.category ?? null,
+        price: item?.price ?? null,
+      };
+    }),
   };
 }
 
@@ -185,6 +258,13 @@ export function rankStorefront(input: {
 export async function recordPurchase(db: UserDb, input: RecordPurchaseInput): Promise<PurchaseRecord> {
   const item = await resolveItem(db, input);
   const row = await db.insertPurchase(item.id, input.note ?? "");
+  await db.insertFeedback({
+    item_id: item.id,
+    action: "purchase",
+    reason: "",
+    note: input.note ?? "",
+    reasons: [],
+  });
   return {
     ...row,
     order_placed: false,
@@ -201,13 +281,23 @@ export async function addClosetItem(db: UserDb, input: ClosetItemInput): Promise
     const purchase = await db.findPurchase(input.purchase_record_id);
     if (!purchase) throw new NotFoundError("Purchase record");
   }
-  return db.insertCloset({
+  const closet = await db.insertCloset({
     title: input.title,
     url: input.url ?? null,
     note: input.note ?? "",
     item_id: input.item_id ?? null,
     purchase_record_id: input.purchase_record_id ?? null,
   });
+  if (closet.item_id) {
+    await db.insertFeedback({
+      item_id: closet.item_id,
+      action: "closet_add",
+      reason: "",
+      note: closet.note,
+      reasons: [],
+    });
+  }
+  return closet;
 }
 
 export async function listClosetItems(db: UserDb): Promise<{ items: ClosetItem[] }> {
@@ -238,4 +328,83 @@ async function resolveItem(
 
 function sortByName<T extends { name: string }>(rows: T[]): T[] {
   return [...rows].sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function recommendationWrite(input: RecommendationItemInput, existing: UserItem | null): RecommendationWrite {
+  const price = input.price === undefined ? (existing?.price ?? null) : input.price;
+  return {
+    url: input.url,
+    title: input.title,
+    price,
+    image_url: input.image_url === undefined ? (existing?.image_url ?? null) : input.image_url,
+    brand_name: input.brand === undefined ? (existing?.brand_name ?? null) : normalizeLabelOrNull(input.brand),
+    category: normalizeLabel(input.category),
+    why_picked: input.why_picked.trim(),
+    recommendation_source: input.source.trim(),
+    expires_at: input.expires_at === undefined ? null : input.expires_at,
+  };
+}
+
+function normalizeLabelOrNull(value: string | null): string | null {
+  if (value === null) return null;
+  return normalizeLabel(value);
+}
+
+function isExpired(item: UserItem, now: number): boolean {
+  if (!item.expires_at) return false;
+  const time = Date.parse(item.expires_at);
+  return !Number.isNaN(time) && time <= now;
+}
+
+async function learnedPreferences(db: UserDb): Promise<LearnedPreferences> {
+  const [events, items] = await Promise.all([db.listFeedbackEvents(null), db.listItems()]);
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const recent = events.slice(-50);
+  const brands = new Map<string, { signals: Set<string>; count: number }>();
+  const categories = new Map<string, { signals: Set<string>; count: number }>();
+  const prices = new Map<string, { signals: Set<string>; count: number }>();
+  for (const event of recent) {
+    const signals = feedbackSignals(event);
+    if (!signals.length) continue;
+    const item = byId.get(event.item_id);
+    addLearned(brands, item?.brand_name?.trim() || "Unknown brand", signals);
+    addLearned(categories, item?.category?.trim() || "Uncategorized", signals);
+    addLearned(prices, priceLabel(item?.price ?? null), signals);
+  }
+  return {
+    brands: topLearned(brands).map((row) => ({ brand: row.name, signals: row.signals, count: row.count })),
+    categories: topLearned(categories).map((row) => ({ category: row.name, signals: row.signals, count: row.count })),
+    prices: topLearned(prices).map((row) => ({ price: row.name, signals: row.signals, count: row.count })),
+  };
+}
+
+function feedbackSignals(event: FeedbackEvent): string[] {
+  const chips = event.reasons.map((reason) => reason.trim()).filter((reason) => reason && reason !== "No reason given");
+  if (chips.length) return chips.slice(0, 6);
+  const reason = event.reason.trim();
+  if (reason && reason !== "No reason given") return [reason.slice(0, 80)];
+  const note = event.note.trim();
+  if (note) return [note.slice(0, 80)];
+  return [];
+}
+
+function addLearned(groups: Map<string, { signals: Set<string>; count: number }>, name: string, signals: string[]): void {
+  const group = groups.get(name) ?? { signals: new Set<string>(), count: 0 };
+  group.count += 1;
+  for (const signal of signals) {
+    if (group.signals.size < 6) group.signals.add(signal);
+  }
+  groups.set(name, group);
+}
+
+function topLearned(groups: Map<string, { signals: Set<string>; count: number }>): { name: string; signals: string[]; count: number }[] {
+  return [...groups.entries()]
+    .map(([name, group]) => ({ name, signals: [...group.signals], count: group.count }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name))
+    .slice(0, 8);
+}
+
+function priceLabel(price: Money | null): string {
+  if (!price) return "unknown";
+  return `${price.amount} ${price.currency}`;
 }

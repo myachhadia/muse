@@ -1,9 +1,27 @@
-import type { Brand, ClosetItem, Dismissal, Money, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
-import { NotFoundError, QueryError, type ItemPatch, type NewItem, type UserDb } from "./db.ts";
+import type {
+  Brand,
+  ClosetItem,
+  Dismissal,
+  FeedbackAction,
+  FeedbackEvent,
+  Money,
+  PurchaseRecordRow,
+  Style,
+  UserItem,
+} from "../../supabase/types.ts";
+import {
+  NotFoundError,
+  QueryError,
+  type ItemPatch,
+  type NewFeedback,
+  type NewItem,
+  type RecommendationWrite,
+  type UserDb,
+} from "./db.ts";
 
 interface ItemRow {
   id: string;
-  source: "user" | "affiliate";
+  source: "user" | "affiliate" | "bot";
   external_id: string | null;
   url: string;
   title: string;
@@ -11,11 +29,27 @@ interface ItemRow {
   price_currency: string | null;
   image_url: string | null;
   brand_name: string | null;
+  category?: string | null;
+  why_picked?: string | null;
+  recommendation_source?: string | null;
+  expires_at?: string | null;
+  created_at: string;
+}
+
+interface FeedbackRow {
+  id: string;
+  item_id: string;
+  action: FeedbackAction;
+  reason: string;
+  note: string;
+  reason_chips: string[] | null;
   created_at: string;
 }
 
 const itemSelect =
-  "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,created_at";
+  "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
+
+const feedbackSelect = "id,item_id,action,reason,note,reason_chips,created_at";
 
 export interface SupabaseDbOptions {
   supabaseUrl: string;
@@ -135,6 +169,49 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
       });
       return toItem(one(rows));
     },
+    async insertRecommendation(input) {
+      const rows = await rest<ItemRow[]>("items", {
+        body: recommendationBody(input),
+        prefer: "return=representation",
+      });
+      return toItem(one(rows));
+    },
+    async updateRecommendation(id, input) {
+      const rows = await rest<ItemRow[]>(`items?id=eq.${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: recommendationBody(input),
+        prefer: "return=representation",
+      });
+      return toItem(one(rows));
+    },
+    async clearRecommendations(expiresAt) {
+      const rows = await rest<ItemRow[]>("items?source=eq.bot", {
+        method: "PATCH",
+        body: { expires_at: expiresAt },
+        prefer: "return=representation",
+      });
+      return rows.length;
+    },
+    async insertFeedback(input: NewFeedback) {
+      const rows = await rest<FeedbackRow[]>("feedback_events", {
+        body: {
+          item_id: input.item_id,
+          action: input.action,
+          reason: input.reason,
+          note: input.note,
+          reason_chips: input.reasons,
+        },
+        prefer: "return=representation",
+      });
+      return toFeedback(one(rows));
+    },
+    async listFeedbackEvents(since) {
+      const sinceFilter = since ? `&created_at=gt.${encodeURIComponent(since)}` : "";
+      const rows = await rest<FeedbackRow[]>(
+        `feedback_events?select=${feedbackSelect}&order=created_at.asc${sinceFilter}&limit=101`,
+      );
+      return rows.map(toFeedback);
+    },
     listSaves() {
       return rest<{ item_id: string; created_at: string }[]>("saves?select=item_id,created_at");
     },
@@ -210,6 +287,26 @@ function itemBody(input: NewItem): Record<string, unknown> {
     title: input.title,
     image_url: input.image_url,
     brand_name: input.brand_name,
+    category: null,
+    why_picked: null,
+    recommendation_source: null,
+    expires_at: null,
+    ...priceColumns(input.price),
+  };
+}
+
+function recommendationBody(input: RecommendationWrite): Record<string, unknown> {
+  return {
+    source: "bot",
+    external_id: null,
+    url: input.url,
+    title: input.title,
+    image_url: input.image_url,
+    brand_name: input.brand_name,
+    category: input.category,
+    why_picked: input.why_picked,
+    recommendation_source: input.recommendation_source,
+    expires_at: input.expires_at,
     ...priceColumns(input.price),
   };
 }
@@ -242,15 +339,32 @@ function toItem(row: ItemRow): UserItem {
     row.price_amount == null || row.price_currency == null
       ? null
       : { amount: formatAmount(row.price_amount), currency: row.price_currency };
+  const source = row.source === "bot" || row.source === "affiliate" ? row.source : "user";
   return {
     id: row.id,
-    source: row.source,
+    source,
     external_id: row.external_id,
     url: row.url,
     title: row.title,
     price,
     image_url: row.image_url,
     brand_name: row.brand_name,
+    category: row.category ?? null,
+    why_picked: row.why_picked ?? null,
+    recommendation_source: row.recommendation_source ?? null,
+    expires_at: row.expires_at ?? null,
+    created_at: row.created_at,
+  };
+}
+
+function toFeedback(row: FeedbackRow): FeedbackEvent {
+  return {
+    id: row.id,
+    item_id: row.item_id,
+    action: row.action,
+    reason: row.reason ?? "",
+    reasons: Array.isArray(row.reason_chips) ? row.reason_chips : [],
+    note: row.note ?? "",
     created_at: row.created_at,
   };
 }

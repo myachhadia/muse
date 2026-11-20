@@ -37,16 +37,47 @@ export const saveItemSchema = z.object({
   brand_name: labelSchema.nullable().optional(),
 });
 
+const reasonChip = z.string().trim().min(1).max(80);
+
+export const isoTimestamp = z.string().trim().refine((value) => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) return false;
+  return !Number.isNaN(Date.parse(value));
+}, "Use an ISO-8601 timestamp");
+
 export const dismissItemSchema = z
   .object({
     item_id: z.uuid().optional(),
     url: httpUrl.optional(),
     title: z.string().trim().min(1).max(200).optional(),
     reason: z.string().trim().min(1).max(500),
+    reasons: z.array(reasonChip).max(12).optional(),
+    note: z.string().trim().max(1000).optional(),
   })
   .refine((value) => Boolean(value.item_id || value.url), {
     message: "Provide item_id or url",
   });
+
+export const recommendationItemSchema = z.object({
+  url: httpUrl,
+  title: z.string().trim().min(1).max(200),
+  brand: labelSchema.nullable().optional(),
+  price: moneySchema.nullable().optional(),
+  image_url: httpUrl.nullable().optional(),
+  category: labelSchema,
+  why_picked: z.string().trim().min(1).max(500),
+  source: z.string().trim().min(1).max(120),
+  expires_at: isoTimestamp.nullable().optional(),
+});
+
+export const addRecommendationsSchema = z.object({
+  items: z.array(recommendationItemSchema).min(1).max(25),
+});
+
+export const clearRecommendationsSchema = z.object({});
+
+export const listFeedbackSchema = z.object({
+  since: isoTimestamp.optional(),
+});
 
 export const recordPurchaseSchema = z
   .object({
@@ -75,6 +106,9 @@ export type SaveItemInput = z.infer<typeof saveItemSchema>;
 export type DismissItemInput = z.infer<typeof dismissItemSchema>;
 export type RecordPurchaseInput = z.infer<typeof recordPurchaseSchema>;
 export type ClosetItemInput = z.infer<typeof closetItemSchema>;
+export type RecommendationItemInput = z.infer<typeof recommendationItemSchema>;
+export type AddRecommendationsInput = z.infer<typeof addRecommendationsSchema>;
+export type ListFeedbackInput = z.infer<typeof listFeedbackSchema>;
 
 export function normalizeLabel(value: string): string {
   return value.trim().replace(/\s+/g, " ");

@@ -8,13 +8,13 @@ export interface Money {
   currency: string;
 }
 
-export type ItemSource = "user" | "affiliate";
+export type ItemSource = "user" | "affiliate" | "bot";
 
-/** A product the signed-in person added, or a later affiliate row. */
+/** A product row. `bot` rows are recommendations that person's bot wrote. */
 export interface UserItem {
   id: string;
   source: ItemSource;
-  /** Null for items the person added. Reserved for a later affiliate feed id. */
+  /** Null for items the person or their bot added. Reserved for a later affiliate feed id. */
   external_id: string | null;
   url: string;
   title: string;
@@ -22,12 +22,44 @@ export interface UserItem {
   price: Money | null;
   image_url: string | null;
   brand_name: string | null;
+  category: string | null;
+  why_picked: string | null;
+  recommendation_source: string | null;
+  /** When this is in the past, the recommendation is off the storefront. */
+  expires_at: string | null;
   created_at: string;
+}
+
+export interface LearnedGroup {
+  signals: string[];
+  count: number;
+}
+
+/** Recent reasons, grouped so the next recommendations can use them. */
+export interface LearnedPreferences {
+  brands: (LearnedGroup & { brand: string })[];
+  categories: (LearnedGroup & { category: string })[];
+  prices: (LearnedGroup & { price: string })[];
 }
 
 export interface TasteSummary {
   summary: string;
   updated_at: string | null;
+  learned: LearnedPreferences;
+}
+
+export type FeedbackAction = "save" | "unsave" | "dismiss" | "purchase" | "closet_add" | "like" | "rating";
+
+/** One reaction. `purchase` is an approval note, not an order. */
+export interface FeedbackEvent {
+  id: string;
+  item_id: string;
+  action: FeedbackAction;
+  reason: string;
+  /** Reason chips. Empty when the person did not pick any. */
+  reasons: string[];
+  note: string;
+  created_at: string;
 }
 
 export interface Brand {
@@ -89,6 +121,9 @@ export interface Storefront {
   taste_summary: string;
   brands: string[];
   styles: string[];
+  /** Always the person's own bot recommendations. There is no shared catalog. */
+  feed: "recommendations";
+  empty: boolean;
   items: StorefrontItem[];
   notes: {
     price: "null means unknown";

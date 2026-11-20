@@ -4,7 +4,8 @@
   root.MuseAccount = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   var STORAGE_KEY = "muse.account.session.v1";
-  var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,created_at";
+  var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
+  var EVENT_SELECT = "id,item_id,action,reason,note,reason_chips,created_at";
 
   function paymentProvider() {
     return null;
@@ -97,14 +98,72 @@
       : { amount: formatAmount(row.price_amount), currency: row.price_currency };
     return {
       id: row.id,
-      source: row.source === "affiliate" ? "affiliate" : "user",
+      source: row.source === "affiliate" || row.source === "bot" ? row.source : "user",
       external_id: row.external_id || null,
       url: row.url,
       title: row.title,
       price: price,
       image_url: row.image_url || null,
       brand_name: row.brand_name || null,
+      category: row.category || null,
+      why_picked: row.why_picked || null,
+      recommendation_source: row.recommendation_source || null,
+      expires_at: row.expires_at || null,
       created_at: row.created_at
+    };
+  }
+
+  function reasonChips(values) {
+    if (!Array.isArray(values)) return [];
+    var out = [];
+    values.forEach(function (value) {
+      if (typeof value !== "string") return;
+      var text = value.trim();
+      if (!text || text.length > 80 || out.length >= 12) return;
+      out.push(text);
+    });
+    return out;
+  }
+
+  function activeRecommendations(items, now) {
+    var time = typeof now === "number" ? now : Date.now();
+    return (items || []).filter(function (item) {
+      if (!item || item.source !== "bot" || !item.recommendation_source) return false;
+      if (!item.expires_at) return true;
+      var expires = Date.parse(item.expires_at);
+      return isNaN(expires) || expires > time;
+    });
+  }
+
+  function recommendationPiece(item) {
+    var price = item.price ? Number(item.price.amount) : null;
+    return {
+      id: item.id,
+      name: item.title,
+      brand: item.brand_name || "",
+      source_name: item.brand_name || item.recommendation_source || "Muse",
+      product_url: item.url,
+      price: isFinite(price) ? price : null,
+      currency: item.price ? item.price.currency : "USD",
+      image: null,
+      remote_image: item.image_url ? { url: item.image_url, alt: item.title, rights: "Image URL from the recommendation." } : null,
+      relationship: "bot_recommendation",
+      source: "bot",
+      external_id: null,
+      reference_only: false,
+      reviews: { rating: null, count: null, note: "No rating on file." },
+      category: item.category || "",
+      subcategory: "",
+      color: {},
+      buyability_reason: "A recommendation. Stock, reviews, and ratings are unknown. Opening the link is not a purchase.",
+      currently_buyable: false,
+      buyable_for_user: false,
+      size_availability: "unknown",
+      attributes: [],
+      occasions_tentative: [],
+      evidence: { provenance: item.recommendation_source || "Recommendation" },
+      user_feedback: "",
+      why_muse_picked: item.why_picked || ""
     };
   }
 
@@ -258,6 +317,19 @@
       });
     }
 
+    function postEvent(itemId, action, reason, note, reasons) {
+      return rest("feedback_events", {
+        body: {
+          item_id: itemId,
+          action: action,
+          reason: reason || "",
+          note: note || "",
+          reason_chips: reasonChips(reasons)
+        },
+        prefer: "return=minimal"
+      });
+    }
+
     function resolveItem(input) {
       if (input.item_id) return Promise.resolve({ id: input.item_id });
       var fields = itemInput({ url: input.url, title: input.title || "Saved piece", price: null, image_url: null, brand_name: null });
@@ -345,10 +417,14 @@
           var write = existing ? updateItem(existing.id, fields) : insertItem(fields);
           return write.then(function (item) {
             return rest("saves", { body: { item_id: item.id }, prefer: "return=minimal" }).then(function () {
-              return { item: item, saved: true };
+              return item;
             }, function (error) {
-              if (error.status === 409) return { item: item, saved: true };
+              if (error.status === 409) return item;
               throw error;
+            }).then(function (savedItem) {
+              return postEvent(savedItem.id, "save", "", "", []).then(function () {
+                return { item: savedItem, saved: true };
+              });
             });
           });
         });
@@ -356,11 +432,15 @@
       unsaveItem: function (input) {
         var itemId = input && input.item_id;
         if (!itemId) return Promise.reject(new Error("item"));
-        return rest("saves?item_id=eq." + encodeURIComponent(itemId), { method: "DELETE", prefer: "return=minimal" });
+        return rest("saves?item_id=eq." + encodeURIComponent(itemId), { method: "DELETE", prefer: "return=minimal" }).then(function () {
+          return postEvent(itemId, "unsave", "", "", []);
+        });
       },
       dismissItem: function (input) {
         var reason = String((input && input.reason) || "").trim();
         if (!reason || reason.length > 500) return Promise.reject(new Error("reason"));
+        var note = String((input && input.note) || "").trim();
+        var reasons = reasonChips(input && input.reasons);
         return resolveItem(input || {}).then(function (item) {
           return rest("dismissals?select=id,item_id,reason,created_at&item_id=eq." + encodeURIComponent(item.id)).then(function (existing) {
             var write = existing && existing[0]
@@ -375,7 +455,9 @@
               });
             return write.then(function (rows) {
               var row = one(rows);
-              return { item_id: row.item_id, reason: row.reason, dismissed: true };
+              return postEvent(row.item_id, "dismiss", row.reason, note, reasons).then(function () {
+                return { item_id: row.item_id, reason: row.reason, dismissed: true };
+              });
             });
           });
         });
@@ -394,15 +476,31 @@
             prefer: "return=representation"
           }).then(function (rows) {
             var row = one(rows);
-            return {
-              id: row.id,
-              item_id: row.item_id,
-              note: row.note || "",
-              recorded_at: row.recorded_at,
-              kind: "approval",
-              order_placed: false,
-              payment_captured: false
-            };
+            return postEvent(row.item_id, "purchase", "", row.note || "", []).then(function () {
+              return {
+                id: row.id,
+                item_id: row.item_id,
+                note: row.note || "",
+                recorded_at: row.recorded_at,
+                kind: "approval",
+                order_placed: false,
+                payment_captured: false
+              };
+            });
+          });
+        });
+      },
+      recordFeedback: function (input) {
+        input = input || {};
+        var action = input.action;
+        if (["save", "unsave", "dismiss", "purchase", "closet_add", "like", "rating"].indexOf(action) === -1) {
+          return Promise.reject(new Error("action"));
+        }
+        var note = String(input.note || "").trim();
+        var reason = String(input.reason || "").trim();
+        return resolveItem(input).then(function (item) {
+          return postEvent(item.id, action, reason, note, input.reasons).then(function () {
+            return { item_id: item.id, action: action };
           });
         });
       },
@@ -424,7 +522,11 @@
           },
           prefer: "return=representation"
         }).then(function (rows) {
-          return one(rows);
+          var closet = one(rows);
+          var follow = closet.item_id
+            ? postEvent(closet.item_id, "closet_add", "", closet.note || "", [])
+            : Promise.resolve();
+          return follow.then(function () { return closet; });
         });
       },
       removeClosetItem: function (id) {
@@ -442,14 +544,26 @@
           rest("saves?select=item_id,created_at"),
           rest("dismissals?select=id,item_id,reason,created_at"),
           rest("purchase_records?select=id,item_id,note,recorded_at,kind&order=recorded_at.desc"),
-          rest("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc")
+          rest("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc"),
+          rest("feedback_events?select=" + EVENT_SELECT + "&order=created_at.asc")
         ]).then(function (rows) {
           return {
             items: (rows[0] || []).map(toItem),
             saves: rows[1] || [],
             dismissals: rows[2] || [],
             purchases: rows[3] || [],
-            closet: rows[4] || []
+            closet: rows[4] || [],
+            events: (rows[5] || []).map(function (row) {
+              return {
+                id: row.id,
+                item_id: row.item_id,
+                action: row.action,
+                reason: row.reason || "",
+                note: row.note || "",
+                reason_chips: Array.isArray(row.reason_chips) ? row.reason_chips : [],
+                created_at: row.created_at
+              };
+            })
           };
         });
       }
@@ -462,6 +576,8 @@
     affiliateFeed: affiliateFeed,
     parseCatalogDocument: parseCatalogDocument,
     userPiece: userPiece,
+    recommendationPiece: recommendationPiece,
+    activeRecommendations: activeRecommendations,
     dismissalReason: dismissalReason,
     formatAmount: formatAmount,
     storageKey: STORAGE_KEY

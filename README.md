@@ -12,7 +12,7 @@ Local project. Keep private. The rack can sign in with Supabase. It does not cap
 
 ## Open the rack
 
-Double-click `Start MUSE.command`. It runs `python3 rack/serve.py`, which serves the rack at http://127.0.0.1:8765 and opens that page in the browser. The page loads `catalog.json` from that server. Scan for more posts to `/scan` on that server. The server reads the webhook URL and key from `muse-ui-upgrade/muse.local.json` and forwards the request. The key stays out of the browser. Opening `rack/index.html` as a file still falls back to `catalog.js` when the JSON catalog cannot be fetched, and a scan from that page stays in the request log.
+Double-click `Start MUSE.command`. It runs `python3 rack/serve.py`, which serves the rack at http://127.0.0.1:8765 and opens that page in the browser. The rack shows recommendations that person's bot wrote. It does not fall back to a shared catalog. Scan for more posts to `/scan` on that server. The server reads the webhook URL and key from `muse-ui-upgrade/muse.local.json` and forwards the request. The key stays out of the browser. Opening `rack/index.html` as a file still falls back to `catalog.js` when the JSON catalog cannot be fetched, and a scan from that page stays in the request log.
 
 Sign-in uses Supabase Auth when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are set in the environment. Otherwise the local server offers a fixture that discards the password so the same screens can be tried. A purchase note does not place an order. Stripe is not connected.
 
