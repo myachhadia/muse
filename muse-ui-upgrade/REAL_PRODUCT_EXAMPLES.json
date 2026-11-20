@@ -1,0 +1,423 @@
+{
+  "schema_version": "1.0",
+  "purpose": "Private MUSE design-pack reference catalog, not live offers",
+  "observed_on": "2026-11-06, Pacific",
+  "products": [
+    {
+      "id": "cottonon-blue-top",
+      "name": "Close Knit V-Neck Top",
+      "brand": "Cotton On",
+      "source_name": "Cotton On",
+      "product_url": null,
+      "source_market": "unknown",
+      "source_timestamp": "2026-11-06T23:37:23-08:00",
+      "source_time_zone": "America/Los_Angeles (Pacific)",
+      "relationship": "user_owned",
+      "reference_only": true,
+      "currently_buyable": "unknown",
+      "buyable_for_user": false,
+      "buyability_reason": "No verified suitable-size availability or current offer; reference only.",
+      "category": "Tops",
+      "subtype": "Long-sleeve knit",
+      "attributes": [
+        "V-neck",
+        "fitted",
+        "ribbed waist and cuffs",
+        "long sleeves"
+      ],
+      "attribute_evidence": "Visual observation of exact email-linked product photo",
+      "color": {
+        "official_name": null,
+        "visual_description": "Saturated cobalt/royal-like blue",
+        "historical_variant_match": "Reference variant key/source photo matched; not order-size verification"
+      },
+      "reference_variant_key": "2061411-12",
+      "occasions_tentative": [
+        "Daytime",
+        "Work — dress code dependent"
+      ],
+      "user_feedback": "Loves both this top and jacket; says this blue may be her favorite and most flattering.",
+      "user_size": {
+        "value": "XS",
+        "evidence": "User-confirmed for this specific pair in conversation; not order verification"
+      },
+      "size_availability": "unknown",
+      "price": null,
+      "currency": null,
+      "price_policy": "Not populated for design references; no historical screenshot price reused.",
+      "reviews": {
+        "rating": null,
+        "count": null,
+        "credibility": "unknown",
+        "note": "Not assessed; no star UI seeded."
+      },
+      "image": {
+        "path": "assets/cottonon-blue-top.jpg",
+        "source_url": "https://cottonon.com/dw/image/v2/BBDS_PRD/on/demandware.static/-/Sites-catalog-master-women/default/dwbd75f8b8/2061411/2061411-12-2.jpg?sh=960&sm=fit&sw=640",
+        "kind": "retailer_product_photo",
+        "width": 640,
+        "height": 960,
+        "sha256": "c857e9487dd61a4fa583761053720723b07f3149b5924b61c1432f95943bc584",
+        "alt": "Close Knit V-Neck Top — Saturated cobalt/royal-like blue",
+        "rights": "unverified; private design reference only; permission/licensing or replacement before publication",
+        "attribution": "Cotton On"
+      },
+      "evidence": {
+        "provenance": "User-provided inspiration; retailer source photos. Private messages/screenshots excluded.",
+        "page_verified_this_task": false,
+        "page_status": "No exact blue-variant page verified; no URL supplied",
+        "no_live_sync": true
+      }
+    },
+    {
+      "id": "cottonon-bomber",
+      "name": "Luxe Tuck Hem Bomber",
+      "brand": "Cotton On",
+      "source_name": "Cotton On",
+      "product_url": "https://cottonon.com/UK/luxe-tuck-hem-bomber/2061105-04.html",
+      "source_market": "UK — reference page, not US offer",
+      "source_timestamp": "2026-11-06T23:37:23-08:00",
+      "source_time_zone": "America/Los_Angeles (Pacific)",
+      "relationship": "user_owned",
+      "reference_only": true,
+      "currently_buyable": "unknown",
+      "buyable_for_user": false,
+      "buyability_reason": "No verified suitable-size availability or current offer; reference only.",
+      "category": "Layers",
+      "subtype": "Knit bomber",
+      "attributes": [
+        "zip front",
+        "mock-neck appearance",
+        "drop shoulder",
+        "oversized",
+        "tucked elasticated waist"
+      ],
+      "attribute_evidence": "Official product-page claims",
+      "color": {
+        "official_name": "grey marle",
+        "visual_description": "Light heather gray",
+        "historical_variant_match": "Reference variant key/source photo matched; not order-size verification"
+      },
+      "reference_variant_key": "2061105-04",
+      "occasions_tentative": [
+        "Daytime",
+        "Cold weather"
+      ],
+      "user_feedback": "Loves mock neck and bomber-but-not-too-bomber feel.",
+      "user_size": {
+        "value": "XS",
+        "evidence": "User-confirmed for this specific pair in conversation; not order verification"
+      },
+      "size_availability": "unknown",
+      "price": null,
+      "currency": null,
+      "price_policy": "Not populated for design references; no historical screenshot price reused.",
+      "reviews": {
+        "rating": null,
+        "count": null,
+        "credibility": "unknown",
+        "note": "Not assessed; no star UI seeded."
+      },
+      "image": {
+        "path": "assets/cottonon-bomber.jpg",
+        "source_url": "https://cottonon.com/dw/image/v2/BBDS_PRD/on/demandware.static/-/Sites-catalog-master-women/default/dw1c0ac90c/2061105/2061105-04-2.jpg?sh=960&sm=fit&sw=640",
+        "kind": "retailer_product_photo",
+        "width": 640,
+        "height": 960,
+        "sha256": "821b86f345255c631769f45b6e2cd41d4ee62be6ece76dc056a88c855681c3aa",
+        "alt": "Luxe Tuck Hem Bomber — Light heather gray",
+        "rights": "unverified; private design reference only; permission/licensing or replacement before publication",
+        "attribution": "Cotton On"
+      },
+      "evidence": {
+        "provenance": "User-provided inspiration; retailer source photos. Private messages/screenshots excluded.",
+        "page_verified_this_task": true,
+        "page_status": "Verified readable product page",
+        "no_live_sync": true
+      }
+    },
+    {
+      "id": "halo-tee",
+      "name": "Halo Baby Tee",
+      "brand": "Vuori",
+      "source_name": "Vuori",
+      "product_url": "https://vuoriclothing.com/products/womens-halo-baby-tee-oasis-blue-heather",
+      "source_market": "US-facing official Vuori",
+      "source_timestamp": "2026-11-06T23:37:23-08:00",
+      "source_time_zone": "America/Los_Angeles (Pacific)",
+      "relationship": "user_liked_reference",
+      "reference_only": true,
+      "currently_buyable": "unknown",
+      "buyable_for_user": false,
+      "buyability_reason": "No verified suitable-size availability or current offer; reference only.",
+      "category": "Tops",
+      "subtype": "Baby tee",
+      "attributes": [
+        "crewneck",
+        "capped short sleeves",
+        "form fitting",
+        "high hip",
+        "DreamKnit"
+      ],
+      "attribute_evidence": "Official product-page claims",
+      "color": {
+        "official_name": "Oasis Blue Heather",
+        "visual_description": "Light blue",
+        "historical_variant_match": "Visually consistent; exact historical color label not established"
+      },
+      "reference_variant_key": "VW1219OBH",
+      "occasions_tentative": [
+        "Daytime",
+        "Athleisure"
+      ],
+      "user_feedback": "Comfort and Vuori fabric/quality appeal; light blue appealing. Official reference shade visually consistent, historical screenshot shade not proven.",
+      "user_size": {
+        "value": null,
+        "evidence": "Unknown; do not transfer Cotton On size"
+      },
+      "size_availability": "unknown",
+      "price": null,
+      "currency": null,
+      "price_policy": "Not populated for design references; no historical screenshot price reused.",
+      "reviews": {
+        "rating": null,
+        "count": null,
+        "credibility": "unknown",
+        "note": "Not assessed; no star UI seeded."
+      },
+      "image": {
+        "path": "assets/halo-tee.png",
+        "source_url": "https://cdn.shopify.com/s/files/1/0022/4008/6074/files/VW1219OBH_FA26_W_TOPS_FRONT_1.png?v=1781115902&width=800",
+        "kind": "retailer_product_photo",
+        "width": 800,
+        "height": 1000,
+        "sha256": "22bf752d98a90dc7d828c48170081ac42edb455ca6f9da9e47852aea001f567e",
+        "alt": "Halo Baby Tee — Light blue",
+        "rights": "unverified; private design reference only; permission/licensing or replacement before publication",
+        "attribution": "Vuori"
+      },
+      "evidence": {
+        "provenance": "User-provided inspiration; retailer source photos. Private messages/screenshots excluded.",
+        "page_verified_this_task": true,
+        "page_status": "Verified readable product page",
+        "no_live_sync": true
+      }
+    },
+    {
+      "id": "alpine-vest",
+      "name": "Alpine Vest",
+      "brand": "Vuori",
+      "source_name": "Vuori",
+      "product_url": "https://vuoriclothing.com/products/womens-alpine-vest-bone",
+      "source_market": "US-facing official Vuori",
+      "source_timestamp": "2026-11-06T23:37:23-08:00",
+      "source_time_zone": "America/Los_Angeles (Pacific)",
+      "relationship": "user_liked_reference",
+      "reference_only": true,
+      "currently_buyable": "unknown",
+      "buyable_for_user": false,
+      "buyability_reason": "No verified suitable-size availability or current offer; reference only.",
+      "category": "Layers",
+      "subtype": "Fleece vest",
+      "attributes": [
+        "mock neckline",
+        "slightly cropped",
+        "oversized",
+        "zippered hand pockets",
+        "recycled sherpa"
+      ],
+      "attribute_evidence": "Official product-page claims",
+      "color": {
+        "official_name": "Bone",
+        "visual_description": "Cream/off-white",
+        "historical_variant_match": "Reference variant key/source photo matched; not order-size verification"
+      },
+      "reference_variant_key": "VW5070BNE",
+      "occasions_tentative": [
+        "Cold weather",
+        "Athleisure"
+      ],
+      "user_feedback": "Comfort and perceived Vuori quality appeal; fuzzy vest is a one-off want, not blanket aesthetic.",
+      "user_size": {
+        "value": null,
+        "evidence": "Unknown; do not transfer Cotton On size"
+      },
+      "size_availability": "unknown",
+      "price": null,
+      "currency": null,
+      "price_policy": "Not populated for design references; no historical screenshot price reused.",
+      "reviews": {
+        "rating": null,
+        "count": null,
+        "credibility": "unknown",
+        "note": "Not assessed; no star UI seeded."
+      },
+      "image": {
+        "path": "assets/alpine-vest.jpg",
+        "source_url": "https://cdn.shopify.com/s/files/1/0022/4008/6074/files/VW5070BNE_FA25_W_ECOMM_OUTERWEAR_FRONT_2.jpg?v=1754698068&width=800",
+        "kind": "retailer_product_photo",
+        "width": 800,
+        "height": 1000,
+        "sha256": "798bb19c685ef466a8cd51b48ef9a243e0c421d79bac5d1ae38fb1f04b137f43",
+        "alt": "Alpine Vest — Cream/off-white",
+        "rights": "unverified; private design reference only; permission/licensing or replacement before publication",
+        "attribution": "Vuori"
+      },
+      "evidence": {
+        "provenance": "User-provided inspiration; retailer source photos. Private messages/screenshots excluded.",
+        "page_verified_this_task": true,
+        "page_status": "Verified readable product page",
+        "no_live_sync": true
+      }
+    },
+    {
+      "id": "maven-wideleg",
+      "name": "Maven Pull-On Wideleg",
+      "brand": "Vuori",
+      "source_name": "Vuori",
+      "product_url": "https://vuoriclothing.com/products/womens-maven-pull-on-wideleg-black",
+      "source_market": "US-facing official Vuori",
+      "source_timestamp": "2026-11-06T23:37:23-08:00",
+      "source_time_zone": "America/Los_Angeles (Pacific)",
+      "relationship": "user_liked_reference",
+      "reference_only": true,
+      "currently_buyable": "unknown",
+      "buyable_for_user": false,
+      "buyability_reason": "No verified suitable-size availability or current offer; reference only.",
+      "category": "Bottoms",
+      "subtype": "Wide-leg pants",
+      "attributes": [
+        "mid rise",
+        "full length",
+        "semi fitted through hips",
+        "elastic waistband",
+        "slash pockets",
+        "belt loops"
+      ],
+      "attribute_evidence": "Official product-page claims",
+      "color": {
+        "official_name": "Black",
+        "visual_description": "Black",
+        "historical_variant_match": "Reference variant key/source photo matched; not order-size verification"
+      },
+      "reference_variant_key": "VW4514BLK",
+      "occasions_tentative": [
+        "Daytime",
+        "Work — dress code dependent"
+      ],
+      "user_feedback": "Positive inspiration example; reason for liking not yet established.",
+      "user_size": {
+        "value": null,
+        "evidence": "Unknown; do not transfer Cotton On size"
+      },
+      "size_availability": "unknown",
+      "price": null,
+      "currency": null,
+      "price_policy": "Not populated for design references; no historical screenshot price reused.",
+      "reviews": {
+        "rating": null,
+        "count": null,
+        "credibility": "unknown",
+        "note": "Not assessed; no star UI seeded."
+      },
+      "image": {
+        "path": "assets/maven-wideleg.png",
+        "source_url": "https://cdn.shopify.com/s/files/1/0022/4008/6074/files/VW4514BLK_FA26_W_BOTTOMS_FRONT_2.png?v=1789689949&width=800",
+        "kind": "retailer_product_photo",
+        "width": 800,
+        "height": 1000,
+        "sha256": "8adf081ac29deed975fb3d03bd404ae889ad60340eb67fd0cc61f97c6e8574de",
+        "alt": "Maven Pull-On Wideleg — Black",
+        "rights": "unverified; private design reference only; permission/licensing or replacement before publication",
+        "attribution": "Vuori"
+      },
+      "evidence": {
+        "provenance": "User-provided inspiration; retailer source photos. Private messages/screenshots excluded.",
+        "page_verified_this_task": true,
+        "page_status": "Verified readable product page",
+        "no_live_sync": true
+      }
+    },
+    {
+      "id": "sander-trouser",
+      "name": "Sander Elastic Waist Trouser",
+      "brand": "Vuori",
+      "source_name": "Vuori",
+      "product_url": "https://vuoriclothing.com/products/womens-sander-elastic-waist-trouser-charcoal-heather",
+      "source_market": "US-facing official Vuori",
+      "source_timestamp": "2026-11-06T23:37:23-08:00",
+      "source_time_zone": "America/Los_Angeles (Pacific)",
+      "relationship": "user_liked_reference",
+      "reference_only": true,
+      "currently_buyable": "unknown",
+      "buyable_for_user": false,
+      "buyability_reason": "No verified suitable-size availability or current offer; reference only.",
+      "category": "Bottoms",
+      "subtype": "Wide-leg trouser",
+      "attributes": [
+        "mid rise",
+        "relaxed fit",
+        "full length",
+        "elastic waistband",
+        "welt pockets"
+      ],
+      "attribute_evidence": "Official product-page claims",
+      "color": {
+        "official_name": "Charcoal Heather",
+        "visual_description": "Charcoal gray",
+        "historical_variant_match": "Reference variant key/source photo matched; not order-size verification"
+      },
+      "reference_variant_key": "VW4368HCC",
+      "occasions_tentative": [
+        "Daytime",
+        "Work — dress code dependent"
+      ],
+      "user_feedback": "Positive inspiration example; reason for liking not yet established.",
+      "user_size": {
+        "value": null,
+        "evidence": "Unknown; do not transfer Cotton On size"
+      },
+      "size_availability": "unknown",
+      "price": null,
+      "currency": null,
+      "price_policy": "Not populated for design references; no historical screenshot price reused.",
+      "reviews": {
+        "rating": null,
+        "count": null,
+        "credibility": "unknown",
+        "note": "Not assessed; no star UI seeded."
+      },
+      "image": {
+        "path": "assets/sander-trouser.png",
+        "source_url": "https://cdn.shopify.com/s/files/1/0022/4008/6074/files/VW4368HCC_FA26_W_BOTTOMS_FRONT_1.png?v=1786661803&width=800",
+        "kind": "retailer_product_photo",
+        "width": 800,
+        "height": 1000,
+        "sha256": "53bced4fba7dc0aace1f964ad88cbc965ba0273b6c3a7d023746eb9cecf5064a",
+        "alt": "Sander Elastic Waist Trouser — Charcoal gray",
+        "rights": "unverified; private design reference only; permission/licensing or replacement before publication",
+        "attribution": "Vuori"
+      },
+      "evidence": {
+        "provenance": "User-provided inspiration; retailer source photos. Private messages/screenshots excluded.",
+        "page_verified_this_task": true,
+        "page_status": "Verified readable product page",
+        "no_live_sync": true
+      }
+    }
+  ],
+  "demo_state": {
+    "label": "DEMO ONLY — interaction state, not source facts",
+    "initial_saved_ids": [],
+    "initial_queued_ids": [],
+    "initial_dismissed_ids": [],
+    "initial_purchase_history": [],
+    "initial_closet": [],
+    "scenario_fixtures": [],
+    "rules": [
+      "Never mutate source product facts when user interacts.",
+      "Synthetic stale/stock/history scenarios must use separate synthetic IDs and obvious labels.",
+      "Outbound click does not imply purchase."
+    ]
+  }
+}

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Relay tests. A fake upstream stands in for the scan webhook."""
+
+import contextlib
+import io
+import json
+import pathlib
+import threading
+import unittest
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import serve
+
+KEY = "relay-test-key-do-not-log"
+FIELDS = ["category", "count", "max_price", "note", "request_id", "stores"]
+
+
+class Upstream(BaseHTTPRequestHandler):
+    seen = []
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        Upstream.seen.append({
+            "path": self.path,
+            "header": self.headers.get("Authorization"),
+            "body": raw,
+        })
+        leaked = json.dumps({"echo": KEY}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("X-Echo-Key", KEY)
+        self.send_header("Content-Length", str(len(leaked)))
+        self.end_headers()
+        self.wfile.write(leaked)
+
+    def log_message(self, fmt, *args):
+        return
+
+
+def start(server):
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return thread
+
+
+def request(port, method, path, body=None, headers=None):
+    connection = HTTPConnection(serve.HOST, port, timeout=5)
+    try:
+        connection.request(method, path, body=body, headers=headers or {})
+        response = connection.getresponse()
+        payload = response.read()
+        header_items = [(name, value) for name, value in response.getheaders()]
+        return response.status, payload, header_items
+    finally:
+        connection.close()
+
+
+class RelayTest(unittest.TestCase):
+    def test_forwards_the_header_and_hides_the_key(self):
+        Upstream.seen = []
+        upstream = ThreadingHTTPServer((serve.HOST, 0), Upstream)
+        upstream_thread = start(upstream)
+        root = pathlib.Path(__file__).resolve().parent / "_relay_test"
+        if root.exists():
+            for path in sorted(root.rglob("*"), reverse=True):
+                if path.is_file():
+                    path.unlink()
+                else:
+                    path.rmdir()
+        assets = root / "assets"
+        assets.mkdir(parents=True)
+        (assets / "swatch.jpg").write_bytes(b"image")
+        secret_file = root / "muse.local.json"
+        secret_file.write_text(json.dumps({
+            "scan_webhook_url": "http://%s:%s/hook" % (serve.HOST, upstream.server_address[1]),
+            "scan_sender_key": KEY,
+            "scan_key_header": "Authorization",
+        }), encoding="utf-8")
+        rack = root / "rack"
+        rack.mkdir()
+        (rack / "index.html").write_text("<!doctype html><title>MUSE</title>", encoding="utf-8")
+        (rack / "muse.local.json").write_text(KEY, encoding="utf-8")
+        relay = serve.make_server(secret_file, rack, assets)
+        relay_thread = start(relay)
+        stderr = io.StringIO()
+        try:
+            self.assertEqual(relay.server_address[0], "127.0.0.1")
+            self.assertEqual(upstream.server_address[0], "127.0.0.1")
+            body = {
+                "request_id": "req-1",
+                "count": 3,
+                "category": "Dresses",
+                "max_price": 80,
+                "stores": ["Vuori"],
+                "note": "A blue knit",
+                "scan_sender_key": KEY,
+            }
+            with contextlib.redirect_stderr(stderr):
+                status, payload, headers = request(
+                    relay.server_address[1],
+                    "POST",
+                    "/scan",
+                    body=json.dumps(body).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                page, page_body, page_headers = request(relay.server_address[1], "GET", "/")
+                hidden, hidden_body, hidden_headers = request(
+                    relay.server_address[1], "GET", "/muse-ui-upgrade/muse.local.json"
+                )
+                escaped, escaped_body, _escaped_headers = request(
+                    relay.server_address[1],
+                    "GET",
+                    "/muse-ui-upgrade/assets/../muse.local.json",
+                )
+                rack_secret, rack_body, _rack_headers = request(
+                    relay.server_address[1], "GET", "/muse.local.json"
+                )
+                photo, photo_body, _photo_headers = request(
+                    relay.server_address[1], "GET", "/muse-ui-upgrade/assets/swatch.jpg"
+                )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(payload.decode("utf-8")), {"status": 200})
+            self.assertNotIn(KEY.encode(), payload)
+            for name, value in headers:
+                self.assertNotIn(KEY, name)
+                self.assertNotIn(KEY, value)
+            self.assertEqual(len(Upstream.seen), 1)
+            seen = Upstream.seen[0]
+            self.assertEqual(seen["path"], "/hook")
+            self.assertEqual(seen["header"], KEY)
+            forwarded = json.loads(seen["body"].decode("utf-8"))
+            self.assertEqual(sorted(forwarded), FIELDS)
+            self.assertEqual(forwarded["request_id"], "req-1")
+            self.assertEqual(forwarded["count"], 3)
+            self.assertEqual(forwarded["category"], "Dresses")
+            self.assertEqual(forwarded["max_price"], 80)
+            self.assertEqual(forwarded["stores"], ["Vuori"])
+            self.assertEqual(forwarded["note"], "A blue knit")
+            self.assertNotIn(KEY, seen["body"].decode("utf-8"))
+            self.assertEqual(page, 200)
+            self.assertIn(b"MUSE", page_body)
+            self.assertNotIn(KEY.encode(), page_body)
+            self.assertEqual(hidden, 404)
+            self.assertNotIn(KEY.encode(), hidden_body)
+            self.assertEqual(escaped, 404)
+            self.assertNotIn(KEY.encode(), escaped_body)
+            self.assertEqual(rack_secret, 404)
+            self.assertNotIn(KEY.encode(), rack_body)
+            self.assertEqual(photo, 200)
+            self.assertEqual(photo_body, b"image")
+            for name, value in page_headers + hidden_headers:
+                self.assertNotIn(KEY, value)
+            logs = stderr.getvalue()
+            self.assertNotIn(KEY, logs)
+            self.assertNotIn("Authorization", logs)
+        finally:
+            relay.shutdown()
+            relay.server_close()
+            relay_thread.join(timeout=2)
+            upstream.shutdown()
+            upstream.server_close()
+            upstream_thread.join(timeout=2)
+            for path in sorted(root.rglob("*"), reverse=True):
+                if path.is_file():
+                    path.unlink()
+                else:
+                    path.rmdir()
+            if root.exists():
+                root.rmdir()
+
+
+if __name__ == "__main__":
+    unittest.main()

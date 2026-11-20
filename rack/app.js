@@ -1,0 +1,4599 @@
+(function () {
+  "use strict";
+  var KEY = "muse.rack.local.v1";
+  var CATALOG = window.MUSE_CATALOG;
+
+  function isGone(p) {
+    return !!(p && p.status === "gone");
+  }
+
+  function listedIds(catalog) {
+    var ids = [];
+    var products = catalog && catalog.products;
+    if (!products) return ids;
+    products.forEach(function (p) {
+      if (!p || !p.id || isGone(p)) return;
+      ids.push(p.id);
+    });
+    return ids;
+  }
+
+  var ORDER = listedIds(CATALOG);
+  var DEMO_UNIT_CENTS = {
+    "cottonon-blue-top": 3200,
+    "cottonon-bomber": 5600,
+    "halo-tee": 4800,
+    "alpine-vest": 12800,
+    "maven-wideleg": 9800,
+    "sander-trouser": 11800
+  };
+  var DEMO_SHIP_CENTS = { "Cotton On": 600, "Vuori": 800 };
+  var SWATCH = {
+    "real-cottonon-blue-top": "#1f3fbf",
+    "real-cottonon-bomber": "#c8c9cc",
+    "real-halo-tee": "#c5d5e0",
+    "real-alpine-vest": "#f3efe6",
+    "real-maven-wideleg": "#191919",
+    "real-sander-trouser": "#5c6166"
+  };
+  var INSTANT = new URLSearchParams(location.search).get("selftest") === "1";
+  var PUBLIC_RACK = false;
+  var REASONS = [
+    ["color", "Color"],
+    ["fit", "Fit/silhouette"],
+    ["fabric", "Fabric"],
+    ["price", "Too expensive"],
+    ["basic", "Too basic"],
+    ["style", "Not my style"],
+    ["own", "Already own similar"],
+    ["brand", "Brand"],
+    ["trendy", "Too trendy"]
+  ];
+  var BUY_REASONS = [
+    "Love the color",
+    "Great fit / flattering",
+    "Good price / on sale",
+    "Quality fabric",
+    "Fills a gap in my closet",
+    "For an occasion",
+    "Trusted brand",
+    "Matches something I own"
+  ];
+  var FAVORITE_STORES = ["Princess Polly", "Edikted", "Vuori", "Reformation", "Aritzia", "Abercrombie", "Free People", "Cotton On"];
+  var feedbackDir = null;
+  var feedbackWritable = false;
+  var feedbackAsked = false;
+  var NS = "http://www.w3.org/2000/svg";
+  var memoryMode = false;
+  var memoryCopy = null;
+  var currentView = "discover";
+  var quoteTimer = 0;
+  var FACTS = {};
+  var state;
+  var ui = blankUi();
+
+  function blankUi() {
+    return {
+      q: "",
+      sort: "featured",
+      category: "All",
+      subcategory: "",
+      colors: [],
+      occasions: [],
+      relation: "",
+      inSize: false,
+      priceMin: "",
+      priceMax: "",
+      newTonight: false,
+      drawerId: null,
+      drawerOpener: null,
+      focusKey: "",
+      filterOpener: null,
+      modalOpener: null,
+      markOpener: null,
+      menuOpen: false,
+      sizeChoice: {},
+      dismissId: null,
+      feedbackMode: "",
+      loveAction: "save",
+      markId: null,
+      galleryIndex: 0,
+      deadPhotos: {},
+      zoomOpener: null,
+      scanOpener: null,
+      undoOfferId: null,
+      closetCategory: "All",
+      closetSubcategory: "",
+      closetBrand: "All",
+      closetColor: "All",
+      closetSort: "newest"
+    };
+  }
+
+  function blankState() {
+    return {
+      saved: {},
+      dismissed: {},
+      undo: null,
+      manualPurchases: [],
+      purchaseApprovals: [],
+      closet: [],
+      showPurchased: false,
+      feedback: {},
+      feedbackEvents: [],
+      lastScanAt: null,
+      visits: [],
+      bag: [],
+      delivery: null,
+      payment: null,
+      quoteAdjust: { deltas: {}, unavailable: {}, voidNote: "" },
+      quoteNonce: 0,
+      outcomes: {},
+      placements: [],
+      liveQuote: null,
+      approval: null
+    };
+  }
+
+  function byId(id) { return FACTS[id]; }
+
+  function h(tag, props, kids) {
+    var el = document.createElement(tag);
+    if (props) {
+      Object.keys(props).forEach(function (k) {
+        var v = props[k];
+        if (v == null || v === false) return;
+        if (k === "class") el.className = v;
+        else if (k === "text") el.textContent = v;
+        else el.setAttribute(k, v === true ? "" : String(v));
+      });
+    }
+    if (kids) {
+      [].concat(kids).forEach(function (kid) {
+        if (kid == null || kid === false) return;
+        el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+      });
+    }
+    return el;
+  }
+
+  function icon(name) {
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "20");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    function path(d) {
+      var p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d);
+      svg.appendChild(p);
+    }
+    function circ(cx, cy, r) {
+      var c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", cx);
+      c.setAttribute("cy", cy);
+      c.setAttribute("r", r);
+      svg.appendChild(c);
+    }
+    if (name === "search") path("M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14ZM16.5 16.5 21 21");
+    else if (name === "heart") path("M12 19s-6.2-3.9-6.2-7.6A3.3 3.3 0 0 1 12 8.6 3.3 3.3 0 0 1 18.2 11.4C18.2 15.1 12 19 12 19Z");
+    else if (name === "close") path("M6 6l12 12M18 6 6 18");
+    else if (name === "chevron") path("M9 5l7 7-7 7");
+    else if (name === "sliders") { path("M4 8h16M4 16h16"); circ("8", "8", "1.2"); circ("15", "16", "1.2"); }
+    else if (name === "bag") path("M6.5 8h11l-.8 12H7.3L6.5 8ZM9 8V7.2A3 3 0 0 1 12 4a3 3 0 0 1 3 3.2V8");
+    return svg;
+  }
+
+  function money(cents) {
+    var n = Math.abs(cents);
+    return (cents < 0 ? "-" : "") + "$" + Math.floor(n / 100) + "." + String(n % 100).padStart(2, "0");
+  }
+
+  function say(msg) {
+    var node = document.getElementById("live");
+    if (node) node.textContent = msg;
+  }
+
+  function persist() {
+    var data = JSON.stringify(state);
+    if (memoryMode) {
+      memoryCopy = data;
+      return;
+    }
+    try {
+      localStorage.setItem(KEY, data);
+    } catch (err) {
+      memoryMode = true;
+      memoryCopy = data;
+    }
+  }
+
+  function load() {
+    var next = blankState();
+    var raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (err) { memoryMode = true; }
+    if (memoryMode && memoryCopy) raw = memoryCopy;
+    if (!raw) return next;
+    var parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+      Object.keys(next).forEach(function (k) {
+        if (parsed && parsed[k] != null) next[k] = parsed[k];
+      });
+    } catch (err) { return blankState(); }
+    if (!parsed || typeof parsed !== "object") return next;
+    next.placements.forEach(function (p) {
+      if (p.status === "placing") p.status = "uncertain";
+    });
+    next.liveQuote = null;
+    if (!Array.isArray(next.feedbackEvents)) next.feedbackEvents = [];
+    next.undo = null;
+    // Older racks kept a separate queue. Those pieces move into Saved.
+    if (parsed.queued && typeof parsed.queued === "object") {
+      if (!next.saved || typeof next.saved !== "object") next.saved = {};
+      var folded = false;
+      Object.keys(parsed.queued).forEach(function (id) {
+        if (!parsed.queued[id]) return;
+        next.saved[id] = true;
+        folded = true;
+      });
+      if (folded) next.queueFolded = true;
+    }
+    return next;
+  }
+
+  function reasonLabel(slug) {
+    var found = REASONS.filter(function (row) { return row[0] === slug; })[0];
+    return found ? found[1] : slug;
+  }
+
+  function dismissReasons(row) {
+    if (!row) return [];
+    if (Array.isArray(row.reasons)) return row.reasons.slice();
+    if (row.reason) return [row.reason];
+    return [];
+  }
+
+  function dismissSummary(row) {
+    var labels = dismissReasons(row).map(reasonLabel);
+    var note = row && row.note ? row.note : "";
+    if (!labels.length && !note) return "No reason yet";
+    return (labels.join(" · ") || "No reason yet") + (note ? " · " + note : "");
+  }
+
+  function isoPacific(date) {
+    var d = date || new Date();
+    var parts = {};
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Los_Angeles",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "longOffset"
+    }).formatToParts(d).forEach(function (part) {
+      if (part.type !== "literal") parts[part.type] = part.value;
+    });
+    var match = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(parts.timeZoneName || "");
+    var offset = "-08:00";
+    if (match) {
+      offset = match[1] + (match[2].length === 1 ? "0" : "") + match[2] + ":" + (match[3] || "00");
+    }
+    var hour = parts.hour === "24" ? "00" : parts.hour;
+    return parts.year + "-" + parts.month + "-" + parts.day + "T" + hour + ":" + parts.minute + ":" + parts.second + offset;
+  }
+
+  function eventId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return "evt-" + Date.now().toString(16) + "-" + Math.random().toString(16).slice(2);
+  }
+
+  function snapshotOf(p) {
+    var color = p && p.color ? (p.color.official_name || p.color.visual_description || "") : "";
+    var price = p && typeof p.price === "number" && isFinite(p.price) ? p.price : null;
+    return {
+      name: p && p.name ? p.name : "",
+      brand: p && (p.brand || p.source_name) ? (p.brand || p.source_name) : "",
+      category: p && p.category ? p.category : "",
+      color: color,
+      price: price,
+      source: p && p.relationship === "muse_proposal" ? "muse_proposal" : "reference"
+    };
+  }
+
+  function cleanPurchase(ev) {
+    if (!ev || (ev.type !== "purchase" && ev.action !== "purchase")) return null;
+    var price = ev.price;
+    var out = {
+      event_id: String(ev.event_id || ""),
+      type: "purchase",
+      product_id: String(ev.product_id || ""),
+      brand: typeof ev.brand === "string" ? ev.brand : "",
+      title: typeof ev.title === "string" ? ev.title : "",
+      color: typeof ev.color === "string" ? ev.color : "",
+      price: typeof price === "number" && isFinite(price) ? price : null,
+      size: typeof ev.size === "string" ? ev.size : "",
+      reasons: Array.isArray(ev.reasons) ? ev.reasons.filter(function (reason) { return typeof reason === "string" && reason; }) : [],
+      note: typeof ev.note === "string" ? ev.note : "",
+      timestamp: typeof ev.timestamp === "string" ? ev.timestamp : (typeof ev.at === "string" ? ev.at : "")
+    };
+    if (typeof ev.edited_at === "string" && ev.edited_at) out.edited_at = ev.edited_at;
+    return out;
+  }
+
+  function cleanClosetRemove(ev) {
+    if (!ev || (ev.type !== "closet_remove" && ev.action !== "closet_remove")) return null;
+    return {
+      event_id: String(ev.event_id || ""),
+      type: "closet_remove",
+      product_id: String(ev.product_id || ""),
+      timestamp: typeof ev.timestamp === "string" ? ev.timestamp : (typeof ev.at === "string" ? ev.at : "")
+    };
+  }
+
+  function cleanPurchaseUndo(ev) {
+    if (!ev || (ev.type !== "purchase_undo" && ev.action !== "purchase_undo")) return null;
+    return {
+      event_id: String(ev.event_id || ""),
+      type: "purchase_undo",
+      product_id: String(ev.product_id || ""),
+      timestamp: typeof ev.timestamp === "string" ? ev.timestamp : (typeof ev.at === "string" ? ev.at : "")
+    };
+  }
+
+  function cleanScanRequest(ev) {
+    if (!ev || (ev.type !== "scan_request" && ev.action !== "scan_request")) return null;
+    var count = Number(ev.count);
+    if (!isFinite(count)) count = 5;
+    count = Math.max(1, Math.min(8, Math.round(count)));
+    var price = ev.max_price;
+    var stores = Array.isArray(ev.stores) ? ev.stores.filter(function (store) { return typeof store === "string" && store && FAVORITE_STORES.indexOf(store) !== -1; }) : [];
+    return {
+      event_id: String(ev.event_id || ""),
+      type: "scan_request",
+      request_id: typeof ev.request_id === "string" ? ev.request_id : "",
+      count: count,
+      category: typeof ev.category === "string" ? ev.category : "",
+      max_price: typeof price === "number" && isFinite(price) ? price : null,
+      stores: stores,
+      note: typeof ev.note === "string" ? ev.note : "",
+      timestamp: typeof ev.timestamp === "string" ? ev.timestamp : ""
+    };
+  }
+
+  function cleanEvent(ev) {
+    if (ev && (ev.type === "purchase" || ev.action === "purchase")) return cleanPurchase(ev);
+    if (ev && (ev.type === "purchase_undo" || ev.action === "purchase_undo")) return cleanPurchaseUndo(ev);
+    if (ev && (ev.type === "closet_remove" || ev.action === "closet_remove")) return cleanClosetRemove(ev);
+    if (ev && (ev.type === "scan_request" || ev.action === "scan_request")) return cleanScanRequest(ev);
+    var snap = ev && ev.product_snapshot ? ev.product_snapshot : {};
+    var action = ev && ev.action;
+    if (["dismiss", "save", "queue", "undismiss"].indexOf(action) === -1) return null;
+    return {
+      event_id: String(ev.event_id || ""),
+      product_id: String(ev.product_id || ""),
+      action: action,
+      reasons: Array.isArray(ev.reasons) ? ev.reasons.filter(function (reason) { return typeof reason === "string" && reason; }) : [],
+      note: typeof ev.note === "string" ? ev.note : "",
+      at: typeof ev.at === "string" ? ev.at : "",
+      product_snapshot: {
+        name: snap.name || "",
+        brand: snap.brand || "",
+        category: snap.category || "",
+        color: snap.color || "",
+        price: typeof snap.price === "number" && isFinite(snap.price) ? snap.price : null,
+        source: snap.source === "muse_proposal" ? "muse_proposal" : "reference"
+      }
+    };
+  }
+
+  function feedbackDocument() {
+    return {
+      schema_version: "1.0",
+      updated_at: isoPacific(),
+      events: (state.feedbackEvents || []).map(cleanEvent).filter(Boolean)
+    };
+  }
+
+  function mergeFeedbackEvents(fileEvents, localEvents) {
+    var seen = {};
+    var out = [];
+    (fileEvents || []).forEach(function (ev) {
+      var clean = cleanEvent(ev);
+      if (!clean || !clean.event_id || seen[clean.event_id]) return;
+      seen[clean.event_id] = true;
+      out.push(clean);
+    });
+    (localEvents || []).forEach(function (ev) {
+      var clean = cleanEvent(ev);
+      if (!clean || !clean.event_id || seen[clean.event_id]) return;
+      seen[clean.event_id] = true;
+      out.push(clean);
+    });
+    return out;
+  }
+
+  function updateSyncNote() {
+    var node = document.getElementById("feedback-sync");
+    if (!node) return;
+    var pending = !!(state && state.feedbackEvents && state.feedbackEvents.length && !feedbackWritable);
+    node.hidden = !pending;
+  }
+
+  function feedbackDb() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) {
+        reject(new Error("indexedDB"));
+        return;
+      }
+      var req = indexedDB.open("muse.feedback.handles", 1);
+      req.onupgradeneeded = function () {
+        if (!req.result.objectStoreNames.contains("handles")) req.result.createObjectStore("handles");
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function storeFeedbackHandle(handle) {
+    return feedbackDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction("handles", "readwrite");
+        tx.objectStore("handles").put(handle, "directory");
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  function loadFeedbackHandle() {
+    if (INSTANT) return;
+    feedbackDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction("handles", "readonly");
+        var req = tx.objectStore("handles").get("directory");
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { reject(req.error); };
+      });
+    }).then(function (handle) {
+      if (!handle || !handle.queryPermission) return;
+      feedbackDir = handle;
+      return handle.queryPermission({ mode: "readwrite" }).then(function (perm) {
+        if (perm !== "granted") {
+          feedbackWritable = false;
+          updateSyncNote();
+          return;
+        }
+        return writeFeedback(handle);
+      });
+    }).catch(function () {
+      feedbackWritable = false;
+      updateSyncNote();
+    });
+  }
+
+  function resolveFeedbackDir(root) {
+    if (!root) return Promise.reject(new Error("folder"));
+    if (root.name === "muse-ui-upgrade") return Promise.resolve(root);
+    if (!root.getDirectoryHandle) return Promise.resolve(root);
+    return root.getDirectoryHandle("muse-ui-upgrade").catch(function () { return root; });
+  }
+
+  function writeFeedback(dir) {
+    return dir.getFileHandle("MUSE_FEEDBACK.json", { create: true }).then(function (fileHandle) {
+      return fileHandle.getFile().then(function (file) {
+        if (!file.size) return { events: [] };
+        return file.text().then(function (text) {
+          try { return JSON.parse(text); } catch (err) { return { events: [] }; }
+        });
+      }).then(function (existing) {
+        var doc = {
+          schema_version: "1.0",
+          updated_at: isoPacific(),
+          events: mergeFeedbackEvents(existing && existing.events, state.feedbackEvents)
+        };
+        return fileHandle.createWritable().then(function (writable) {
+          return writable.write(JSON.stringify(doc, null, 2) + "\n").then(function () {
+            return writable.close();
+          });
+        });
+      });
+    }).then(function () {
+      feedbackWritable = true;
+      updateSyncNote();
+    });
+  }
+
+  function syncFeedback() {
+    if (!window.showDirectoryPicker) {
+      feedbackWritable = false;
+      updateSyncNote();
+      say("Export feedback downloads the file instead.");
+      return;
+    }
+    say("Choose the Muse folder.");
+    var ask = feedbackDir
+      ? feedbackDir.requestPermission({ mode: "readwrite" }).then(function (perm) {
+          if (perm !== "granted") throw new Error("permission");
+          return feedbackDir;
+        })
+      : window.showDirectoryPicker({ id: "muse-rack", mode: "readwrite" }).then(resolveFeedbackDir);
+    ask.then(function (dir) {
+      feedbackDir = dir;
+      feedbackAsked = true;
+      return storeFeedbackHandle(dir).catch(function () {}).then(function () {
+        return writeFeedback(dir);
+      });
+    }).then(function () {
+      say("Feedback synced.");
+    }).catch(function () {
+      feedbackWritable = false;
+      updateSyncNote();
+    });
+  }
+
+  function scheduleFeedbackWrite() {
+    if (INSTANT) return;
+    if (feedbackDir) {
+      feedbackDir.queryPermission({ mode: "readwrite" }).then(function (perm) {
+        if (perm !== "granted") {
+          feedbackWritable = false;
+          updateSyncNote();
+          return;
+        }
+        return writeFeedback(feedbackDir);
+      }).catch(function () {
+        feedbackWritable = false;
+        updateSyncNote();
+      });
+      return;
+    }
+    if (!feedbackAsked && window.showDirectoryPicker) {
+      feedbackAsked = true;
+      syncFeedback();
+      return;
+    }
+    feedbackWritable = false;
+    updateSyncNote();
+  }
+
+  function exportFeedback() {
+    var json = JSON.stringify(feedbackDocument(), null, 2) + "\n";
+    var blob = new Blob([json], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = "MUSE_FEEDBACK.json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function pieceColor(p) {
+    var color = (p && p.color) || {};
+    return color.official_name || color.visual_description || "";
+  }
+
+  function cardSize(p) {
+    if (!p || !p.user_size || p.user_size.value == null) return "";
+    return String(p.user_size.value).trim();
+  }
+
+  function closetMap() {
+    var active = {};
+    (state.feedbackEvents || []).forEach(function (ev) {
+      if (!ev || !ev.product_id) return;
+      if (ev.type === "purchase") active[ev.product_id] = ev;
+      else if (ev.type === "purchase_undo" || ev.type === "closet_remove") delete active[ev.product_id];
+    });
+    return active;
+  }
+
+  function inCloset(id) {
+    return !!closetMap()[id];
+  }
+
+  function isPurchased(id) {
+    var purchased = false;
+    (state.feedbackEvents || []).forEach(function (ev) {
+      if (!ev || ev.product_id !== id) return;
+      if (ev.type === "purchase") purchased = true;
+      else if (ev.type === "purchase_undo") purchased = false;
+    });
+    return purchased;
+  }
+
+  function purchasedBadge(id) {
+    var wrap = h("div", { class: "purchase-status" });
+    wrap.appendChild(h("button", {
+      type: "button",
+      class: "purchased-badge",
+      "data-action": "offer-undo-purchase",
+      "data-id": id,
+      "aria-pressed": ui.undoOfferId === id ? "true" : "false",
+      text: "Purchased"
+    }));
+    if (ui.undoOfferId === id) {
+      wrap.appendChild(h("button", {
+        type: "button",
+        class: "texty",
+        "data-action": "confirm-undo-purchase",
+        "data-id": id,
+        text: "Undo purchase"
+      }));
+    }
+    return wrap;
+  }
+
+  function latestPurchaseEvent(id) {
+    var found = null;
+    (state.feedbackEvents || []).forEach(function (ev) {
+      if (ev && ev.type === "purchase" && ev.product_id === id) found = ev;
+    });
+    return found;
+  }
+
+  function appendPurchaseEvent(productId, reasons, note, size) {
+    var piece = byId(productId);
+    if (!piece) return null;
+    if (!state.feedbackEvents) state.feedbackEvents = [];
+    var price = typeof piece.price === "number" && isFinite(piece.price) ? piece.price : null;
+    var ev = {
+      event_id: eventId(),
+      type: "purchase",
+      product_id: productId,
+      brand: piece.brand || piece.source_name || "",
+      title: piece.name || "",
+      color: pieceColor(piece),
+      price: price,
+      size: size || "",
+      reasons: (reasons || []).slice(),
+      note: note || "",
+      timestamp: isoPacific()
+    };
+    state.feedbackEvents.push(ev);
+    persist();
+    scheduleFeedbackWrite();
+    updateSyncNote();
+    return ev;
+  }
+
+  function appendClosetRemove(productId) {
+    if (!state.feedbackEvents) state.feedbackEvents = [];
+    var ev = {
+      event_id: eventId(),
+      type: "closet_remove",
+      product_id: productId,
+      timestamp: isoPacific()
+    };
+    state.feedbackEvents.push(ev);
+    persist();
+    scheduleFeedbackWrite();
+    updateSyncNote();
+    return ev;
+  }
+
+  function appendPurchaseUndo(productId) {
+    if (!state.feedbackEvents) state.feedbackEvents = [];
+    var ev = {
+      event_id: eventId(),
+      type: "purchase_undo",
+      product_id: productId,
+      timestamp: isoPacific()
+    };
+    state.feedbackEvents.push(ev);
+    persist();
+    scheduleFeedbackWrite();
+    updateSyncNote();
+    return ev;
+  }
+
+  var SCAN_MISSING = "Add muse.local.json to enable scans.";
+  var SCAN_NEEDS_URL = "Add a scan webhook URL in muse.local.json.";
+  var SCAN_SENT = "Muse is scanning\u2026 new picks usually land in a few minutes. Reload the rack when Muse messages you.";
+  var SCAN_FAILED = "Scan didn't send. Muse will pick it up from your request log";
+  var catalogReloading = false;
+
+  function localConfig() {
+    var cfg = (typeof MUSE_LOCAL === "object" && MUSE_LOCAL) || {};
+    return {
+      present: cfg.present === true,
+      scan_url: cfg.scan_url === true
+    };
+  }
+
+  function scanReady() {
+    return localConfig().scan_url;
+  }
+
+  function onLocalRelay() {
+    return location.protocol === "http:" && location.hostname === "127.0.0.1";
+  }
+
+  function scanStamp(iso) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(typeof iso === "string" ? iso : "");
+    if (!match) return "";
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var hour = Number(match[4]);
+    var suffix = hour >= 12 ? "PM" : "AM";
+    var h12 = hour % 12;
+    if (h12 === 0) h12 = 12;
+    return months[Number(match[2]) - 1] + " " + Number(match[3]) + ", " + match[1] + ", " + h12 + ":" + match[5] + " " + suffix;
+  }
+
+  function scanCategory(name) {
+    if (typeof name !== "string" || !name) return "";
+    var cats = taxonomy().categories || [];
+    for (var i = 0; i < cats.length; i++) if (cats[i].name === name) return name;
+    return "";
+  }
+
+  function scanAmount(value) {
+    var amount = finiteAmount(value);
+    if (amount == null || amount < 0) return null;
+    return amount;
+  }
+
+  function scanPayload(fields) {
+    var count = Number(fields && fields.count);
+    if (!isFinite(count)) count = 5;
+    count = Math.max(1, Math.min(8, Math.round(count)));
+    var stores = [];
+    (fields && Array.isArray(fields.stores) ? fields.stores : []).forEach(function (store) {
+      if (typeof store === "string" && FAVORITE_STORES.indexOf(store) !== -1 && stores.indexOf(store) === -1) stores.push(store);
+    });
+    return {
+      request_id: (fields && typeof fields.request_id === "string" && fields.request_id) || eventId(),
+      count: count,
+      category: scanCategory(fields && fields.category),
+      max_price: scanAmount(fields && fields.max_price),
+      stores: stores,
+      note: oneLine(fields && fields.note).slice(0, 160)
+    };
+  }
+
+  function appendScanRequest(payload) {
+    if (!state.feedbackEvents) state.feedbackEvents = [];
+    var timestamp = isoPacific();
+    var ev = {
+      event_id: eventId(),
+      type: "scan_request",
+      request_id: payload.request_id,
+      count: payload.count,
+      category: payload.category,
+      max_price: payload.max_price,
+      stores: payload.stores.slice(),
+      note: payload.note,
+      timestamp: timestamp
+    };
+    state.feedbackEvents.push(ev);
+    state.lastScanAt = timestamp;
+    persist();
+    scheduleFeedbackWrite();
+    updateSyncNote();
+    return ev;
+  }
+
+  function postScan(payload) {
+    if (!onLocalRelay()) return Promise.resolve("failed");
+    var body = JSON.stringify({
+      request_id: payload.request_id,
+      count: payload.count,
+      category: payload.category,
+      max_price: payload.max_price,
+      stores: payload.stores,
+      note: payload.note
+    });
+    var attempt;
+    try {
+      attempt = fetch("/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: body
+      });
+    } catch (err) {
+      return Promise.resolve("failed");
+    }
+    return attempt.then(function (res) {
+      if (res && res.status >= 200 && res.status < 300) return "ok";
+      return "failed";
+    }, function () {
+      return "failed";
+    });
+  }
+
+  function setScanStatus(message) {
+    var node = document.getElementById("scan-status");
+    if (node) node.textContent = message || "";
+  }
+
+  function startScan(payload) {
+    var clean = scanPayload(payload);
+    appendScanRequest(clean);
+    return postScan(clean).then(function (result) {
+      var message = result === "ok" ? SCAN_SENT : SCAN_FAILED;
+      setScanStatus(message);
+      say(message);
+      render();
+      return result;
+    });
+  }
+
+  function fillScan() {
+    var body = document.getElementById("scan-body");
+    if (!body) return;
+    var form = h("form", { id: "scan-form", class: "sheet-pad" });
+    form.append(
+      h("button", { type: "button", class: "icon-btn", "data-action": "close-scan", "aria-label": "Close" }, [icon("close")]),
+      h("h2", { id: "scan-title", text: "Scan for more" }),
+      h("p", { class: "meta", text: "Muse looks for new picks. This does not place an order." })
+    );
+    var countLabel = h("label", { class: "form-row", for: "scan-count", text: "How many" });
+    countLabel.appendChild(h("input", { id: "scan-count", type: "number", min: "1", max: "8", step: "1", value: "5", inputmode: "numeric" }));
+    form.appendChild(countLabel);
+    var catLabel = h("label", { class: "form-row", for: "scan-category", text: "Category" });
+    var cat = h("select", { id: "scan-category" });
+    cat.appendChild(h("option", { value: "", text: "Any" }));
+    (taxonomy().categories || []).forEach(function (entry) {
+      cat.appendChild(h("option", { value: entry.name, text: entry.name }));
+    });
+    catLabel.appendChild(cat);
+    form.appendChild(catLabel);
+    var priceLabel = h("label", { class: "form-row", for: "scan-max", text: "Max price" });
+    priceLabel.appendChild(h("input", { id: "scan-max", type: "number", min: "0", step: "0.01", inputmode: "decimal" }));
+    form.appendChild(priceLabel);
+    var stores = h("fieldset", { id: "scan-stores", class: "filter-group" });
+    stores.appendChild(h("legend", { text: "Stores" }));
+    var wrap = h("div", { class: "scan-stores" });
+    FAVORITE_STORES.forEach(function (name) {
+      var label = h("label");
+      label.append(h("input", { type: "checkbox", name: "scan-store", value: name }), document.createTextNode(name));
+      wrap.appendChild(label);
+    });
+    stores.appendChild(wrap);
+    form.appendChild(stores);
+    var noteLabel = h("label", { class: "form-row", for: "scan-note", text: "What are you looking for?" });
+    noteLabel.appendChild(h("input", { id: "scan-note", type: "text", maxlength: "160", autocomplete: "off" }));
+    form.appendChild(noteLabel);
+    form.appendChild(h("p", { id: "scan-status", class: "meta", text: "" }));
+    form.appendChild(h("button", { type: "submit", class: "btn-primary", id: "scan-start", text: "Start scan" }));
+    body.replaceChildren(form);
+  }
+
+  function readScanForm() {
+    var maxField = document.getElementById("scan-max");
+    return scanPayload({
+      count: document.getElementById("scan-count").value,
+      category: document.getElementById("scan-category").value,
+      max_price: maxField && maxField.value !== "" ? maxField.value : null,
+      stores: Array.prototype.map.call(document.querySelectorAll("#scan-stores input:checked"), function (box) { return box.value; }),
+      note: document.getElementById("scan-note").value
+    });
+  }
+
+  function openScan(opener) {
+    if (!scanReady()) return;
+    ui.scanOpener = opener || null;
+    fillScan();
+    var dialog = document.getElementById("scan");
+    if (dialog && !dialog.open) dialog.showModal();
+    var count = document.getElementById("scan-count");
+    if (count) count.focus();
+  }
+
+  function scanTip() {
+    var cfg = localConfig();
+    if (scanReady()) return "Ask Muse to look for new picks";
+    return cfg.present ? SCAN_NEEDS_URL : SCAN_MISSING;
+  }
+
+  function scanRow() {
+    var ready = scanReady();
+    var row = h("div", { class: "scan-row" });
+    var btn = h("button", {
+      type: "button",
+      class: "texty",
+      "data-action": "open-scan",
+      text: "Scan for more",
+      title: scanTip(),
+      disabled: !ready
+    });
+    var trigger = h("span", { class: "scan-trigger", title: scanTip() });
+    trigger.appendChild(btn);
+    row.append(
+      trigger,
+      h("button", { type: "button", class: "texty", "data-action": "reload-catalog", text: "Check for new picks" }),
+      h("p", { id: "last-scan", class: "meta", text: state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "" })
+    );
+    return row;
+  }
+
+  function syncScanRow() {
+    var btn = document.querySelector("[data-action='open-scan']");
+    if (btn) {
+      var ready = scanReady();
+      var tip = scanTip();
+      btn.disabled = !ready;
+      btn.title = tip;
+      if (btn.parentElement) btn.parentElement.title = tip;
+    }
+    var line = document.getElementById("last-scan");
+    if (line) line.textContent = state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "";
+  }
+
+  function reloadCatalog() {
+    if (catalogReloading) return;
+    catalogReloading = true;
+    var script = document.createElement("script");
+    script.src = "catalog.js?ts=" + Date.now();
+    script.onload = function () {
+      catalogReloading = false;
+      if (window.MUSE_CATALOG) {
+        CATALOG = window.MUSE_CATALOG;
+        ORDER = listedIds(CATALOG);
+        FACTS = {};
+        (CATALOG.products || []).forEach(function (p) { FACTS[p.id] = p; });
+      }
+      script.remove();
+      say("Catalog reloaded.");
+      render();
+    };
+    script.onerror = function () {
+      catalogReloading = false;
+      script.remove();
+      say("The catalog file did not reload.");
+    };
+    document.body.appendChild(script);
+  }
+
+  function rememberPurchase(productId, label) {
+    var piece = byId(productId);
+    state.undo = {
+      kind: "purchase",
+      productId: productId,
+      label: label || ("Purchased " + (piece ? piece.name : "this piece"))
+    };
+    persist();
+    armUndo();
+  }
+
+  function updatePurchaseEvent(productId, reasons, note, size) {
+    return appendPurchaseEvent(productId, reasons, note, size);
+  }
+
+  function appendFeedback(productId, action, reasons, note) {
+    var piece = byId(productId);
+    if (!piece) return;
+    if (!state.feedbackEvents) state.feedbackEvents = [];
+    state.feedbackEvents.push({
+      event_id: eventId(),
+      product_id: productId,
+      action: action,
+      reasons: (reasons || []).slice(),
+      note: note || "",
+      at: isoPacific(),
+      product_snapshot: snapshotOf(piece)
+    });
+    persist();
+    scheduleFeedbackWrite();
+    updateSyncNote();
+  }
+
+  function selectedReasons() {
+    return Array.prototype.map.call(document.querySelectorAll("#dismiss-chips button[aria-pressed='true']"), function (btn) {
+      return btn.getAttribute("data-value");
+    });
+  }
+
+  function oneLine(value) {
+    return String(value || "").replace(/\s+/g, " ").trim();
+  }
+
+  function colorFamily(p) {
+    var color = (p && p.color) || {};
+    var blob = ((color.visual_description || "") + " " + (color.official_name || "")).toLowerCase();
+    if (blob.indexOf("blue") !== -1) return "Blue";
+    if (blob.indexOf("black") !== -1) return "Black";
+    if (blob.indexOf("cream") !== -1 || blob.indexOf("bone") !== -1 || blob.indexOf("off-white") !== -1) return "Cream";
+    if (blob.indexOf("gray") !== -1 || blob.indexOf("grey") !== -1 || blob.indexOf("charcoal") !== -1) return "Gray";
+    return "Other";
+  }
+
+  function occasionKeys(p) {
+    return (p.occasions_tentative || []).map(function (s) { return s.split(" — ")[0]; });
+  }
+
+  function colorLabel(p) {
+    var color = (p && p.color) || {};
+    var official = color.official_name;
+    var visual = color.visual_description;
+    if (official && visual && official.toLowerCase() !== visual.toLowerCase()) return official + " · " + visual;
+    return official || visual || "Color not recorded";
+  }
+
+  function relLabel(p) {
+    if (p.relationship === "user_owned") return "Owned favorite";
+    if (p.relationship === "user_liked_reference") return "Liked reference";
+    return p.relationship;
+  }
+
+  function isProposal(p) {
+    return !!(p && p.relationship === "muse_proposal");
+  }
+
+  function liveLoved(p) {
+    if (!p || isProposal(p) || p.reference_only === true) return false;
+    if (p.relationship !== "user_owned" && p.relationship !== "user_liked_reference") return false;
+    return safeStoreUrl(p.product_url) && finiteAmount(p.price) != null;
+  }
+
+  function relationMeta(p) {
+    if (isProposal(p)) return proposalLabel();
+    var label = relLabel(p);
+    if (p && p.reference_only === true) return label + " · Reference only";
+    return label;
+  }
+
+  function proposalLabel() {
+    return "New from Muse";
+  }
+
+  function latestProposalDate() {
+    var latest = "";
+    ORDER.forEach(function (id) {
+      var p = byId(id);
+      if (!isProposal(p) || isGone(p) || !p.proposed_on) return;
+      if (p.proposed_on > latest) latest = p.proposed_on;
+    });
+    return latest;
+  }
+
+  function unitCents(id) {
+    return DEMO_UNIT_CENTS[id] + ((state.quoteAdjust.deltas && state.quoteAdjust.deltas[id]) || 0);
+  }
+
+  var undoTimer = 0;
+
+  function remember(label) {
+    state.undo = {
+      label: label,
+      data: JSON.stringify({
+        saved: state.saved,
+        dismissed: state.dismissed,
+        bag: state.bag
+      })
+    };
+    armUndo();
+  }
+
+  function armUndo() {
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = 0;
+    if (!state.undo || INSTANT) return;
+    if (document.querySelector("dialog[open]")) return;
+    undoTimer = setTimeout(expireUndo, 3000);
+  }
+
+  function expireUndo() {
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = 0;
+    if (!state.undo) return;
+    if (document.querySelector("dialog[open]")) return;
+    state.undo = null;
+    persist();
+    render();
+  }
+
+  function undoPurchase(productId) {
+    if (!isPurchased(productId)) return;
+    appendPurchaseUndo(productId);
+    state.purchaseApprovals = (state.purchaseApprovals || []).filter(function (row) { return row.productId !== productId; });
+    if (state.manualPurchases) {
+      for (var i = state.manualPurchases.length - 1; i >= 0; i--) {
+        if (state.manualPurchases[i].productId === productId) {
+          state.manualPurchases.splice(i, 1);
+          break;
+        }
+      }
+    }
+    persist();
+  }
+
+  function doUndo() {
+    if (!state.undo) return;
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = 0;
+    if (state.undo.kind === "purchase") {
+      var productId = state.undo.productId;
+      state.undo = null;
+      undoPurchase(productId);
+      say("Undone.");
+      render();
+      if (ui.drawerId) fillDrawer();
+      return;
+    }
+    var before = Object.keys(state.dismissed || {});
+    var data = JSON.parse(state.undo.data);
+    state.saved = data.saved;
+    state.dismissed = data.dismissed;
+    state.bag = data.bag;
+    state.undo = null;
+    state.quoteNonce += 1;
+    state.liveQuote = null;
+    before.forEach(function (id) {
+      if (!state.dismissed[id]) appendFeedback(id, "undismiss", [], "");
+    });
+    persist();
+    say("Undone.");
+    render();
+  }
+
+  function quoteModel() {
+    var groups = {};
+    var retailerOrder = [];
+    var excluded = [];
+    state.bag.forEach(function (line) {
+      var p = byId(line.productId);
+      if (!p) return;
+      if (state.quoteAdjust.unavailable && state.quoteAdjust.unavailable[line.productId]) {
+        excluded.push(line);
+        return;
+      }
+      if (retailerOrder.indexOf(p.source_name) === -1) retailerOrder.push(p.source_name);
+      if (!groups[p.source_name]) groups[p.source_name] = [];
+      groups[p.source_name].push(line);
+    });
+    var orders = retailerOrder.map(function (retailer) {
+      var lines = (groups[retailer] || []).map(function (line) {
+        var p = byId(line.productId);
+        return {
+          productId: line.productId,
+          name: p.name,
+          color: colorLabel(p),
+          unitCents: unitCents(line.productId)
+        };
+      });
+      var subtotal = lines.reduce(function (sum, line) { return sum + line.unitCents; }, 0);
+      var shipping = DEMO_SHIP_CENTS[retailer] || 0;
+      var tax = Math.round(subtotal * 800 / 10000);
+      return {
+        retailer: retailer,
+        lines: lines,
+        subtotalCents: subtotal,
+        shippingCents: shipping,
+        taxCents: tax,
+        totalCents: subtotal + shipping + tax
+      };
+    }).filter(function (order) { return order.lines.length; });
+    return { orders: orders, excluded: excluded };
+  }
+
+  function combinedCents(model) {
+    return model.orders.reduce(function (sum, order) { return sum + order.totalCents; }, 0);
+  }
+
+  function computeQuoteId() {
+    var parts = [state.quoteNonce || 0, state.delivery || "", state.payment || ""];
+    state.bag.forEach(function (line) {
+      parts.push(line.productId, unitCents(line.productId), state.quoteAdjust.unavailable && state.quoteAdjust.unavailable[line.productId] ? "x" : "ok");
+    });
+    var s = parts.join("|");
+    var n = 0;
+    for (var i = 0; i < s.length; i++) n = (n * 33 + s.charCodeAt(i)) >>> 0;
+    return "q" + n.toString(16);
+  }
+
+  function ensureQuote() {
+    var id = computeQuoteId();
+    if (!state.liveQuote || state.liveQuote.id !== id) {
+      state.liveQuote = { id: id, phase: "preparing" };
+      if (!INSTANT) {
+        clearTimeout(quoteTimer);
+        quoteTimer = setTimeout(function () {
+          if (state.liveQuote && state.liveQuote.id === id && state.liveQuote.phase === "preparing") {
+            state.liveQuote.phase = "ready";
+            say("Demo quote ready. Review the total before buying.");
+            render();
+          }
+        }, 350);
+      }
+    }
+  }
+
+  function readyQuote() {
+    if (state.liveQuote) state.liveQuote.phase = "ready";
+    say("Demo quote ready. Review the total before buying.");
+    render();
+  }
+
+  function latestPlacements() {
+    if (!state.placements.length) return [];
+    var id = state.placements[state.placements.length - 1].approvalId;
+    return state.placements.filter(function (p) { return p.approvalId === id; });
+  }
+
+  function gate(view) {
+    var checkout = ["bag", "delivery", "payment", "review", "progress", "confirmed"];
+    if (checkout.indexOf(view) === -1) return view;
+    if ((view === "delivery" || view === "payment" || view === "review") && !state.bag.length) return "bag";
+    if ((view === "payment" || view === "review") && !state.delivery) return "delivery";
+    if (view === "review" && !state.payment) return "payment";
+    if ((view === "progress" || view === "confirmed") && !latestPlacements().length) return "bag";
+    if (view === "confirmed" && !latestPlacements().every(function (p) { return p.status === "confirmed"; })) return "progress";
+    return view;
+  }
+
+  function imageSrc(id) {
+    var p = byId(id);
+    if (!p || !p.image || !p.image.path) return "";
+    return "../muse-ui-upgrade/" + p.image.path;
+  }
+
+  function localPrivateRack() {
+    if (PUBLIC_RACK) return false;
+    if (location.protocol === "file:") return true;
+    return location.protocol === "http:" && location.hostname === "127.0.0.1";
+  }
+
+  function remoteUrlIsHttps(url) {
+    if (!url || typeof url !== "string") return false;
+    var parsed;
+    try { parsed = new URL(url); } catch (err) { return false; }
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    return !!(parsed.hostname || "");
+  }
+
+  function shownRemote(p) {
+    if (!localPrivateRack() || !p || !p.remote_image) return null;
+    if (!remoteUrlIsHttps(p.remote_image.url)) return null;
+    return p.remote_image;
+  }
+
+  function galleryShots(p) {
+    if (!p) return [];
+    var shots = [];
+    function push(url, alt, remote) {
+      if (!url || (ui.deadPhotos && ui.deadPhotos[url])) return;
+      shots.push({ url: url, alt: alt || (p.name || ""), remote: remote });
+    }
+    if (p.image && p.image.path) {
+      push(imageSrc(p.id), (p.image && p.image.alt) || p.name || "", false);
+      return shots;
+    }
+    if (!localPrivateRack()) return [];
+    var rows = Array.isArray(p.remote_images) ? p.remote_images : [];
+    rows.forEach(function (row) {
+      if (row && remoteUrlIsHttps(row.url)) push(row.url, row.alt || p.name || "", true);
+    });
+    if (!shots.length && p.remote_image && remoteUrlIsHttps(p.remote_image.url)) {
+      push(p.remote_image.url, p.remote_image.alt || p.name || "", true);
+    }
+    return shots;
+  }
+
+  function refreshShot(productId, url) {
+    if (!ui.deadPhotos) ui.deadPhotos = {};
+    if (url) ui.deadPhotos[url] = true;
+    var piece = byId(productId);
+    var zoom = document.getElementById("zoom");
+    var zoomImg = document.getElementById("zoom-img");
+    if (zoom && zoom.open && zoomImg && zoomImg.getAttribute("src") === url) zoom.close();
+    if (piece && ui.drawerId === productId && document.getElementById("drawer").open) {
+      var col = document.querySelector("#drawer .drawer-photo");
+      if (col) col.replaceChildren(detailGallery(piece));
+    }
+    var button = document.querySelector("[data-product='" + productId + "'] .photo-btn");
+    if (button && piece) button.replaceChildren(cardFrame(piece));
+  }
+
+  function imageAlt(p) {
+    var remote = shownRemote(p);
+    if (remote && remote.alt) return remote.alt;
+    if (p && p.image && p.image.alt) return p.image.alt;
+    return p && p.name ? p.name : "";
+  }
+
+  function showTypeCard(frame, p, compact) {
+    frame.className = (compact ? "thumb" : "frame") + " type-card";
+    frame.replaceChildren();
+    frame.appendChild(h("span", { class: "type-mark", text: (p && (p.brand || p.source_name)) || "Muse" }));
+    if (!compact) frame.appendChild(h("span", { class: "type-name", text: (p && p.name) || "Photo hidden" }));
+  }
+
+  function typePlate(p, compact) {
+    var frame = h("div", { class: compact ? "thumb" : "frame" });
+    showTypeCard(frame, p, compact);
+    return frame;
+  }
+
+  function localPhoto(p, alt, compact) {
+    var frame = h("div", { class: compact ? "thumb" : "frame" });
+    var img = document.createElement("img");
+    img.alt = alt || imageAlt(p);
+    img.addEventListener("error", function () {
+      img.replaceWith(h("div", { class: "photo-fallback", text: alt || "Photo unavailable" }));
+    });
+    img.src = imageSrc(p.id);
+    frame.appendChild(img);
+    return frame;
+  }
+
+  function makeRetailImg(shot, p) {
+    var img = document.createElement("img");
+    img.alt = shot.alt || imageAlt(p);
+    img.loading = "lazy";
+    if (shot.remote) img.referrerPolicy = "no-referrer";
+    img.className = "pending";
+    img.addEventListener("load", function () { img.classList.remove("pending"); });
+    img.addEventListener("error", function () {
+      if (!img.isConnected || img.getAttribute("src") !== shot.url) return;
+      refreshShot(p && p.id, shot.url);
+    });
+    img.src = shot.url;
+    return img;
+  }
+
+  function cardFrame(p) {
+    var shots = galleryShots(p);
+    if (!shots.length) return typePlate(p, false);
+    if (shots.length === 1 && !shots[0].remote) return localPhoto(p, shots[0].alt, false);
+    var frame = h("div", { class: shots.length > 1 ? "frame gallery" : "frame" });
+    var shown = shots.slice(0, 2);
+    shown.forEach(function (shot, index) {
+      var img = makeRetailImg(shot, p);
+      if (shots.length > 1) img.classList.add("shot", index === 0 ? "shot-main" : "shot-alt");
+      frame.appendChild(img);
+    });
+    if (shots.length > 1) {
+      var dots = h("span", { class: "dots", "aria-hidden": "true" });
+      shots.forEach(function (_, index) {
+        dots.appendChild(h("i", { class: "dot" + (index === 0 ? " on" : "") + (index === 1 ? " dot-alt" : "") }));
+      });
+      frame.appendChild(dots);
+    }
+    return frame;
+  }
+
+  function zoomButton(shot, p) {
+    var btn = h("button", {
+      type: "button",
+      class: "pdp-zoom",
+      "data-action": "open-zoom",
+      "aria-label": "Enlarge " + (p && p.name ? p.name : "photo")
+    });
+    var img = shot.remote ? makeRetailImg(shot, p) : (function () {
+      var local = document.createElement("img");
+      local.alt = shot.alt || imageAlt(p);
+      local.src = shot.url;
+      local.addEventListener("error", function () {
+        local.replaceWith(h("div", { class: "photo-fallback", text: shot.alt || "Photo unavailable" }));
+      });
+      return local;
+    })();
+    img.classList.add("pdp-main");
+    btn.appendChild(img);
+    return btn;
+  }
+
+  function bindSwipe(node) {
+    var startX = 0;
+    var swiped = false;
+    node.addEventListener("touchstart", function (e) {
+      if (e.touches.length === 1) startX = e.touches[0].clientX;
+    }, { passive: true });
+    node.addEventListener("touchend", function (e) {
+      if (!e.changedTouches.length) return;
+      var dx = e.changedTouches[0].clientX - startX;
+      if (Math.abs(dx) < 48) return;
+      swiped = true;
+      stepGallery(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    node.addEventListener("click", function (e) {
+      if (!swiped) return;
+      swiped = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
+  function detailGallery(p) {
+    var shots = galleryShots(p);
+    if (!shots.length) return typePlate(p, false);
+    var index = ui.galleryIndex || 0;
+    if (index >= shots.length) index = 0;
+    ui.galleryIndex = index;
+    if (shots.length === 1) {
+      var single = h("div", { class: "frame" });
+      single.appendChild(zoomButton(shots[0], p));
+      return single;
+    }
+    var root = h("div", { class: "pdp" });
+    var thumbs = h("div", { class: "pdp-thumbs", "aria-label": "Photos" });
+    shots.forEach(function (shot, i) {
+      var btn = h("button", {
+        type: "button",
+        class: "pdp-thumb",
+        "data-action": "gallery-go",
+        "data-index": String(i),
+        "aria-pressed": i === index ? "true" : "false",
+        "aria-label": "Photo " + (i + 1) + " of " + shots.length
+      });
+      var thumbImg = makeRetailImg(shot, p);
+      thumbImg.alt = "";
+      btn.appendChild(thumbImg);
+      thumbs.appendChild(btn);
+    });
+    var stage = h("div", { class: "pdp-stage" });
+    stage.appendChild(zoomButton(shots[index], p));
+    bindSwipe(stage);
+    root.append(thumbs, stage);
+    return root;
+  }
+
+  function showGallery(index) {
+    var piece = byId(ui.drawerId);
+    var shots = galleryShots(piece);
+    if (!shots.length) return;
+    var next = ((index % shots.length) + shots.length) % shots.length;
+    ui.galleryIndex = next;
+    var shot = shots[next];
+    var main = document.querySelector("#drawer .pdp-main");
+    if (main) {
+      main.alt = shot.alt || "";
+      if (shot.remote) main.referrerPolicy = "no-referrer";
+      main.src = shot.url;
+    }
+    Array.prototype.forEach.call(document.querySelectorAll("#drawer .pdp-thumb"), function (btn, i) {
+      btn.setAttribute("aria-pressed", i === next ? "true" : "false");
+    });
+    var zoom = document.getElementById("zoom");
+    var zoomImg = document.getElementById("zoom-img");
+    if (zoom && zoom.open && zoomImg) {
+      zoomImg.alt = shot.alt || "";
+      if (shot.remote) zoomImg.referrerPolicy = "no-referrer";
+      zoomImg.src = shot.url;
+    }
+    say("Photo " + (next + 1) + " of " + shots.length + ".");
+  }
+
+  function stepGallery(delta) {
+    var piece = byId(ui.drawerId);
+    if (galleryShots(piece).length < 2) return;
+    showGallery((ui.galleryIndex || 0) + delta);
+  }
+
+  function openZoom(opener) {
+    var piece = byId(ui.drawerId);
+    var shots = galleryShots(piece);
+    if (!shots.length) return;
+    var shot = shots[ui.galleryIndex] || shots[0];
+    var dialog = document.getElementById("zoom");
+    var img = document.getElementById("zoom-img");
+    if (!dialog || !img) return;
+    img.alt = shot.alt || "";
+    img.referrerPolicy = shot.remote ? "no-referrer" : "";
+    img.src = shot.url;
+    ui.zoomOpener = opener || null;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function photo(id, alt) {
+    var p = byId(id);
+    if (p) return cardFrame(p);
+    return typePlate({ name: alt || "Photo hidden" }, false);
+  }
+
+  function thumb(id, alt) {
+    var p = byId(id);
+    var shots = galleryShots(p);
+    if (!shots.length) return typePlate(p || { name: alt || "Photo hidden" }, true);
+    if (!shots[0].remote) return localPhoto(p, alt, true);
+    var frame = h("div", { class: "thumb" });
+    frame.appendChild(makeRetailImg(shots[0], p));
+    return frame;
+  }
+
+  function safeStoreUrl(url) {
+    if (!url || typeof url !== "string") return false;
+    var parsed;
+    try { parsed = new URL(url); } catch (err) { return false; }
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    var host = (parsed.hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+    if (!host || host === "localhost" || host === "::1" || host.endsWith(".local") || host.endsWith(".localhost")) return false;
+    var parts = host.split(".");
+    if (parts.length === 4 && parts.every(function (part) { return /^\d+$/.test(part); })) {
+      var a = Number(parts[0]);
+      var b = Number(parts[1]);
+      if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return false;
+    }
+    return true;
+  }
+
+  function recordVisit(id, url) {
+    if (!safeStoreUrl(url)) return;
+    if (!state.visits) state.visits = [];
+    state.visits.push({ id: "visit-" + id + "-" + state.visits.length, productId: id, url: url });
+    persist();
+    var piece = byId(id);
+    say("Opened " + (piece ? piece.name : "the piece") + " on the retailer page. This is not a purchase.");
+  }
+
+  function storeAnchor(p, mode, label) {
+    if (!p.product_url) {
+      return h("p", {
+        class: mode === "button" ? "approval-note" : "",
+        text: mode === "button" ? "Storefront link not on file." : "Source page not verified."
+      });
+    }
+    if (!safeStoreUrl(p.product_url)) {
+      return h("p", { class: "approval-note", text: "This link is not a safe https page." });
+    }
+    var text = label || (mode === "button" ? "Open on " + p.source_name : "View source page");
+    var link = h("a", {
+      href: p.product_url,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      text: text
+    });
+    if (mode === "button") link.className = "btn-secondary";
+    if (mode === "card") link.className = "card-link";
+    link.addEventListener("click", function () { recordVisit(p.id, p.product_url); });
+    return link;
+  }
+
+  function finiteAmount(value) {
+    if (value == null || value === "") return null;
+    var amount = typeof value === "number" ? value : Number(value);
+    return isFinite(amount) ? amount : null;
+  }
+
+  function moneyAmount(amount, currency) {
+    var cents = Math.round(amount * 100);
+    var digits = cents % 100 === 0 ? 0 : 2;
+    try {
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: currency,
+        minimumFractionDigits: digits,
+        maximumFractionDigits: 2
+      }).format(amount);
+    } catch (err) {
+      return "";
+    }
+  }
+
+  function compareAt(p) {
+    if (!p) return null;
+    var direct = finiteAmount(p.compare_at_price);
+    if (direct != null) return direct;
+    return finiteAmount(p.evidence && p.evidence.compare_at_price);
+  }
+
+  function priceParts(p) {
+    if (!p) return null;
+    var amount = finiteAmount(p.price);
+    if (amount == null) return null;
+    var currency = typeof p.currency === "string" && p.currency ? p.currency : "USD";
+    var sale = moneyAmount(amount, currency) || moneyAmount(amount, "USD");
+    if (!sale) return null;
+    var originalAmount = compareAt(p);
+    if (originalAmount == null || originalAmount <= amount) return { sale: sale };
+    var was = moneyAmount(originalAmount, currency) || moneyAmount(originalAmount, "USD");
+    var percent = Math.round((originalAmount - amount) / originalAmount * 100);
+    if (!was || percent < 1) return { sale: sale };
+    return { sale: sale, was: was, off: "-" + percent + "%" };
+  }
+
+  function priceLine(p) {
+    var parts = priceParts(p);
+    if (!parts) return "Price not verified";
+    if (!parts.was) return parts.sale;
+    return parts.sale + " " + parts.was + " " + parts.off;
+  }
+
+  function priceBounds() {
+    var min = finiteAmount(ui.priceMin);
+    var max = finiteAmount(ui.priceMax);
+    if (min != null && max != null && min > max) {
+      var swap = min;
+      min = max;
+      max = swap;
+    }
+    return { min: min, max: max };
+  }
+
+  function inPriceRange(p) {
+    var bounds = priceBounds();
+    if (bounds.min == null && bounds.max == null) return true;
+    var amount = finiteAmount(p && p.price);
+    if (amount == null) return false;
+    if (bounds.min != null && amount < bounds.min) return false;
+    if (bounds.max != null && amount > bounds.max) return false;
+    return true;
+  }
+
+  function priceChipLabel() {
+    var bounds = priceBounds();
+    function shown(amount) { return moneyAmount(amount, "USD") || ("$" + amount); }
+    if (bounds.min != null && bounds.max != null) return "Price · " + shown(bounds.min) + "–" + shown(bounds.max);
+    if (bounds.min != null) return "Price · " + shown(bounds.min) + " and up";
+    if (bounds.max != null) return "Price · up to " + shown(bounds.max);
+    return "";
+  }
+
+  function priceRow(p) {
+    var parts = priceParts(p);
+    if (!parts) return h("span", { class: "meta", text: priceLine(p) });
+    var row = h("span", { class: "price-row" });
+    row.appendChild(h("span", { class: "price", text: parts.sale }));
+    if (parts.was) {
+      row.appendChild(h("s", { class: "price-was", text: parts.was }));
+      row.appendChild(h("span", { class: "price-off", text: parts.off }));
+      row.setAttribute("aria-label", "Sale price " + parts.sale + ", was " + parts.was + ", " + parts.off);
+    }
+    return row;
+  }
+
+  function sizeGate(p) {
+    if (!p) return { pass: false, reason: "Size availability is unknown." };
+    var availability = p.size_availability == null ? "unknown" : String(p.size_availability).toLowerCase();
+    if ((p.evidence && p.evidence.stale === true) || availability === "stale") {
+      return { pass: false, reason: "Stock evidence is stale." };
+    }
+    if (availability === "unknown" || availability === "") {
+      return { pass: false, reason: "Size availability is unknown." };
+    }
+    if (availability === "available" && p.buyable_for_user === true) {
+      return { pass: true, reason: "Suitable-size stock is recorded in the catalog file." };
+    }
+    return { pass: false, reason: "No verified suitable-size stock is on file." };
+  }
+
+  function variantFacts(p) {
+    if (p && Array.isArray(p.variants) && p.variants.length) {
+      return p.variants.map(function (v) {
+        return {
+          label: (v && (v.label || v.key)) || "Variant",
+          key: (v && v.key) || "",
+          price: v ? v.price : null,
+          currency: v ? v.currency : null,
+          size_availability: v && v.size_availability != null ? v.size_availability : "unknown"
+        };
+      });
+    }
+    return [{
+      label: p && p.reference_variant_key ? p.reference_variant_key : "Recorded variant",
+      key: (p && p.reference_variant_key) || "",
+      price: p ? p.price : null,
+      currency: p ? p.currency : null,
+      size_availability: p && p.size_availability != null ? p.size_availability : "unknown"
+    }];
+  }
+
+  function blankNote() {
+    return { fit: "", look: "", feel: "", note: "" };
+  }
+
+  function notesFor(id) {
+    var row = state.feedback && state.feedback[id];
+    if (!row || typeof row !== "object") return blankNote();
+    return {
+      fit: row.fit || "",
+      look: row.look || "",
+      feel: row.feel || "",
+      note: row.note || ""
+    };
+  }
+
+  function taxonomy() {
+    return (typeof MUSE_TAXONOMY === "object" && MUSE_TAXONOMY) || { categories: [], fallbackSubcategory: "Other", tag: "Going Out" };
+  }
+
+  function categoryByName(name) {
+    var cats = taxonomy().categories || [];
+    for (var i = 0; i < cats.length; i++) if (cats[i].name === name) return cats[i];
+    return null;
+  }
+
+  function categoryBySlug(slug) {
+    var cats = taxonomy().categories || [];
+    for (var i = 0; i < cats.length; i++) if (cats[i].slug === slug) return cats[i];
+    return null;
+  }
+
+  function subcategoryBySlug(entry, slug) {
+    if (!entry || !slug) return null;
+    if (slug === "other") return { name: taxonomy().fallbackSubcategory || "Other", slug: "other" };
+    var subs = entry.subcategories || [];
+    for (var i = 0; i < subs.length; i++) if (subs[i].slug === slug) return subs[i];
+    if (!subs.length && slug === entry.slug) return { name: entry.name, slug: entry.slug };
+    return null;
+  }
+
+  function slugForSub(entry, name) {
+    if (!entry || !name) return "";
+    if (name === (taxonomy().fallbackSubcategory || "Other")) return "other";
+    var subs = entry.subcategories || [];
+    for (var i = 0; i < subs.length; i++) if (subs[i].name === name) return subs[i].slug;
+    if (!subs.length && name === entry.name) return entry.slug;
+    return "";
+  }
+
+  function categoryHash(category, subcategory) {
+    if (!category || category === "All") return "#discover";
+    var entry = categoryByName(category);
+    if (!entry) return "#discover";
+    var hash = "#discover/" + entry.slug;
+    var subslug = slugForSub(entry, subcategory);
+    if (subslug) hash += "/" + subslug;
+    return hash;
+  }
+
+  function parseLocation(hash) {
+    var raw = (hash || "").replace(/^#/, "");
+    if (!raw || raw === "overview") return { view: "discover", category: "All", subcategory: "" };
+    if (raw.indexOf("store/") === 0) raw = raw.slice(6);
+    var parts = raw.split("/");
+    var view = parts[0] || "discover";
+    if (view === "queue") return { view: "saved", category: "All", subcategory: "" };
+    if (view === "history" || view === "scenarios") return { view: "discover", category: "All", subcategory: "" };
+    if (view === "purchased") return { view: "closet", category: "All", subcategory: "" };
+    if (view !== "discover") return { view: view, category: "All", subcategory: "" };
+    var entry = parts[1] ? categoryBySlug(parts[1]) : null;
+    if (!entry) return { view: "discover", category: "All", subcategory: "" };
+    var sub = parts[2] ? subcategoryBySlug(entry, parts[2]) : null;
+    return { view: "discover", category: entry.name, subcategory: sub ? sub.name : "" };
+  }
+
+  function canonicalHash(hash) {
+    var loc = parseLocation(hash);
+    if (loc.view !== "discover") return "#" + loc.view;
+    return categoryHash(loc.category, loc.subcategory);
+  }
+
+  function inSub(p, sub) {
+    if ((p.subcategory || "") === sub) return true;
+    var tag = taxonomy().tag || "Going Out";
+    return sub === tag && Array.isArray(p.tags) && p.tags.indexOf(tag) !== -1;
+  }
+
+  function categoryPool() {
+    var savedSub = ui.subcategory;
+    ui.subcategory = "";
+    try {
+      return visibleProducts();
+    } finally {
+      ui.subcategory = savedSub;
+    }
+  }
+
+  function matches(p) {
+    if (isGone(p)) return false;
+    if (ui.newTonight && (!isProposal(p) || p.proposed_on !== latestProposalDate())) return false;
+    if (currentView === "discover" && ui.category !== "All" && p.category !== ui.category) return false;
+    if (currentView === "discover" && ui.subcategory && !inSub(p, ui.subcategory)) return false;
+    if (ui.colors.length && ui.colors.indexOf(colorFamily(p)) === -1) return false;
+    if (ui.occasions.length && !ui.occasions.some(function (o) { return occasionKeys(p).indexOf(o) !== -1; })) return false;
+    if (ui.relation === "owned" && p.relationship !== "user_owned") return false;
+    if (ui.relation === "liked" && p.relationship !== "user_liked_reference") return false;
+    if (ui.inSize && !sizeGate(p).pass) return false;
+    if (!inPriceRange(p)) return false;
+    if (ui.q.trim()) {
+      var color = p.color || {};
+      var blob = [p.name, p.brand, p.source_name, p.subtype, color.visual_description || "", color.official_name || ""].join(" ").toLowerCase();
+      if (blob.indexOf(ui.q.trim().toLowerCase()) === -1) return false;
+    }
+    return true;
+  }
+
+  function visibleProducts() {
+    var list = ORDER.map(byId).filter(Boolean).filter(matches);
+    if (currentView === "discover") list = list.filter(function (p) {
+      if (state.dismissed[p.id]) return false;
+      if (isPurchased(p.id) && !state.showPurchased) return false;
+      return true;
+    });
+    if (currentView === "saved") list = list.filter(function (p) { return state.saved[p.id]; });
+    if (currentView === "purchased") list = list.filter(function (p) { return isPurchased(p.id); });
+    if (ui.sort === "name") list.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    else if (ui.sort === "retailer") list.sort(function (a, b) { return a.source_name.localeCompare(b.source_name) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
+    else if (ui.sort === "price") list.sort(function (a, b) {
+      var ap = finiteAmount(a.price);
+      var bp = finiteAmount(b.price);
+      if (ap == null && bp == null) return ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
+      if (ap == null) return 1;
+      if (bp == null) return -1;
+      if (ap !== bp) return ap - bp;
+      return ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
+    });
+    else list.sort(function (a, b) { return ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
+    return list;
+  }
+
+  function activeChips() {
+    var chips = [];
+    if (ui.q.trim()) chips.push({ key: "q", label: "Search · " + ui.q.trim() });
+    if (currentView === "discover" && ui.category !== "All") chips.push({ key: "category", label: ui.category });
+    if (currentView === "discover" && ui.subcategory) chips.push({ key: "subcategory", label: ui.subcategory });
+    ui.colors.forEach(function (c) { chips.push({ key: "color:" + c, label: c }); });
+    ui.occasions.forEach(function (o) { chips.push({ key: "occasion:" + o, label: o + " · tentative" }); });
+    if (ui.relation === "owned") chips.push({ key: "relation", label: "Owned favorite" });
+    if (ui.relation === "liked") chips.push({ key: "relation", label: "Liked reference" });
+    if (ui.inSize) chips.push({ key: "size", label: "Available in my size" });
+    if (priceChipLabel()) chips.push({ key: "price", label: priceChipLabel() });
+    if (ui.newTonight) chips.push({ key: "tonight", label: "New tonight" });
+    return chips;
+  }
+
+  function removeChip(key) {
+    if (key === "q") { ui.q = ""; var q = document.getElementById("q"); if (q) q.value = ""; }
+    else if (key === "category") { ui.category = "All"; ui.subcategory = ""; }
+    else if (key === "subcategory") ui.subcategory = "";
+    else if (key.indexOf("color:") === 0) ui.colors = ui.colors.filter(function (c) { return c !== key.slice(6); });
+    else if (key.indexOf("occasion:") === 0) ui.occasions = ui.occasions.filter(function (o) { return o !== key.slice(9); });
+    else if (key === "relation") ui.relation = "";
+    else if (key === "size") ui.inSize = false;
+    else if (key === "price") { ui.priceMin = ""; ui.priceMax = ""; }
+    else if (key === "tonight") ui.newTonight = false;
+    persistUiAnnounce();
+    if ((key === "category" || key === "subcategory") && currentView === "discover") {
+      go(categoryHash(ui.category, ui.subcategory));
+      return;
+    }
+    render();
+  }
+
+  function clearFilters() {
+    ui.q = "";
+    ui.category = "All";
+    ui.subcategory = "";
+    ui.colors = [];
+    ui.occasions = [];
+    ui.relation = "";
+    ui.inSize = false;
+    ui.priceMin = "";
+    ui.priceMax = "";
+    ui.newTonight = false;
+    ui.sort = "featured";
+    var q = document.getElementById("q");
+    if (q) q.value = "";
+    say("Filters cleared.");
+    if (currentView === "discover" && (location.hash || "").indexOf("/") !== -1) {
+      go("#discover");
+      return;
+    }
+    render();
+  }
+
+  function persistUiAnnounce() {
+    say("Filters updated.");
+  }
+
+  function card(p) {
+    var root = h("article", { class: "card" + (isProposal(p) ? " proposal" : ""), "data-product": p.id });
+    var photoBtn = h("button", { type: "button", class: "photo-btn", "data-action": "open", "data-id": p.id, "data-focus-key": "open-" + p.id, "aria-label": "View " + p.name });
+    photoBtn.appendChild(photo(p.id, imageAlt(p)));
+    var save = h("button", {
+      type: "button",
+      class: "save",
+      "data-action": "save",
+      "data-id": p.id,
+      "aria-pressed": state.saved[p.id] ? "true" : "false",
+      "aria-label": (state.saved[p.id] ? "Saved, remove " : "Save ") + p.name
+    }, [icon("heart")]);
+    root.append(photoBtn, save);
+    if (isProposal(p)) root.appendChild(h("p", { class: "retailer", text: proposalLabel(p) }));
+    root.appendChild(h("p", { class: "retailer", text: p.source_name }));
+    root.appendChild(h("h2", { class: "name", text: p.name }));
+    if (isPurchased(p.id)) root.appendChild(purchasedBadge(p.id));
+    root.appendChild(priceRow(p));
+    if (!isProposal(p)) root.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
+    if (isProposal(p) || liveLoved(p)) root.appendChild(storeAnchor(p, "card", "Open at retailer"));
+    var actions = h("div", { class: "card-actions" });
+    if (!isPurchased(p.id)) actions.appendChild(h("button", { type: "button", "data-action": "ask-purchase", "data-id": p.id, text: "Purchased" }));
+    actions.appendChild(h("button", { type: "button", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" }));
+    root.appendChild(actions);
+    if (state.saved[p.id]) {
+      root.appendChild(h("button", {
+        type: "button",
+        class: "love-note",
+        "data-action": "love-note",
+        "data-id": p.id,
+        text: "Love this because…"
+      }));
+    }
+    return root;
+  }
+
+  function undoBar() {
+    if (!state.undo) return null;
+    return h("div", { class: "undo-bar" }, [
+      h("span", { text: state.undo.label }),
+      h("button", { type: "button", class: "texty", "data-action": "undo", text: "Undo" })
+    ]);
+  }
+
+  function breadcrumbNode() {
+    if (currentView !== "discover" || ui.category === "All") return null;
+    var crumb = h("nav", { class: "breadcrumb", id: "breadcrumb", "aria-label": "Breadcrumb" });
+    crumb.appendChild(h("button", { type: "button", "data-action": "cat", "data-cat": "All", text: "All Clothing" }));
+    crumb.appendChild(h("span", { class: "sep", "aria-hidden": "true", text: ">" }));
+    if (ui.subcategory) {
+      crumb.appendChild(h("button", { type: "button", "data-action": "cat", "data-cat": ui.category, text: ui.category }));
+      crumb.appendChild(h("span", { class: "sep", "aria-hidden": "true", text: ">" }));
+      crumb.appendChild(h("span", { class: "crumb-current", text: ui.subcategory }));
+    } else {
+      crumb.appendChild(h("span", { class: "crumb-current", text: ui.category }));
+    }
+    return crumb;
+  }
+
+  function subcategoryNames(pool) {
+    var entry = categoryByName(ui.category);
+    var names = [];
+    if (entry) (entry.subcategories || []).forEach(function (sub) { names.push(sub.name); });
+    pool.forEach(function (p) {
+      if (p.subcategory && names.indexOf(p.subcategory) === -1) names.push(p.subcategory);
+    });
+    return names;
+  }
+
+  function subcategoryNode() {
+    if (currentView !== "discover" || ui.category === "All") return null;
+    var pool = categoryPool();
+    var pills = h("div", { class: "subcats", id: "subcats", role: "toolbar", "aria-label": ui.category });
+    pills.appendChild(h("button", {
+      type: "button",
+      class: "subcat",
+      "data-action": "cat",
+      "data-cat": ui.category,
+      "aria-pressed": ui.subcategory ? "false" : "true",
+      text: "All " + pool.length
+    }));
+    subcategoryNames(pool).forEach(function (name) {
+      var count = pool.filter(function (p) { return inSub(p, name); }).length;
+      if (!count) return;
+      pills.appendChild(h("button", {
+        type: "button",
+        class: "subcat",
+        "data-action": "cat",
+        "data-cat": ui.category,
+        "data-sub": name,
+        "aria-pressed": ui.subcategory === name ? "true" : "false",
+        text: name + " " + count
+      }));
+    });
+    return pills;
+  }
+
+  function gridView(list, emptyText) {
+    var wrap = h("div");
+    if (memoryMode) wrap.appendChild(h("p", { class: "memory-note", id: "memory-note", text: "Demo state is staying in this tab. Browser storage did not accept it." }));
+    if (currentView !== "discover") wrap.appendChild(h("h1", { class: "store-title", text: viewTitle(currentView) }));
+    var crumb = breadcrumbNode();
+    if (crumb) wrap.appendChild(crumb);
+    var tools = h("div", { class: "toolbar" });
+    tools.appendChild(h("p", { class: "count", id: "count", text: list.length + " of " + ORDER.length }));
+    if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
+      tools.appendChild(h("button", { type: "button", class: "texty", "data-action": "open-filters", text: filterLabel() }));
+      if (latestProposalDate()) {
+        tools.appendChild(h("button", {
+          type: "button",
+          class: "texty",
+          "data-action": "new-tonight",
+          "aria-pressed": ui.newTonight ? "true" : "false",
+          text: "New tonight"
+        }));
+      }
+      var sortLabels = { featured: "Featured", name: "Name", retailer: "Retailer", price: "Price" };
+      var sortWrap = h("div", { class: "sort-box" });
+      var sort = h("select", { id: "sort", "aria-label": "Sort" });
+      [["featured", "Featured"], ["name", "Name"], ["retailer", "Retailer"], ["price", "Price"]].forEach(function (opt) {
+        var o = h("option", { value: opt[0], text: opt[1] });
+        if (ui.sort === opt[0]) o.setAttribute("selected", "");
+        sort.appendChild(o);
+      });
+      var face = h("span", { class: "sort-face", "aria-hidden": "true" }, [
+        h("span", { text: sortLabels[ui.sort] || "Featured" }),
+        icon("chevron")
+      ]);
+      sortWrap.append(sort, face);
+      tools.appendChild(sortWrap);
+    }
+    wrap.appendChild(tools);
+    var chips = h("div", { class: "chips", id: "chips" });
+    activeChips().forEach(function (chip) {
+      chips.appendChild(h("button", { type: "button", class: "chip", "data-action": "chip", "data-key": chip.key, text: chip.label + "  ×" }));
+    });
+    if (activeChips().length) chips.appendChild(h("button", { type: "button", class: "texty", "data-action": "clear-filters", text: "Clear filters" }));
+    wrap.appendChild(chips);
+    var pills = subcategoryNode();
+    if (pills) wrap.appendChild(pills);
+    var grid = h("div", { class: "grid", id: "grid" });
+    if (!list.length) {
+      var empty = h("div", { class: "empty", id: "empty" });
+      empty.appendChild(h("p", { text: emptyText }));
+      if (currentView === "discover" || currentView === "saved" || currentView === "purchased") empty.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "clear-filters", text: "Clear filters" }));
+      grid.appendChild(empty);
+    } else {
+      list.forEach(function (p) { grid.appendChild(card(p)); });
+    }
+    wrap.appendChild(grid);
+    if (currentView === "discover") {
+      wrap.appendChild(h("p", { class: "meta", text: "Occasion tags are tentative use, not a dress code. The fuzzy vest is one piece." }));
+    }
+    return wrap;
+  }
+
+  function viewTitle(view) {
+    return {
+      discover: "The Rack",
+      saved: "Saved",
+      purchased: "Purchased",
+      dismissed: "Dismissed",
+      closet: "Closet",
+      bag: "Bag",
+      delivery: "Delivery",
+      payment: "Payment",
+      review: "Review",
+      progress: "Order",
+      confirmed: "Confirmed"
+    }[view] || "The Rack";
+  }
+
+  function filterLabel() {
+    var n = activeChips().length;
+    return n ? "Filter · " + n : "Filter";
+  }
+
+  function emptyCopy() {
+    if (ui.inSize) {
+      var reasons = [];
+      ORDER.forEach(function (id) {
+        var reason = sizeGate(byId(id)).reason;
+        if (reasons.indexOf(reason) === -1) reasons.push(reason);
+      });
+      return "No piece has verified size stock. XS on the Cotton On pieces is a personal note, not availability. " + reasons.join(" ");
+    }
+    if (ui.q.trim() || activeChips().length || (currentView === "discover" && ui.category !== "All")) return "Nothing matches these filters.";
+    if (currentView === "purchased") return "Nothing purchased.";
+    if (currentView === "saved") return "Nothing saved.";
+    return "Nothing to show.";
+  }
+
+  function shopOutlet() {
+    if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
+      return gridView(visibleProducts(), emptyCopy());
+    }
+    if (currentView === "dismissed") return dismissedView();
+    if (currentView === "closet") return closetView();
+    return gridView(visibleProducts(), emptyCopy());
+  }
+
+  function dismissedView() {
+    var wrap = h("div");
+    wrap.appendChild(h("h1", { class: "store-title", text: "Dismissed" }));
+    var ids = Object.keys(state.dismissed);
+    if (!ids.length) wrap.appendChild(h("p", { text: "Nothing dismissed." }));
+    ids.forEach(function (id) {
+      var p = byId(id);
+      if (!p) return;
+      var row = h("div", { class: "list-block" });
+      row.appendChild(thumb(id, imageAlt(p)));
+      var body = h("div");
+      body.append(h("p", { class: "retailer", text: p.source_name }), h("h2", { class: "product-name", text: p.name }));
+      body.appendChild(h("p", { class: "meta", text: "Reason · " + dismissSummary(state.dismissed[id]) }));
+      body.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": id, text: "Edit reason" }));
+      body.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": id, text: "Restore" }));
+      row.appendChild(body);
+      wrap.appendChild(row);
+    });
+    return wrap;
+  }
+
+  function appendClosetAdd(parent, productId, origin, purchaseId, label) {
+    parent.appendChild(h("button", {
+      type: "button",
+      class: "texty",
+      "data-action": "add-closet",
+      "data-id": productId,
+      "data-origin": origin,
+      "data-purchase": purchaseId,
+      text: label
+    }));
+  }
+
+  function purchaseDateLabel(iso) {
+    if (!iso || iso.length < 10) return "Date not recorded";
+    var parts = iso.slice(0, 10).split("-");
+    if (parts.length !== 3) return iso.slice(0, 10);
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var month = months[Number(parts[1]) - 1] || parts[1];
+    return month + " " + Number(parts[2]) + ", " + parts[0];
+  }
+
+  function closetMoney(amount) {
+    var paid = finiteAmount(amount);
+    if (paid == null) return "Price not verified";
+    return moneyAmount(paid, "USD") || "Price not verified";
+  }
+
+  function topLabels(labels, limit) {
+    var counts = {};
+    labels.forEach(function (label) {
+      if (!label) return;
+      counts[label] = (counts[label] || 0) + 1;
+    });
+    return Object.keys(counts).sort(function (a, b) {
+      return counts[b] - counts[a] || a.localeCompare(b);
+    }).slice(0, limit);
+  }
+
+  function closetRows() {
+    var map = closetMap();
+    var rows = Object.keys(map).map(function (id) {
+      return { id: id, event: map[id], product: byId(id) };
+    });
+    rows = rows.filter(function (row) {
+      var piece = row.product;
+      var ev = row.event;
+      if (ui.closetCategory !== "All" && (!piece || piece.category !== ui.closetCategory)) return false;
+      if (ui.closetSubcategory && (!piece || !inSub(piece, ui.closetSubcategory))) return false;
+      if (ui.closetBrand !== "All" && (ev.brand || "") !== ui.closetBrand) return false;
+      if (ui.closetColor !== "All" && (piece ? colorFamily(piece) : "Other") !== ui.closetColor) return false;
+      return true;
+    });
+    rows.sort(function (a, b) {
+      if (ui.closetSort === "price") {
+        var ap = finiteAmount(a.event.price);
+        var bp = finiteAmount(b.event.price);
+        if (ap == null && bp == null) return 0;
+        if (ap == null) return 1;
+        if (bp == null) return -1;
+        if (ap !== bp) return ap - bp;
+      } else if (ui.closetSort === "brand") {
+        var brand = (a.event.brand || "").localeCompare(b.event.brand || "");
+        if (brand) return brand;
+      }
+      return (b.event.timestamp || "").localeCompare(a.event.timestamp || "");
+    });
+    return rows;
+  }
+
+  function closetSelect(id, labelText, value, options) {
+    var lab = h("label");
+    lab.appendChild(h("span", { text: labelText }));
+    var select = h("select", { id: id, "aria-label": labelText });
+    options.forEach(function (opt) {
+      var o = h("option", { value: opt[0], text: opt[1] });
+      if (opt[0] === value) o.setAttribute("selected", "");
+      select.appendChild(o);
+    });
+    lab.appendChild(select);
+    return lab;
+  }
+
+  function closetCard(row) {
+    var ev = row.event;
+    var piece = row.product;
+    var title = ev.title || (piece && piece.name) || ev.product_id;
+    var root = h("article", { class: "card", "data-product": ev.product_id });
+    var photoBtn = h("button", {
+      type: "button",
+      class: "photo-btn",
+      "data-action": "open",
+      "data-id": ev.product_id,
+      "aria-label": "View " + title
+    });
+    if (piece) photoBtn.appendChild(photo(piece.id, imageAlt(piece)));
+    root.appendChild(photoBtn);
+    root.appendChild(h("p", { class: "retailer", text: ev.brand || (piece && piece.source_name) || "" }));
+    root.appendChild(h("h2", { class: "name", text: title }));
+    root.appendChild(purchasedBadge(ev.product_id));
+    root.appendChild(h("p", { class: "meta", text: ev.color || "Color not recorded" }));
+    root.appendChild(h("p", { class: "meta", text: ev.size ? "Size " + ev.size : "Size not recorded" }));
+    root.appendChild(h("p", { class: "price", text: closetMoney(ev.price) }));
+    root.appendChild(h("p", { class: "meta", text: purchaseDateLabel(ev.timestamp) }));
+    return root;
+  }
+
+  function closetView() {
+    var wrap = h("div");
+    var active = closetMap();
+    var ids = Object.keys(active);
+    var spent = 0;
+    var saved = 0;
+    ids.forEach(function (id) {
+      var paid = finiteAmount(active[id].price);
+      if (paid == null) return;
+      spent += paid;
+      var original = compareAt(byId(id));
+      if (original != null && original > paid) saved += original - paid;
+    });
+    var head = h("div", { id: "closet-head" });
+    head.appendChild(h("h1", { class: "store-title", text: "My Closet" }));
+    var stats = h("div", { class: "closet-stats" });
+    [["Pieces", ids.length === 1 ? "1 piece" : ids.length + " pieces"], ["Spent", closetMoney(ids.length ? spent : 0)], ["Saved", closetMoney(ids.length ? saved : 0) + " versus original prices"]].forEach(function (stat) {
+      var block = h("p");
+      block.append(h("span", { class: "meta", text: stat[0] }), h("span", { class: "stat-value", text: stat[1] }));
+      stats.appendChild(block);
+    });
+    head.appendChild(stats);
+    wrap.appendChild(head);
+    if (!ids.length) {
+      wrap.appendChild(h("p", { id: "closet-empty", text: "Nothing here yet. Items you purchase from your rack will show up here." }));
+    } else {
+      var brands = [];
+      var colors = [];
+      ids.forEach(function (id) {
+        var brand = active[id].brand || "";
+        if (brand && brands.indexOf(brand) === -1) brands.push(brand);
+        var piece = byId(id);
+        var color = piece ? colorFamily(piece) : "Other";
+        if (colors.indexOf(color) === -1) colors.push(color);
+      });
+      brands.sort(function (a, b) { return a.localeCompare(b); });
+      var categories = (taxonomy().categories || []).map(function (entry) { return entry.name; });
+      var subOptions = [["", "All"]];
+      if (ui.closetCategory !== "All") {
+        var entry = categoryByName(ui.closetCategory);
+        ((entry && entry.subcategories) || []).forEach(function (sub) { subOptions.push([sub.name, sub.name]); });
+        ids.forEach(function (id) {
+          var piece = byId(id);
+          if (!piece || piece.category !== ui.closetCategory || !piece.subcategory) return;
+          if (!subOptions.some(function (opt) { return opt[0] === piece.subcategory; })) subOptions.push([piece.subcategory, piece.subcategory]);
+        });
+      }
+      var filters = h("div", { class: "closet-filters" });
+      filters.append(
+        closetSelect("closet-category", "Category", ui.closetCategory, [["All", "All"]].concat(categories.map(function (name) { return [name, name]; }))),
+        closetSelect("closet-subcategory", "Subcategory", ui.closetSubcategory, subOptions),
+        closetSelect("closet-brand", "Brand", ui.closetBrand, [["All", "All"]].concat(brands.map(function (name) { return [name, name]; }))),
+        closetSelect("closet-color", "Color", ui.closetColor, [["All", "All"]].concat(colors.sort().map(function (name) { return [name, name]; }))),
+        closetSelect("closet-sort", "Sort", ui.closetSort, [["newest", "Newest"], ["price", "Price"], ["brand", "Brand"]])
+      );
+      wrap.appendChild(filters);
+      var colorTops = topLabels(ids.map(function (id) { return byId(id) ? colorFamily(byId(id)) : ""; }), 3);
+      var brandTops = topLabels(ids.map(function (id) { return active[id].brand || ""; }), 3);
+      var reasonTops = topLabels(ids.reduce(function (all, id) { return all.concat(active[id].reasons || []); }, []), 3);
+      var insights = h("div", { class: "insights", id: "closet-insights" });
+      insights.appendChild(h("p", { class: "meta", text: "Closet insights" }));
+      insights.appendChild(h("p", { text: "Top colors · " + (colorTops.join(", ") || "None yet") }));
+      insights.appendChild(h("p", { text: "Top brands · " + (brandTops.join(", ") || "None yet") }));
+      insights.appendChild(h("p", { text: "Purchase reasons · " + (reasonTops.join(", ") || "None yet") }));
+      wrap.appendChild(insights);
+      var shown = closetRows();
+      var grid = h("div", { class: "grid", id: "closet-grid" });
+      if (!shown.length) grid.appendChild(h("p", { id: "closet-empty", text: "Nothing matches these filters." }));
+      else shown.forEach(function (row) { grid.appendChild(closetCard(row)); });
+      wrap.appendChild(grid);
+    }
+    var owned = ORDER.map(byId).filter(function (piece) {
+      return piece && piece.relationship === "user_owned" && !inCloset(piece.id) && !isPurchased(piece.id);
+    });
+    if (owned.length) {
+      var add = h("div", { class: "owned-add", id: "owned-add" });
+      add.appendChild(h("h2", { text: "Add pieces you already own" }));
+      owned.forEach(function (piece) {
+        add.appendChild(h("button", {
+          type: "button",
+          class: "texty",
+          "data-action": "add-owned",
+          "data-id": piece.id,
+          text: "Add " + piece.name
+        }));
+      });
+      wrap.appendChild(add);
+    }
+    return wrap;
+  }
+
+  function stepNav(current) {
+    var nav = h("nav", { class: "steps", "aria-label": "Checkout steps" });
+    [["bag", "Bag"], ["delivery", "Delivery"], ["payment", "Payment"], ["review", "Review"]].forEach(function (step) {
+      var enabled = gate(step[0]) === step[0] || step[0] === current;
+      var btn = h("button", { type: "button", "data-action": "nav", "data-view": step[0], text: step[1], disabled: !enabled && gate(step[0]) !== step[0] });
+      if (step[0] === current) btn.setAttribute("aria-current", "step");
+      if (gate(step[0]) !== step[0] && step[0] !== current) btn.disabled = true;
+      nav.appendChild(btn);
+    });
+    return nav;
+  }
+
+  function demoFlag() {
+    return h("p", { class: "demo-flag", text: "Demo checkout · amounts are not retailer prices" });
+  }
+
+  function lineRow(line, withPrice) {
+    var p = byId(line.productId);
+    var row = h("div", { class: "line" });
+    row.appendChild(thumb(line.productId, imageAlt(p)));
+    var body = h("div");
+    body.append(h("p", { class: "retailer", text: p.source_name }), h("h3", { text: p.name }));
+    body.appendChild(h("p", { class: "meta", text: colorLabel(p) }));
+    if (withPrice) body.appendChild(h("p", { text: money(line.unitCents || unitCents(line.productId)) }));
+    row.appendChild(body);
+    return row;
+  }
+
+  function renderBag() {
+    var wrap = document.createDocumentFragment();
+    wrap.append(demoFlag(), h("h1", { class: "store-title", text: "Bag" }), stepNav("bag"));
+    if (!state.bag.length) {
+      wrap.appendChild(h("p", { text: "Your bag is empty." }));
+      wrap.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "nav", "data-view": "discover", text: "Continue browsing" }));
+      return wrap;
+    }
+    state.bag.forEach(function (line) {
+      var p = byId(line.productId);
+      var row = h("div", { class: "line", "data-bag": line.productId });
+      row.appendChild(thumb(line.productId, imageAlt(p)));
+      var body = h("div");
+      body.append(h("p", { class: "retailer", text: p.source_name }), h("h2", { class: "product-name", text: p.name }), h("p", { class: "meta", text: colorLabel(p) }));
+      body.appendChild(h("p", { class: "meta", text: "Quote prepared at review." }));
+      body.appendChild(h("button", { type: "button", class: "texty", "data-action": "remove-bag", "data-id": p.id, text: "Remove" }));
+      row.appendChild(body);
+      wrap.appendChild(row);
+    });
+    var go = h("button", { type: "button", class: "btn-primary", id: "step-continue", "data-action": "continue", text: "Continue to delivery" });
+    wrap.appendChild(h("div", { class: "buybar" }, [go]));
+    return wrap;
+  }
+
+  function choiceList(name, options, selected) {
+    var group = h("div", { role: "radiogroup", "aria-label": name });
+    options.forEach(function (opt) {
+      var label = h("label", { class: "pay-label" });
+      var input = h("input", { type: "radio", name: name, value: opt.value });
+      if (selected === opt.value) input.checked = true;
+      var text = h("span");
+      text.append(h("span", { class: "choice-title", text: opt.title }), h("span", { class: "meta", text: opt.meta }));
+      label.append(input, text);
+      group.appendChild(label);
+    });
+    return group;
+  }
+
+  function renderDelivery() {
+    var wrap = document.createDocumentFragment();
+    wrap.append(demoFlag(), h("h1", { class: "store-title", text: "Delivery" }), stepNav("delivery"));
+    wrap.appendChild(h("p", { text: "Choose a demonstration address. Nothing is sent." }));
+    wrap.appendChild(choiceList("delivery", [
+      { value: "home", title: "Demo home", meta: "Los Angeles, CA · demonstration address" },
+      { value: "campus", title: "Demo campus", meta: "Los Angeles, CA · demonstration address" }
+    ], state.delivery));
+    var next = h("button", { type: "button", class: "btn-primary", id: "step-continue", "data-action": "continue", text: "Continue to payment", disabled: !state.delivery });
+    wrap.appendChild(h("div", { class: "buybar" }, [next]));
+    return wrap;
+  }
+
+  function renderPayment() {
+    var wrap = document.createDocumentFragment();
+    wrap.append(demoFlag(), h("h1", { class: "store-title", text: "Payment" }), stepNav("payment"));
+    wrap.appendChild(h("p", { text: "Choose a demonstration method. No card number is collected." }));
+    wrap.appendChild(choiceList("payment", [
+      { value: "demo-visa", title: "Demo Visa ···· 4242", meta: "Demonstration only" },
+      { value: "demo-mastercard", title: "Demo Mastercard ···· 4444", meta: "Demonstration only" }
+    ], state.payment));
+    var next = h("button", { type: "button", class: "btn-primary", id: "step-continue", "data-action": "continue", text: "Continue to review", disabled: !state.payment });
+    wrap.appendChild(h("div", { class: "buybar" }, [next]));
+    return wrap;
+  }
+
+  function moneyRow(label, cents, total) {
+    return h("div", { class: total ? "total-row" : "money-row" }, [h("span", { text: label }), h("span", { text: money(cents) })]);
+  }
+
+  function renderReview() {
+    var model = quoteModel();
+    var ready = state.liveQuote && state.liveQuote.phase === "ready";
+    var wrap = h("div", { class: "checkout" });
+    var main = h("div");
+    main.append(demoFlag(), h("h1", { class: "store-title", text: "Review" }), stepNav("review"));
+    if (state.quoteAdjust.voidNote) main.appendChild(h("p", { class: "void-note", id: "void-note", text: state.quoteAdjust.voidNote }));
+    if (!ready) {
+      var who = model.orders.map(function (o) { return o.retailer; }).join(" and ") || "the retailer";
+      main.appendChild(h("p", { id: "quote-state", text: "Preparing a quote from " + who + ". Nothing is approved yet." }));
+    } else {
+      main.appendChild(h("p", { id: "quote-state", class: "meta", text: "Demo quote " + state.liveQuote.id + " is ready." }));
+      model.excluded.forEach(function (line) {
+        var p = byId(line.productId);
+        main.appendChild(h("p", { class: "excluded", "data-excluded": p.id, text: p.name + " is unavailable. It was not replaced." }));
+      });
+      model.orders.forEach(function (order) {
+        var art = h("article", {
+          class: "order",
+          "data-retailer": order.retailer,
+          "data-total-cents": String(order.totalCents),
+          "data-ship-cents": String(order.shippingCents),
+          "data-tax-cents": String(order.taxCents),
+          "data-subtotal-cents": String(order.subtotalCents)
+        });
+        art.appendChild(h("h2", { text: order.retailer }));
+        order.lines.forEach(function (line) { art.appendChild(lineRow(line, true)); });
+        art.append(
+          moneyRow("Items", order.subtotalCents),
+          moneyRow("Demo shipping", order.shippingCents),
+          moneyRow("Demo tax", order.taxCents),
+          moneyRow("Order total", order.totalCents, true),
+          h("p", { class: "pledge", text: "Muse will place this order with " + order.retailer + " on your behalf." })
+        );
+        main.appendChild(art);
+      });
+      if (!model.orders.length) main.appendChild(h("p", { text: "Nothing left to approve." }));
+    }
+    var tools = h("details", { class: "demo-tools" });
+    tools.appendChild(h("summary", { text: "Demo Tools" }));
+    tools.appendChild(h("p", { class: "meta", text: "These controls change the demo quote only. They do not change the reference facts." }));
+    state.bag.forEach(function (line) {
+      var p = byId(line.productId);
+      var row = h("div", { class: "stack" });
+      row.appendChild(h("span", { text: p.name }));
+      row.appendChild(h("button", { type: "button", class: "texty", "data-action": "demo-price", "data-id": p.id, text: "Change demo price" }));
+      if (!state.quoteAdjust.unavailable[p.id]) row.appendChild(h("button", { type: "button", class: "texty", "data-action": "demo-unavailable", "data-id": p.id, text: "Mark unavailable" }));
+      tools.appendChild(row);
+    });
+    var retailers = [];
+    state.bag.forEach(function (line) {
+      var name = byId(line.productId).source_name;
+      if (retailers.indexOf(name) === -1) retailers.push(name);
+    });
+    retailers.forEach(function (retailer) {
+      var label = h("label", { class: "form-row", text: retailer + " demo outcome" });
+      var select = h("select", { "data-action": "outcome", "data-retailer": retailer, "aria-label": retailer + " demo outcome" });
+      [["confirmed", "Retailer confirms"], ["verification_needed", "Verification needed"], ["uncertain", "Status uncertain"]].forEach(function (opt) {
+        var o = h("option", { value: opt[0], text: opt[1] });
+        if ((state.outcomes[retailer] || "confirmed") === opt[0]) o.setAttribute("selected", "");
+        select.appendChild(o);
+      });
+      label.appendChild(select);
+      tools.appendChild(label);
+    });
+    main.appendChild(tools);
+    wrap.appendChild(main);
+    var side = h("aside", { class: "summary", "aria-label": "Order summary" });
+    side.appendChild(h("p", { class: "retailer", text: "Summary" }));
+    if (!ready) {
+      side.appendChild(h("p", { text: "Preparing retailer quote." }));
+    } else {
+      model.orders.forEach(function (order) {
+        side.appendChild(moneyRow(order.retailer, order.totalCents));
+      });
+      var combined = combinedCents(model);
+      side.appendChild(h("div", { class: "total-row", id: "combined", "data-combined-cents": String(combined) }, [
+        h("span", { text: model.orders.length > 1 ? "Combined demo total" : "Demo total" }),
+        h("span", { text: money(combined) })
+      ]));
+      if (model.orders.length > 1) side.appendChild(h("p", { class: "meta", text: model.orders.length + " separate orders." }));
+    }
+    var buy = h("button", {
+      type: "button",
+      class: "btn-primary",
+      id: "buy-with-muse",
+      "data-action": "buy",
+      text: ready ? "Buy with Muse" : "Preparing quote",
+      disabled: !ready || !model.orders.length
+    });
+    side.appendChild(h("div", { class: "buybar" }, [buy, h("p", { class: "meta", text: "Approval applies to the totals on this page. Link-out stays available on each piece." })]));
+    wrap.appendChild(side);
+    return wrap;
+  }
+
+  function statusWord(status) {
+    if (status === "placing") return "Placing with the retailer";
+    if (status === "confirmed") return "Confirmed by the retailer";
+    if (status === "verification_needed") return "Verification needed";
+    if (status === "uncertain") return "Status uncertain";
+    return status;
+  }
+
+  function statusDetail(p) {
+    if (p.status === "placing") return "Waiting for retailer confirmation. This is not a completed order.";
+    if (p.status === "confirmed") return p.retailer + " confirmed this demo order. Reference " + p.demoNumber + ".";
+    if (p.status === "verification_needed") return p.retailer + " has not confirmed this order. It is not complete. Muse will not retry it automatically.";
+    if (p.status === "uncertain") return "The result from " + p.retailer + " is uncertain. Do not assume the order was placed. Muse will not retry it automatically.";
+    return "";
+  }
+
+  function renderProgress() {
+    var rows = latestPlacements();
+    var placing = rows.some(function (p) { return p.status === "placing"; });
+    var wrap = document.createDocumentFragment();
+    wrap.append(demoFlag(), h("h1", { class: "store-title", id: "order-heading", text: placing ? "Placing Order" : "Order Status" }));
+    rows.forEach(function (p) {
+      var block = h("article", { class: "status-block", "data-retailer": p.retailer, "data-status": p.status });
+      block.append(h("p", { class: "retailer", text: p.retailer }), h("h2", { class: "status-word", text: statusWord(p.status) }), h("p", { text: statusDetail(p) }));
+      (p.lines || []).forEach(function (line) {
+        block.appendChild(lineRow(line, true));
+      });
+      block.appendChild(h("p", { text: "Demo total " + money(p.totalCents) }));
+      wrap.appendChild(block);
+    });
+    if (!placing) {
+      wrap.appendChild(h("p", { text: "Muse will not submit these orders again unless you approve a new quote." }));
+      wrap.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "new-quote", text: "Review a new quote" }));
+    }
+    wrap.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "discover", text: "Back to the rack" }));
+    return wrap;
+  }
+
+  function renderConfirmed() {
+    var rows = latestPlacements();
+    var wrap = document.createDocumentFragment();
+    wrap.append(demoFlag(), h("h1", { class: "store-title", id: "order-heading", text: "Confirmed" }));
+    wrap.appendChild(h("p", { text: "Shown after retailer confirmation in this demo. No retailer was contacted." }));
+    rows.forEach(function (p) {
+      var block = h("article", { class: "status-block", "data-retailer": p.retailer, "data-status": p.status });
+      block.append(h("h2", { class: "status-word", text: p.retailer + " confirmed this order." }));
+      block.appendChild(h("p", { text: "Fulfilled by " + p.retailer + ". Demo reference " + p.demoNumber + "." }));
+      (p.lines || []).forEach(function (line) {
+        block.appendChild(lineRow(line, true));
+        appendClosetAdd(block, line.productId, "checkout-demo", p.id + ":" + line.productId, "Add " + line.name + " to closet — demo");
+      });
+      block.appendChild(h("p", { text: "Demo total " + money(p.totalCents) }));
+      wrap.appendChild(block);
+    });
+    wrap.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "discover", text: "Back to the rack" }));
+    return wrap;
+  }
+
+  function checkOutlet() {
+    var view = currentView;
+    if (view === "bag") return renderBag();
+    if (view === "delivery") return renderDelivery();
+    if (view === "payment") return renderPayment();
+    if (view === "review") return renderReview();
+    if (view === "progress") return renderProgress();
+    if (view === "confirmed") return renderConfirmed();
+    return shopOutlet();
+  }
+
+  function navButton(view, label, countId) {
+    var btn = h("button", { type: "button", "data-action": "nav", "data-view": view, text: label });
+    if (countId) btn.appendChild(h("span", { id: countId, text: "" }));
+    return btn;
+  }
+
+  function shopChrome() {
+    var sticky = h("div", { class: "retail-sticky" });
+    var bar = h("div", { class: "retail-bar shop-bar" + (ui.menuOpen ? " menu-open" : "") });
+    bar.appendChild(h("button", { type: "button", class: "wordmark", "data-action": "nav", "data-view": "discover", text: "MUSE" }));
+    var search = h("form", { class: "search", role: "search" });
+    search.addEventListener("submit", function (e) { e.preventDefault(); });
+    search.appendChild(icon("search"));
+    var input = h("input", { id: "q", type: "search", autocomplete: "off", "aria-label": "Search pieces", placeholder: "Search" });
+    input.value = ui.q;
+    search.appendChild(input);
+    var nav = h("nav", { class: "store-nav", "aria-label": "Rack", id: "store-nav" });
+    nav.append(
+      navButton("discover", "Rack"),
+      navButton("saved", "Saved ", "saved-count"),
+      navButton("closet", "Closet ", "closet-count"),
+      navButton("dismissed", "Dismissed")
+    );
+    var utils = h("div", { class: "utilities" });
+    utils.append(
+      h("button", {
+        type: "button",
+        class: "menu-btn",
+        "data-action": "toggle-menu",
+        "aria-expanded": ui.menuOpen ? "true" : "false",
+        "aria-controls": "store-nav",
+        text: ui.menuOpen ? "Close" : "Menu"
+      })
+    );
+    bar.append(search, nav, utils);
+    var catNav = h("nav", { class: "cat-nav", id: "cat-nav", "aria-label": "Categories" });
+    (taxonomy().categories || []).forEach(function (entry) {
+      var item = h("div", { class: "cat-item" });
+      var menu = h("div", { class: "cat-menu" });
+      menu.appendChild(h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, text: "Shop all " + entry.name }));
+      (entry.subcategories || []).forEach(function (sub) {
+        menu.appendChild(h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, "data-sub": sub.name, text: sub.name }));
+      });
+      item.append(
+        h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, text: entry.name }),
+        h("button", { type: "button", class: "cat-toggle", "data-action": "toggle-cat", "aria-expanded": "false", "aria-label": entry.name + " subcategories" }, [icon("chevron")]),
+        menu
+      );
+      catNav.appendChild(item);
+    });
+    sticky.append(bar, scanRow(), catNav);
+    var root = h("div", { class: "retail" });
+    root.append(sticky, h("div", { class: "retail-main", id: "outlet" }));
+    return root;
+  }
+
+  function checkChrome() {
+    var sticky = h("div", { class: "retail-sticky" });
+    var bar = h("div", { class: "retail-bar check-bar" });
+    bar.appendChild(h("button", { type: "button", class: "wordmark", "data-action": "nav", "data-view": "discover", text: "MUSE" }));
+    bar.appendChild(h("p", { class: "demo-flag", text: "Demo checkout" }));
+    bar.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "bag", text: "Bag " }, [h("span", { id: "bag-count", text: "0" })]));
+    sticky.appendChild(bar);
+    var root = h("div", { class: "retail" });
+    root.append(sticky, h("div", { class: "checkout-wrap", id: "outlet" }));
+    return root;
+  }
+
+  function closeCatMenus() {
+    document.querySelectorAll(".cat-item.open").forEach(function (el) {
+      el.classList.remove("open");
+      var tog = el.querySelector("[data-action='toggle-cat']");
+      if (tog) tog.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  function syncChrome() {
+    document.querySelectorAll("#cat-nav > .cat-item > [data-action='cat']").forEach(function (btn) {
+      if (currentView === "discover" && btn.getAttribute("data-cat") === ui.category) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+    closeCatMenus();
+    document.querySelectorAll("#store-nav [data-action='nav'], .utilities [data-action='nav']").forEach(function (btn) {
+      if (btn.getAttribute("data-view") === currentView) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    });
+    var saved = document.getElementById("saved-count");
+    if (saved) saved.textContent = String(Object.keys(state.saved).length);
+    var closetCount = document.getElementById("closet-count");
+    if (closetCount) closetCount.textContent = String(Object.keys(closetMap()).length);
+    var bag = document.getElementById("bag-count");
+    if (bag) bag.textContent = String(state.bag.length);
+    var catNav = document.getElementById("cat-nav");
+    if (catNav) catNav.hidden = currentView !== "discover";
+    syncScanRow();
+  }
+
+  function dismissDrawer() {
+    var drawer = document.getElementById("drawer");
+    if (!drawer || !drawer.open) return;
+    ui.drawerOpener = null;
+    ui.focusKey = "";
+    ui.drawerId = null;
+    drawer.close();
+  }
+
+  function renderStore(view) {
+    view = gate(view);
+    currentView = view;
+    var mode = ["bag", "delivery", "payment", "review", "progress", "confirmed"].indexOf(view) !== -1 ? "check" : "shop";
+    if (mode === "check") dismissDrawer();
+    var root = document.getElementById("store-root");
+    if (root.getAttribute("data-mode") !== mode) {
+      root.setAttribute("data-mode", mode);
+      root.replaceChildren(mode === "shop" ? shopChrome() : checkChrome());
+    }
+    if (view === "review") ensureQuote();
+    syncChrome();
+    var outlet = root.querySelector("#outlet");
+    var node = checkOutlet();
+    outlet.replaceChildren(node);
+    var bar = undoBar();
+    if (bar) outlet.appendChild(bar);
+    updateSyncNote();
+    if (memoryMode && !document.getElementById("memory-note") && mode === "shop") {
+      outlet.prepend(h("p", { class: "memory-note", id: "memory-note", text: "Demo state is staying in this window. Browser storage did not accept it." }));
+    }
+  }
+
+  var renderedHash = "";
+  function viewFromHash(hash) {
+    return parseLocation(hash).view;
+  }
+
+  function go(hash) {
+    var next = canonicalHash(hash);
+    var current = location.hash || "";
+    if (current === next || (current === "" && next === "#discover")) {
+      render();
+      return;
+    }
+    renderedHash = next;
+    location.hash = next;
+    render();
+  }
+
+  function render() {
+    renderedHash = location.hash || "";
+    var loc = parseLocation(location.hash);
+    if (loc.view === "discover") {
+      ui.category = loc.category;
+      ui.subcategory = loc.subcategory;
+    }
+    renderStore(loc.view);
+  }
+
+  function isShown(node) {
+    if (!node || node.hidden || node.disabled) return false;
+    var n = node;
+    while (n && n !== document.body) {
+      if (n.hidden) return false;
+      if (n.tagName === "DETAILS" && !n.open && !n.querySelector("summary").contains(node) && node.tagName !== "SUMMARY") return false;
+      var s = getComputedStyle(n);
+      if (s.display === "none" || s.visibility === "hidden") return false;
+      n = n.parentElement;
+    }
+    return !!node.getClientRects().length;
+  }
+
+  function focusSoon(el) {
+    var key = ui.focusKey || (el && el.getAttribute && el.getAttribute("data-focus-key")) || "";
+    function target() {
+      if (el && document.contains(el)) return el;
+      if (!key) return null;
+      var fresh = document.querySelector("[data-focus-key='" + key + "']");
+      return fresh && document.contains(fresh) ? fresh : null;
+    }
+    if (!target()) return;
+    function apply() {
+      var node = target();
+      if (node) node.focus();
+    }
+    setTimeout(apply, 0);
+    setTimeout(apply, 40);
+    requestAnimationFrame(function () {
+      requestAnimationFrame(apply);
+    });
+  }
+
+  function focusables(box) {
+    return Array.prototype.filter.call(box.querySelectorAll("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex='-1'])"), isShown);
+  }
+
+  function noteGroup(id, field, legend, options) {
+    var current = notesFor(id)[field];
+    var set = h("fieldset", { class: "filter-group" });
+    set.appendChild(h("legend", { text: legend }));
+    var row = h("div", { class: "note-row" });
+    options.forEach(function (opt) {
+      row.appendChild(h("button", {
+        type: "button",
+        "data-action": "note-choice",
+        "data-id": id,
+        "data-field": field,
+        "data-value": opt[0],
+        "aria-pressed": current === opt[0] ? "true" : "false",
+        text: opt[1]
+      }));
+    });
+    set.appendChild(row);
+    return set;
+  }
+
+  function yourNotes(p) {
+    var area = h("textarea", { id: "piece-note", class: "piece-note" });
+    area.value = notesFor(p.id).note;
+    area.addEventListener("input", function () {
+      var row = notesFor(p.id);
+      row.note = area.value;
+      if (!state.feedback) state.feedback = {};
+      state.feedback[p.id] = row;
+      persist();
+    });
+    return section("Your Notes", [
+      h("p", { class: "meta", text: "These notes stay in this browser. They do not change the catalog." }),
+      noteGroup(p.id, "fit", "Fit", [["too-small", "Too small"], ["right", "Right"], ["too-big", "Too big"]]),
+      noteGroup(p.id, "look", "Look", [["want", "Want it"], ["unsure", "Unsure"], ["not-for-me", "Not for me"]]),
+      noteGroup(p.id, "feel", "Feel", [["like-fabric", "Like the fabric"], ["unsure", "Unsure"], ["not-fabric", "Not the fabric"]]),
+      h("label", { for: "piece-note", text: "Note" }),
+      area
+    ]);
+  }
+
+  function purchaseBecause(p) {
+    var ev = latestPurchaseEvent(p.id);
+    var reasons = ev && Array.isArray(ev.reasons) ? ev.reasons.filter(Boolean) : [];
+    var note = ev && ev.note ? ev.note : "";
+    var summary = reasons.join(" · ");
+    if (note) summary = summary ? summary + " · " + note : note;
+    if (!summary) summary = "No reason yet";
+    var block = h("div", { class: "purchase-because" });
+    block.appendChild(h("h3", { text: "You bought this because…" }));
+    block.appendChild(h("p", { text: summary }));
+    if (ev && ev.size) block.appendChild(h("p", { class: "meta", text: "Size " + ev.size }));
+    if (state.undo && state.undo.kind === "purchase" && state.undo.productId === p.id) {
+      block.appendChild(h("button", { type: "button", class: "texty", "data-action": "undo", text: "Undo" }));
+    }
+    block.appendChild(h("button", {
+      type: "button",
+      class: "texty",
+      "data-action": "edit-purchase",
+      "data-id": p.id,
+      text: "Edit"
+    }));
+    return block;
+  }
+
+  function fillDrawer() {
+    var p = byId(ui.drawerId);
+    var body = document.getElementById("drawer-body");
+    if (!p) { body.replaceChildren(); return; }
+    var layout = h("div", { class: "drawer-layout" });
+    var photoCol = h("div", { class: "drawer-photo" });
+    photoCol.appendChild(detailGallery(p));
+    var info = h("div", { class: "drawer-info" });
+    info.appendChild(h("button", { type: "button", class: "icon-btn drawer-close", "data-action": "close-drawer", "aria-label": "Close details" }, [icon("close")]));
+    info.append(h("p", { class: "retailer", text: p.source_name }), h("h2", { text: p.name }));
+    if (isPurchased(p.id)) info.appendChild(purchasedBadge(p.id));
+    info.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
+    info.appendChild(priceRow(p));
+    info.appendChild(h("p", { class: "meta", text: p.buyability_reason }));
+
+    var colorSet = h("fieldset", { class: "filter-group" });
+    colorSet.appendChild(h("legend", { text: "Color" }));
+    var sw = h("span", { class: "swatch" });
+    sw.style.background = SWATCH[p.id] || "transparent";
+    var colorLine = h("p");
+    colorLine.append(sw, document.createTextNode(colorLabel(p)));
+    colorSet.appendChild(colorLine);
+    if (p.color.historical_variant_match) colorSet.appendChild(h("p", { class: "meta", text: p.color.historical_variant_match }));
+    colorSet.appendChild(h("p", { class: "meta", text: "Swatch is a rough guide. The label is the recorded color. Only this reference color is on file." }));
+    info.appendChild(colorSet);
+
+    var actions = h("div", { class: "stack" });
+    actions.appendChild(storeAnchor(p, "button", (isProposal(p) || liveLoved(p)) ? "Open at retailer" : ""));
+    if (!isPurchased(p.id)) {
+      actions.appendChild(h("button", {
+        type: "button",
+        class: "btn-primary",
+        "data-action": "ask-purchase",
+        "data-id": p.id,
+        text: "Purchased"
+      }));
+    }
+    actions.append(
+      h("button", { type: "button", class: "texty", "data-action": "save", "data-id": p.id, "aria-pressed": state.saved[p.id] ? "true" : "false", text: state.saved[p.id] ? "Saved" : "Save" }),
+      h("button", { type: "button", class: "texty", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" }),
+      h("p", { class: "approval-note", text: "Purchased records that you bought this piece. It does not place an order. The storefront link opens the retailer’s page." })
+    );
+    if (inCloset(p.id)) {
+      actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "remove-closet", "data-id": p.id, text: "Remove from closet" }));
+    }
+    if (state.saved[p.id]) {
+      actions.appendChild(h("button", {
+        type: "button",
+        class: "love-note",
+        "data-action": "love-note",
+        "data-id": p.id,
+        text: "Love this because…"
+      }));
+    }
+    info.appendChild(actions);
+    if (isPurchased(p.id)) info.appendChild(purchaseBecause(p));
+
+    var whyKids = [];
+    if (p.why_muse_picked) whyKids.push(h("p", { text: p.why_muse_picked }));
+    if (p.user_feedback) whyKids.push(h("p", { text: p.user_feedback }));
+    if (!whyKids.length) whyKids.push(h("p", { text: "No note on file." }));
+    whyKids.push(h("p", { class: "meta", text: "Tentative use: " + (p.occasions_tentative || []).join(", ") + "." }));
+    info.appendChild(section(p.reference_only === true ? "Why This Reference" : "Why this piece", whyKids, true));
+    var fitKids = [
+      h("p", { text: p.user_size && p.user_size.value ? "Your note: " + p.user_size.value + "." : "No size confirmed for this piece." }),
+      h("p", { text: p.user_size && p.user_size.evidence ? p.user_size.evidence : "" }),
+      h("p", { text: sizeGate(p).reason }),
+      h("p", { text: "Recorded attributes: " + (p.attributes || []).join(", ") + "." }),
+      h("p", { class: "meta", text: "No body measurements are inferred from the photo. Height is not a fit result." })
+    ];
+    variantFacts(p).forEach(function (row) {
+      if (!Array.isArray(p.variants) || !p.variants.length) return;
+      var fitLine = h("p");
+      fitLine.append(document.createTextNode(row.label + " · "), priceRow(row), document.createTextNode(" · " + sizeGate(row).reason));
+      fitKids.push(fitLine);
+    });
+    if (isProposal(p) || liveLoved(p)) fitKids.splice(2, 0, h("p", { text: "Size availability when Muse checked: " + (p.size_availability || "unknown") + "." }));
+    info.appendChild(section("Fit and Sizing", fitKids));
+    info.appendChild(yourNotes(p));
+    info.appendChild(section("Fabric and Care", [
+      h("p", { text: "Attribute evidence: " + (p.attribute_evidence || "Not recorded") + "." }),
+      h("p", { text: "Care not recorded." })
+    ]));
+    var reviews = p.reviews || {};
+    var ratingText = reviews.rating == null || reviews.count == null ? "No rating on file." : ("Rating " + reviews.rating + " from " + reviews.count + " reviews.");
+    info.appendChild(section("Reviews and Evidence", [
+      h("p", { text: ratingText }),
+      h("p", { text: reviews.note || "" }),
+      h("p", { text: p.evidence && p.evidence.page_status ? p.evidence.page_status : "" }),
+      h("p", { class: "meta", text: p.evidence && p.evidence.provenance ? p.evidence.provenance : "" })
+    ]));
+    var sourceKids = [];
+    if (p.image) {
+      sourceKids.push(h("p", { text: "Attribution: " + (p.image.attribution || "Not recorded") + "." }));
+      sourceKids.push(h("p", { text: p.image.rights || "" }));
+    } else if (shownRemote(p)) {
+      sourceKids.push(h("p", { text: p.remote_image.rights || "" }));
+    } else {
+      sourceKids.push(h("p", { text: "Photo hidden until image rights are cleared." }));
+    }
+    sourceKids.push(h("p", { text: "Market: " + (p.source_market || "unknown") + "." }));
+    sourceKids.push(h("p", { text: "Observed " + (p.source_timestamp || "unknown") + " (" + (p.source_time_zone || "unknown") + ")." }));
+    sourceKids.push(h("p", { class: "meta", text: "Variant key " + (p.reference_variant_key || "not recorded") + "." }));
+    if (p.evidence && p.evidence.checked_at) sourceKids.push(h("p", { text: "Page checked " + p.evidence.checked_at + "." }));
+    sourceKids.push(storeAnchor(p, "text", (isProposal(p) || liveLoved(p)) ? "Open at retailer" : ""));
+    if (p.product_url && safeStoreUrl(p.product_url)) {
+      sourceKids.push(h("p", { class: "meta", text: "Opens the retailer. This is not a purchase. " + p.source_market + "." }));
+    }
+    info.appendChild(section("Source and Attribution", sourceKids));
+    var fine = h("div", { class: "fine" });
+    if (p.relationship === "user_owned" && !inCloset(p.id) && !isPurchased(p.id)) {
+      fine.appendChild(h("button", { type: "button", class: "texty", "data-action": "add-owned", "data-id": p.id, text: "Add to closet" }));
+      fine.appendChild(h("p", { class: "meta", text: "Adds this owned piece to the closet. It does not approve Muse to buy." }));
+    }
+    if (fine.childNodes.length) info.appendChild(fine);
+    layout.append(photoCol, info);
+    body.replaceChildren(layout);
+  }
+
+  function section(title, kids, open) {
+    var d = h("details", open ? { open: true } : {});
+    var summary = h("summary");
+    summary.appendChild(h("h3", { text: title }));
+    d.appendChild(summary);
+    kids.forEach(function (kid) { if (kid) d.appendChild(kid); });
+    return d;
+  }
+
+  function openDrawer(id, opener) {
+    if (ui.drawerId !== id) ui.galleryIndex = 0;
+    ui.drawerId = id;
+    ui.drawerOpener = opener || document.activeElement;
+    ui.focusKey = (ui.drawerOpener && ui.drawerOpener.getAttribute && ui.drawerOpener.getAttribute("data-focus-key")) || "";
+    if (ui.drawerOpener && isShown(ui.drawerOpener)) ui.drawerOpener.focus();
+    fillDrawer();
+    var dialog = document.getElementById("drawer");
+    if (!dialog.open) dialog.showModal();
+    var closeBtn = dialog.querySelector("[data-action='close-drawer']");
+    if (closeBtn) closeBtn.focus();
+  }
+
+  function fillFilters() {
+    var body = document.getElementById("filters-body");
+    var wrap = h("div", { class: "sheet-pad" });
+    wrap.append(
+      h("button", { type: "button", class: "icon-btn", "data-action": "close-filters", "aria-label": "Close filters" }, [icon("close")]),
+      h("h2", { text: "Filter" }),
+      h("p", { class: "meta", text: "Occasion tags are tentative use, not a dress code." })
+    );
+    wrap.appendChild(multiGroup("Color", "color", ["Blue", "Gray", "Cream", "Black"], ui.colors));
+    wrap.appendChild(multiGroup("Tentative Use", "occasion", ["Work", "Athleisure", "Daytime", "Cold weather"], ui.occasions));
+    var rel = h("fieldset", { class: "filter-group" });
+    rel.appendChild(h("legend", { text: "Relationship" }));
+    [["", "Any"], ["owned", "Owned favorite"], ["liked", "Liked reference"]].forEach(function (opt) {
+      rel.appendChild(h("button", { type: "button", "data-action": "relation", "data-value": opt[0], "aria-pressed": ui.relation === opt[0] ? "true" : "false", text: opt[1] }));
+    });
+    wrap.appendChild(rel);
+    var priceSet = h("fieldset", { class: "filter-group" });
+    priceSet.appendChild(h("legend", { text: "Price" }));
+    var range = h("div", { class: "price-range" });
+    [["price-min", "Minimum", ui.priceMin], ["price-max", "Maximum", ui.priceMax]].forEach(function (field) {
+      var lab = h("label", { text: field[1] });
+      var input = h("input", { id: field[0], type: "number", inputmode: "decimal", step: "0.01", min: "0", autocomplete: "off" });
+      input.value = field[2];
+      lab.appendChild(input);
+      range.appendChild(lab);
+    });
+    priceSet.appendChild(range);
+    wrap.appendChild(priceSet);
+    var line = h("label", { class: "checkline" });
+    var box = h("input", { type: "checkbox", id: "in-size", name: "in-size" });
+    box.checked = ui.inSize;
+    line.append(box, h("span", { text: "Available in my size" }));
+    wrap.appendChild(line);
+    wrap.appendChild(h("p", { class: "meta", text: "Unknown stock does not pass. Confirmed XS is not availability." }));
+    var showPurchased = h("label", { class: "checkline" });
+    var showBox = h("input", { type: "checkbox", id: "show-purchased" });
+    showBox.checked = !!state.showPurchased;
+    showPurchased.append(showBox, h("span", { text: "Show purchased on the rack" }));
+    wrap.appendChild(showPurchased);
+    wrap.appendChild(h("p", { class: "meta", text: "Off by default. Purchased pieces stay in the closet." }));
+    wrap.append(
+      h("button", { type: "button", class: "btn-secondary", "data-action": "clear-filters", text: "Clear filters" }),
+      h("button", { type: "button", class: "texty", "data-action": "reset-demo", text: "Reset demo state" })
+    );
+    body.replaceChildren(wrap);
+  }
+
+  function multiGroup(label, action, values, selected) {
+    var set = h("fieldset", { class: "filter-group" });
+    set.appendChild(h("legend", { text: label }));
+    var row = h("div", { class: "size-row" });
+    values.forEach(function (value) {
+      row.appendChild(h("button", {
+        type: "button",
+        "data-action": action,
+        "data-value": value,
+        "aria-pressed": selected.indexOf(value) !== -1 ? "true" : "false",
+        text: value
+      }));
+    });
+    set.appendChild(row);
+    return set;
+  }
+
+  function openFilters(opener) {
+    fillFilters();
+    ui.filterOpener = opener;
+    var dialog = document.getElementById("filters");
+    if (opener && isShown(opener)) opener.focus();
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openFeedbackSheet(mode, id, opener) {
+    var piece = byId(id);
+    if (!piece) return;
+    ui.dismissId = id;
+    ui.feedbackMode = mode;
+    ui.modalOpener = opener || null;
+    var buying = mode === "purchase" || mode === "mark" || mode === "edit-purchase" || mode === "own";
+    var title = document.getElementById("dismiss-title");
+    var chips = document.getElementById("dismiss-chips");
+    var label = document.getElementById("dismiss-note-label");
+    var note = document.getElementById("dismiss-note");
+    var hint = document.getElementById("dismiss-hint");
+    var sizeRow = document.getElementById("purchase-size-row");
+    var sizeInput = document.getElementById("purchase-size");
+    var existingBuy = buying && mode === "edit-purchase" ? latestPurchaseEvent(id) : null;
+    if (buying) title.textContent = "Why did you buy this?";
+    else title.textContent = mode === "love" ? "Love this because…" : (mode === "edit" ? "Edit reason" : "Why not?");
+    document.getElementById("dismiss-name").textContent = piece.name;
+    if (buying) label.textContent = "Anything else? (fit, size, how you'll wear it)";
+    else label.textContent = mode === "love" ? "Love this because…" : "Why not?";
+    if (hint) {
+      if (mode === "purchase" || mode === "mark") hint.textContent = "Optional. Save or skip records the purchase. It does not place an order.";
+      else if (mode === "own") hint.textContent = "Optional. This adds the piece you already own. It does not approve Muse to buy.";
+      else hint.textContent = "Optional.";
+    }
+    chips.hidden = mode === "love";
+    if (sizeRow) sizeRow.hidden = !buying;
+    chips.replaceChildren();
+    if (buying) {
+      var picked = existingBuy && Array.isArray(existingBuy.reasons) ? existingBuy.reasons : [];
+      BUY_REASONS.forEach(function (labelText) {
+        chips.appendChild(h("button", {
+          type: "button",
+          "data-action": "toggle-reason",
+          "data-value": labelText,
+          "aria-pressed": picked.indexOf(labelText) !== -1 ? "true" : "false",
+          text: labelText
+        }));
+      });
+      if (sizeInput) sizeInput.value = existingBuy ? (existingBuy.size || "") : cardSize(piece);
+      note.value = existingBuy && existingBuy.note ? existingBuy.note : "";
+    } else if (mode !== "love") {
+      var selected = mode === "edit" ? dismissReasons(state.dismissed[id]) : [];
+      REASONS.forEach(function (row) {
+        chips.appendChild(h("button", {
+          type: "button",
+          "data-action": "toggle-reason",
+          "data-value": row[0],
+          "aria-pressed": selected.indexOf(row[0]) !== -1 ? "true" : "false",
+          text: row[1]
+        }));
+      });
+      note.value = mode === "edit" && state.dismissed[id] && state.dismissed[id].note ? state.dismissed[id].note : "";
+    } else {
+      note.value = "";
+    }
+    var dialog = document.getElementById("modal");
+    if (!dialog.open) dialog.showModal();
+    note.focus();
+  }
+
+  function finishPurchase(kind, id, reasons, note, size) {
+    var piece = byId(id);
+    if (!piece || isPurchased(id)) return;
+    appendPurchaseEvent(id, reasons, note, size);
+    rememberPurchase(id);
+    say("Purchased " + piece.name + ". Muse is not placing an order.");
+  }
+
+  function finishOwned(id, reasons, note, size) {
+    var piece = byId(id);
+    if (!piece || inCloset(id)) return;
+    appendPurchaseEvent(id, reasons, note, size);
+    rememberPurchase(id, "Added " + piece.name);
+    say("Added " + piece.name + " to the closet.");
+    dismissDrawer();
+    go("#store/closet");
+  }
+
+  function commitDismiss(id) {
+    var piece = byId(id);
+    if (!piece) return;
+    remember("Dismissed " + piece.name);
+    state.dismissed[id] = { reasons: [], note: "" };
+    appendFeedback(id, "dismiss", [], "");
+    say("Dismissed " + piece.name + ".");
+  }
+
+  function openMark(id, opener) {
+    ui.markId = id;
+    ui.markOpener = opener;
+    document.getElementById("mark-name").textContent = byId(id).name;
+    var dialog = document.getElementById("mark");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function closeQuiet() {
+    ["zoom", "drawer", "filters", "modal", "mark", "scan"].forEach(function (id) {
+      var dialog = document.getElementById(id);
+      if (dialog && dialog.open) dialog.close();
+    });
+  }
+
+  function approvePurchase(id) {
+    if (!state.purchaseApprovals) state.purchaseApprovals = [];
+    var piece = byId(id);
+    var existing = state.purchaseApprovals.filter(function (row) { return row.productId === id; })[0];
+    if (existing) {
+      say(piece.name + " is already approved. Muse is not placing the order yet.");
+      return;
+    }
+    state.purchaseApprovals.push({ id: "approval-" + id, productId: id });
+    persist();
+    say("Purchase approved for " + piece.name + ". Muse is not placing the order yet.");
+    fillDrawer();
+  }
+
+  function addBag(id) {
+    remember("Bag updated for " + byId(id).name);
+    var existing = state.bag.filter(function (line) { return line.productId === id; })[0];
+    if (!existing) state.bag.push({ productId: id });
+    state.quoteNonce += 1;
+    state.liveQuote = null;
+    persist();
+    say(byId(id).name + " added to bag. Demo only.");
+    go("#store/bag");
+  }
+
+  function buy() {
+    ensureQuote();
+    var quote = state.liveQuote;
+    var model = quoteModel();
+    if (!quote || quote.phase !== "ready" || !model.orders.length) return;
+    if (state.approval && state.approval.quoteId === quote.id && state.approval.used) return;
+    if (state.placements.some(function (p) { return p.quoteId === quote.id; })) return;
+    var approval = { id: "apr-" + quote.id, quoteId: quote.id, used: true };
+    state.approval = approval;
+    model.orders.forEach(function (order) {
+      state.placements.push({
+        id: "po-" + approval.id + "-" + order.retailer,
+        retailer: order.retailer,
+        quoteId: quote.id,
+        approvalId: approval.id,
+        lines: order.lines,
+        shippingCents: order.shippingCents,
+        taxCents: order.taxCents,
+        totalCents: order.totalCents,
+        status: "placing",
+        demoNumber: null
+      });
+    });
+    persist();
+    say("Approval recorded. Placing with the retailer. Not confirmed yet.");
+    go("#store/progress");
+    if (!INSTANT) setTimeout(settle, 700);
+  }
+
+  function settle() {
+    var changed = false;
+    state.placements.forEach(function (p) {
+      if (p.status !== "placing") return;
+      var outcome = state.outcomes[p.retailer] || "confirmed";
+      p.status = outcome === "confirmed" ? "confirmed" : outcome;
+      if (p.status === "confirmed") {
+        p.demoNumber = (p.retailer === "Cotton On" ? "DEMO-CO-" : "DEMO-VU-") + String(1000 + state.placements.length);
+      }
+      changed = true;
+    });
+    if (!changed) return;
+    persist();
+    var latest = latestPlacements();
+    var allOk = latest.length && latest.every(function (p) { return p.status === "confirmed"; });
+    say(allOk ? "Retailer confirmation recorded in this demo." : "Order status updated. Not fully confirmed.");
+    go(allOk ? "#store/confirmed" : "#store/progress");
+  }
+
+  function simulatePrice(id) {
+    var before = combinedCents(quoteModel());
+    if (!state.quoteAdjust.deltas) state.quoteAdjust.deltas = {};
+    state.quoteAdjust.deltas[id] = (state.quoteAdjust.deltas[id] || 0) + 500;
+    state.quoteNonce += 1;
+    state.liveQuote = null;
+    state.quoteAdjust.voidNote = "The quote for " + byId(id).name + " changed. Previous demo total " + money(before) + " is void. Approve the new total. Nothing was substituted.";
+    persist();
+    say(state.quoteAdjust.voidNote);
+    render();
+  }
+
+  function simulateUnavailable(id) {
+    if (!state.quoteAdjust.unavailable) state.quoteAdjust.unavailable = {};
+    state.quoteAdjust.unavailable[id] = true;
+    state.quoteNonce += 1;
+    state.liveQuote = null;
+    state.quoteAdjust.voidNote = byId(id).name + " is unavailable in the quoted variant. It was not replaced. Approve a new total if you still want the rest.";
+    persist();
+    say(state.quoteAdjust.voidNote);
+    render();
+  }
+
+  function closetRowId(productId) {
+    var n = state.closet.length;
+    var cid = "closet-" + n + "-" + productId;
+    while (state.closet.some(function (row) { return row.id === cid; })) {
+      n += 1;
+      cid = "closet-" + n + "-" + productId;
+    }
+    return cid;
+  }
+
+  function addCloset(productId) {
+    if (!byId(productId) || inCloset(productId)) return;
+    dismissDrawer();
+    appendPurchaseEvent(productId, [], "", cardSize(byId(productId)));
+    rememberPurchase(productId, "Added " + byId(productId).name);
+    say("Added to the closet.");
+    go("#store/closet");
+  }
+
+  function removeFromCloset(productId) {
+    if (!inCloset(productId)) return;
+    appendClosetRemove(productId);
+    say("Removed from the closet.");
+    if (ui.drawerId === productId) fillDrawer();
+    if (currentView === "closet") render();
+    else go("#store/closet");
+  }
+
+  function reproposeCandidate(id) {
+    // A repeated catalog proposal does not rewrite closet, purchases, notes, or saves.
+    return !!byId(id);
+  }
+
+  function resetDemo() {
+    var keepMemory = memoryMode;
+    state = blankState();
+    ui.q = "";
+    ui.category = "All";
+    ui.subcategory = "";
+    ui.colors = [];
+    ui.occasions = [];
+    ui.relation = "";
+    ui.inSize = false;
+    ui.priceMin = "";
+    ui.priceMax = "";
+    ui.newTonight = false;
+    ui.sort = "featured";
+    ui.sizeChoice = {};
+    ui.closetCategory = "All";
+    ui.closetSubcategory = "";
+    ui.closetBrand = "All";
+    ui.closetColor = "All";
+    ui.closetSort = "newest";
+    ui.undoOfferId = null;
+    try { localStorage.removeItem(KEY); } catch (err) { memoryMode = true; }
+    if (!keepMemory) memoryMode = false;
+    memoryCopy = null;
+    if (!memoryMode) {
+      try { localStorage.removeItem(KEY); } catch (err) { memoryMode = true; }
+    }
+    say("Demo state reset.");
+    closeQuiet();
+    go("#store/discover");
+  }
+
+  function onClick(e) {
+    if (!e.target.closest(".cat-item")) closeCatMenus();
+    var t = e.target.closest("[data-action]");
+    if (!t) return;
+    var action = t.getAttribute("data-action");
+    var id = t.getAttribute("data-id");
+    if (action === "tab") {
+      var tab = t.getAttribute("data-tab");
+      go(tab === "store" ? "#store/discover" : "#" + tab);
+    } else if (action === "nav") {
+      ui.menuOpen = false;
+      go("#store/" + t.getAttribute("data-view"));
+    } else if (action === "toggle-menu") {
+      ui.menuOpen = !ui.menuOpen;
+      var shop = document.querySelector(".shop-bar");
+      if (shop) shop.classList.toggle("menu-open", ui.menuOpen);
+      t.setAttribute("aria-expanded", ui.menuOpen ? "true" : "false");
+      t.textContent = ui.menuOpen ? "Close" : "Menu";
+      if (ui.menuOpen) {
+        var firstNav = document.querySelector("#store-nav button");
+        if (firstNav) firstNav.focus();
+      }
+    } else if (action === "open") {
+      openDrawer(id, t);
+    } else if (action === "open-overview") {
+      go("#store/discover");
+      openDrawer(id, t);
+    } else if (action === "close-drawer") {
+      document.getElementById("drawer").close();
+    } else if (action === "gallery-go") {
+      showGallery(Number(t.getAttribute("data-index")));
+    } else if (action === "open-zoom") {
+      openZoom(t);
+    } else if (action === "close-zoom") {
+      document.getElementById("zoom").close();
+    } else if (action === "open-filters") {
+      openFilters(t);
+    } else if (action === "close-filters") {
+      document.getElementById("filters").close();
+    } else if (action === "save") {
+      remember((state.saved[id] ? "Removed save " : "Saved ") + byId(id).name);
+      if (state.saved[id]) {
+        delete state.saved[id];
+        persist();
+      } else {
+        state.saved[id] = true;
+        appendFeedback(id, "save", [], "");
+      }
+      say((state.saved[id] ? "Saved " : "Removed ") + byId(id).name + ".");
+      render();
+      if (ui.drawerId) fillDrawer();
+    } else if (action === "ask-dismiss") {
+      commitDismiss(id);
+      openFeedbackSheet("note", id, t);
+      render();
+      if (ui.drawerId) fillDrawer();
+    } else if (action === "edit-dismiss") {
+      openFeedbackSheet("edit", id, t);
+    } else if (action === "love-note") {
+      ui.loveAction = "save";
+      openFeedbackSheet("love", id, t);
+    } else if (action === "toggle-reason") {
+      t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    } else if (action === "skip-feedback") {
+      var skipMode = ui.feedbackMode;
+      var skipId = ui.dismissId;
+      document.getElementById("modal").close();
+      if (skipMode === "purchase" || skipMode === "mark" || skipMode === "own") {
+        if (skipMode === "own") finishOwned(skipId, [], "", "");
+        else finishPurchase(skipMode, skipId, [], "", "");
+        render();
+        if (ui.drawerId) fillDrawer();
+      }
+    } else if (action === "edit-purchase") {
+      openFeedbackSheet("edit-purchase", id, t);
+    } else if (action === "sync-feedback") {
+      syncFeedback();
+    } else if (action === "export-feedback") {
+      exportFeedback();
+    } else if (action === "undo") {
+      doUndo();
+    } else if (action === "restore") {
+      remember("Restored " + byId(id).name);
+      delete state.dismissed[id];
+      appendFeedback(id, "undismiss", [], "");
+      say("Restored " + byId(id).name + ".");
+      render();
+    } else if (action === "note-choice") {
+      var field = t.getAttribute("data-field");
+      var value = t.getAttribute("data-value");
+      if (!id || (field !== "fit" && field !== "look" && field !== "feel")) return;
+      var row = notesFor(id);
+      row[field] = row[field] === value ? "" : value;
+      if (!state.feedback) state.feedback = {};
+      state.feedback[id] = row;
+      persist();
+      say("Note saved on this machine.");
+      fillDrawer();
+      var again = document.querySelector("#drawer [data-action='note-choice'][data-field='" + field + "'][data-value='" + value + "']");
+      if (again) again.focus();
+    } else if (action === "ask-purchase") {
+      if (!isPurchased(id)) openFeedbackSheet("purchase", id, t);
+    } else if (action === "offer-undo-purchase") {
+      ui.undoOfferId = ui.undoOfferId === id ? null : id;
+      render();
+      if (ui.drawerId) fillDrawer();
+    } else if (action === "confirm-undo-purchase") {
+      undoPurchase(id);
+      ui.undoOfferId = null;
+      if (state.undo && state.undo.kind === "purchase" && state.undo.productId === id) state.undo = null;
+      say("Undone.");
+      persist();
+      render();
+      if (ui.drawerId) fillDrawer();
+    } else if (action === "add-bag") {
+      addBag(id);
+    } else if (action === "remove-bag") {
+      remember("Removed " + byId(id).name);
+      state.bag = state.bag.filter(function (line) { return line.productId !== id; });
+      state.quoteNonce += 1;
+      state.liveQuote = null;
+      persist();
+      render();
+    } else if (action === "continue") {
+      var next = { bag: "delivery", delivery: "payment", payment: "review" }[currentView];
+      if (next && gate(next)) go("#store/" + (gate(next) === next ? next : gate(next)));
+    } else if (action === "buy") {
+      buy();
+    } else if (action === "demo-price") {
+      simulatePrice(id);
+    } else if (action === "demo-unavailable") {
+      simulateUnavailable(id);
+    } else if (action === "new-quote") {
+      state.quoteNonce += 1;
+      state.liveQuote = null;
+      say("Review a new quote. The earlier order was not submitted again.");
+      go("#store/review");
+    } else if (action === "add-closet") {
+      addCloset(id);
+    } else if (action === "add-owned") {
+      openFeedbackSheet("own", id, t);
+    } else if (action === "remove-closet") {
+      removeFromCloset(id);
+    } else if (action === "new-tonight") {
+      ui.newTonight = !ui.newTonight;
+      say(ui.newTonight ? "New tonight selected." : "New tonight cleared.");
+      render();
+    } else if (action === "cat") {
+      var catName = t.getAttribute("data-cat") || "All";
+      var subName = t.getAttribute("data-sub") || "";
+      closeCatMenus();
+      if (catName === "All") go("#discover");
+      else go(categoryHash(catName, subName));
+      say((subName || (catName === "All" ? "All clothing" : catName)) + " selected.");
+    } else if (action === "toggle-cat") {
+      var item = t.closest(".cat-item");
+      if (!item) return;
+      var willOpen = !item.classList.contains("open");
+      closeCatMenus();
+      if (willOpen) {
+        item.classList.add("open");
+        t.setAttribute("aria-expanded", "true");
+      }
+    } else if (action === "color" || action === "occasion") {
+      var list = action === "color" ? ui.colors : ui.occasions;
+      var value = t.getAttribute("data-value");
+      var idx = list.indexOf(value);
+      if (idx === -1) list.push(value);
+      else list.splice(idx, 1);
+      say("Filters updated. " + visibleProducts().length + " pieces.");
+      fillFilters();
+      render();
+    } else if (action === "relation") {
+      ui.relation = t.getAttribute("data-value");
+      say("Filters updated.");
+      fillFilters();
+      render();
+    } else if (action === "chip") {
+      removeChip(t.getAttribute("data-key"));
+    } else if (action === "clear-filters") {
+      clearFilters();
+      if (document.getElementById("filters").open) fillFilters();
+    } else if (action === "reset-demo") {
+      resetDemo();
+    } else if (action === "close-modal" || action === "skip-feedback") {
+      document.getElementById("modal").close();
+    } else if (action === "close-mark") {
+      document.getElementById("mark").close();
+    } else if (action === "open-scan") {
+      openScan(t);
+    } else if (action === "close-scan") {
+      document.getElementById("scan").close();
+    } else if (action === "reload-catalog") {
+      reloadCatalog();
+    }
+  }
+
+  function onInput(e) {
+    if (e.target.id === "q") {
+      ui.q = e.target.value;
+      say(visibleProducts().length + " pieces.");
+      render();
+    } else if (e.target.id === "price-min" || e.target.id === "price-max") {
+      if (e.target.id === "price-min") ui.priceMin = e.target.value;
+      else ui.priceMax = e.target.value;
+      say(visibleProducts().length + " pieces.");
+      render();
+    }
+  }
+
+  function onChange(e) {
+    var t = e.target;
+    if (t.id === "in-size") {
+      ui.inSize = t.checked;
+      say(ui.inSize ? "Available in my size selected." : "Size filter cleared.");
+      render();
+    } else if (t.id === "show-purchased") {
+      state.showPurchased = !!t.checked;
+      persist();
+      say(state.showPurchased ? "Purchased pieces are on the rack." : "Purchased pieces stay in the closet.");
+      render();
+    } else if (t.id === "closet-category" || t.id === "closet-subcategory" || t.id === "closet-brand" || t.id === "closet-color" || t.id === "closet-sort") {
+      if (t.id === "closet-category") {
+        ui.closetCategory = t.value || "All";
+        ui.closetSubcategory = "";
+      } else if (t.id === "closet-subcategory") ui.closetSubcategory = t.value || "";
+      else if (t.id === "closet-brand") ui.closetBrand = t.value || "All";
+      else if (t.id === "closet-color") ui.closetColor = t.value || "All";
+      else ui.closetSort = t.value || "newest";
+      if (currentView === "closet") render();
+    } else if (t.id === "sort") {
+      ui.sort = t.value;
+      render();
+    } else if (t.name === "delivery") {
+      state.delivery = t.value;
+      persist();
+      var deliveryBtn = document.getElementById("step-continue");
+      if (deliveryBtn) deliveryBtn.disabled = !state.delivery;
+    } else if (t.name === "payment") {
+      state.payment = t.value;
+      persist();
+      var payBtn = document.getElementById("step-continue");
+      if (payBtn) payBtn.disabled = !state.payment;
+    } else if (t.getAttribute("data-action") === "outcome") {
+      state.outcomes[t.getAttribute("data-retailer")] = t.value;
+      persist();
+    }
+  }
+
+  function onSubmit(e) {
+    e.preventDefault();
+    if (e.target.id === "dismiss-form") {
+      var id = ui.dismissId;
+      var reasons = selectedReasons();
+      var note = oneLine(document.getElementById("dismiss-note").value);
+      var mode = ui.feedbackMode;
+      if (mode === "purchase" || mode === "mark" || mode === "edit-purchase" || mode === "own") {
+        var size = oneLine(document.getElementById("purchase-size").value);
+        document.getElementById("modal").close();
+        if (mode === "edit-purchase") {
+          updatePurchaseEvent(id, reasons, note, size);
+          say("Reason saved.");
+        } else if (mode === "own") {
+          finishOwned(id, reasons, note, size);
+        } else {
+          finishPurchase(mode, id, reasons, note, size);
+        }
+        render();
+        if (ui.drawerId) fillDrawer();
+        return;
+      }
+      if (ui.feedbackMode === "love") {
+        if (note) appendFeedback(id, "save", [], note);
+      } else if (ui.feedbackMode === "edit" && state.dismissed[id]) {
+        state.dismissed[id] = { reasons: reasons, note: note };
+        appendFeedback(id, "dismiss", reasons, note);
+        say("Reason saved.");
+      } else if (state.dismissed[id] && (reasons.length || note)) {
+        state.dismissed[id] = { reasons: reasons, note: note };
+        appendFeedback(id, "dismiss", reasons, note);
+        say("Reason saved.");
+      }
+      document.getElementById("modal").close();
+      render();
+    } else if (e.target.id === "mark-form") {
+      var markId = ui.markId;
+      state.manualPurchases.push({ id: "manual-" + state.manualPurchases.length, productId: markId });
+      persist();
+      say("Purchase confirmation recorded. The retailer was not contacted.");
+      document.getElementById("mark").close();
+      dismissDrawer();
+      go("#store/discover");
+    } else if (e.target.id === "scan-form") {
+      if (!scanReady()) return;
+      var payload = readScanForm();
+      var start = document.getElementById("scan-start");
+      if (start) start.disabled = true;
+      startScan(payload).then(function () {
+        var again = document.getElementById("scan-start");
+        if (again) again.disabled = false;
+      }, function () {
+        setScanStatus(SCAN_FAILED);
+        say(SCAN_FAILED);
+        var again = document.getElementById("scan-start");
+        if (again) again.disabled = false;
+      });
+    }
+  }
+
+  function onKey(e) {
+    var tablist = e.target.closest && e.target.closest("[role='tablist']");
+    if (tablist && e.target.getAttribute("role") === "tab" && ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "Home", "End"].indexOf(e.key) !== -1) {
+      e.preventDefault();
+      var tabs = Array.prototype.slice.call(tablist.querySelectorAll("[role='tab']"));
+      var index = tabs.indexOf(e.target);
+      if (e.key === "Home") index = 0;
+      else if (e.key === "End") index = tabs.length - 1;
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") index = (index + 1) % tabs.length;
+      else index = (index - 1 + tabs.length) % tabs.length;
+      var chosen = tabs[index];
+      chosen.focus();
+      go(chosen.getAttribute("data-tab") === "store" ? "#store/discover" : "#" + chosen.getAttribute("data-tab"));
+      return;
+    }
+    var group = e.target.closest && e.target.closest("[role='radiogroup']");
+    if (group && e.target.getAttribute("role") === "radio" && ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"].indexOf(e.key) !== -1) {
+      var radios = Array.prototype.slice.call(group.querySelectorAll("[role='radio']"));
+      var radioIndex = radios.indexOf(e.target);
+      if (radioIndex !== -1) {
+        e.preventDefault();
+        var dir = (e.key === "ArrowRight" || e.key === "ArrowDown") ? 1 : -1;
+        var next = radios[(radioIndex + dir + radios.length) % radios.length];
+        next.focus();
+        next.click();
+      }
+    }
+    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && document.getElementById("drawer") && document.getElementById("drawer").open) {
+      var typing = e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT");
+      if (!typing && galleryShots(byId(ui.drawerId)).length > 1) {
+        e.preventDefault();
+        stepGallery(e.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+    }
+    if (e.key === "Escape") {
+      var zoom = document.getElementById("zoom");
+      if (zoom && zoom.open) {
+        e.preventDefault();
+        zoom.close();
+        return;
+      }
+      var open = ["scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      if (open) {
+        e.preventDefault();
+        open.close();
+      } else if (ui.menuOpen) {
+        e.preventDefault();
+        ui.menuOpen = false;
+        var shopBar = document.querySelector(".shop-bar");
+        if (shopBar) shopBar.classList.remove("menu-open");
+        var menuBtn = document.querySelector("[data-action='toggle-menu']");
+        if (menuBtn) {
+          menuBtn.setAttribute("aria-expanded", "false");
+          menuBtn.textContent = "Menu";
+          menuBtn.focus();
+        }
+      }
+    } else if (e.key === "Tab") {
+      var box = ["zoom", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      if (!box) return;
+      var nodes = focusables(box);
+      if (!nodes.length) return;
+      var first = nodes[0];
+      var last = nodes[nodes.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  }
+
+  function bindDialog(dialog, openerKey) {
+    dialog.addEventListener("cancel", function (e) {
+      e.preventDefault();
+      dialog.close();
+    });
+    dialog.addEventListener("close", function () {
+      var el = ui[openerKey];
+      ui[openerKey] = null;
+      if (dialog.id === "drawer") {
+        ui.drawerId = null;
+      } else {
+        ui.focusKey = "";
+      }
+      focusSoon(el);
+      if (dialog.id === "drawer") ui.focusKey = "";
+      armUndo();
+    });
+    if (dialog.id === "drawer") {
+      dialog.addEventListener("click", function (e) {
+        if (e.target === dialog) dialog.close();
+      });
+    }
+  }
+
+  function contrast(a, b) {
+    function lin(c) { c = c / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+    function L(hex) {
+      var n = parseInt(hex.slice(1), 16);
+      return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+    }
+    var l1 = L(a), l2 = L(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  function runSelfTest() {
+    var results = [];
+    function check(name, cond, extra) {
+      results.push((cond ? "PASS " : "FAIL ") + name + (extra ? " — " + extra : ""));
+    }
+    function finishReport() {
+      var existing = document.getElementById("selftest-report");
+      if (existing) existing.remove();
+      var pre = document.createElement("pre");
+      pre.id = "selftest-report";
+      pre.textContent = results.join("\n");
+      document.body.appendChild(pre);
+      var failed = results.filter(function (line) { return line.indexOf("FAIL ") === 0; });
+      document.title = failed.length ? "SELFTEST FAIL " + failed.length : "SELFTEST PASS";
+    }
+    function text(sel) { var n = document.querySelector(sel); return n ? n.textContent : ""; }
+    var restoreScanHook = function () {};
+    try {
+      localStorage.removeItem(KEY);
+      state = blankState();
+      ui = blankUi();
+      go("#store/discover");
+      var factSnapOrder = ORDER.length;
+      var factSnap = JSON.stringify(ORDER.map(function (id) {
+        var p = byId(id);
+        return { id: id, price: p.price, rating: p.reviews.rating, buyable: p.buyable_for_user, url: p.product_url, rel: p.relationship };
+      }));
+      var refs = ["real-cottonon-blue-top", "real-cottonon-bomber", "real-halo-tee", "real-alpine-vest", "real-maven-wideleg", "real-sander-trouser"];
+      var originals = ["cottonon-blue-top", "cottonon-bomber", "halo-tee", "alpine-vest", "maven-wideleg", "sander-trouser"];
+      check("count", refs.every(function (id) { return !!document.querySelector("[data-product='" + id + "']"); }) && document.querySelectorAll("#grid .card").length === ORDER.length);
+      check("no-queue", !document.querySelector("[data-view='queue'], [data-action='queue']") && document.getElementById("store-nav").textContent.indexOf("Queue") === -1);
+      localStorage.setItem(KEY, JSON.stringify({ saved: { "real-halo-tee": true }, queued: { "real-alpine-vest": true, "real-halo-tee": true } }));
+      var migrated = load();
+      check("queue-into-saved", migrated.saved["real-alpine-vest"] === true && migrated.saved["real-halo-tee"] === true && migrated.queued == null && migrated.queueFolded === true);
+      localStorage.removeItem(KEY);
+      go("#store/queue");
+      check("queue-route", currentView === "saved" && (location.hash || "").indexOf("queue") === -1);
+      go("#store/discover");
+      check("no-history", !document.querySelector("[data-view='history']") && document.getElementById("store-nav").textContent.indexOf("History") === -1);
+      go("#store/history");
+      check("history-route", currentView === "discover" && (location.hash || "").indexOf("history") === -1);
+      go("#store/discover");
+      check("no-scenarios", !document.querySelector("[data-view='scenarios']") && document.getElementById("store-nav").textContent.indexOf("Scenarios") === -1);
+      go("#store/scenarios");
+      check("scenarios-route", currentView === "discover" && (location.hash || "").indexOf("scenario") === -1);
+      go("#closet");
+      check("closet-empty", text("#closet-empty") === "Nothing here yet. Items you purchase from your rack will show up here." && text("#closet-head").indexOf("My Closet") !== -1 && text("#closet-head").indexOf("0 pieces") !== -1);
+      check("closet-nav", !!document.querySelector("#store-nav [data-view='closet']") && !!document.querySelector("#store-nav [data-view='discover']") && !!document.querySelector("#store-nav [data-view='saved']") && !document.querySelector("#store-nav [data-view='purchased']") && document.getElementById("store-nav").textContent.indexOf("Rack") !== -1 && document.getElementById("closet-count").textContent === "0");
+      var savedLocalEarly = window.MUSE_LOCAL;
+      var earlyFetch = window.fetch;
+      var earlyCalls = 0;
+      window.fetch = function () { earlyCalls += 1; return Promise.reject(new Error("blocked")); };
+      window.MUSE_LOCAL = { present: false, scan_url: false };
+      render();
+      var scanBtn = document.querySelector("[data-action='open-scan']");
+      var reloadBtn = document.querySelector("[data-action='reload-catalog']");
+      check("scan-disabled", !!scanBtn && scanBtn.disabled && scanBtn.title === "Add muse.local.json to enable scans." && scanBtn.textContent === "Scan for more" && !!reloadBtn && reloadBtn.textContent === "Check for new picks");
+      scanBtn.click();
+      check("scan-disabled-click", !document.getElementById("scan").open && earlyCalls === 0);
+      window.MUSE_LOCAL = { present: true, scan_url: false };
+      render();
+      scanBtn = document.querySelector("[data-action='open-scan']");
+      check("scan-needs-url", !!scanBtn && scanBtn.disabled && scanBtn.title === "Add a scan webhook URL in muse.local.json.");
+      window.MUSE_LOCAL = { present: true, scan_url: false };
+      render();
+      check("scan-url-safe", document.querySelector("[data-action='open-scan']").disabled && document.documentElement.innerHTML.indexOf("user:secret") === -1);
+      window.fetch = earlyFetch;
+      window.MUSE_LOCAL = savedLocalEarly;
+      go("#store/discover");
+      check("loved-first", refs.every(function (id, index) { return ORDER[index] === id; }));
+      check("originals-off-rack", originals.every(function (id) {
+        return ORDER.indexOf(id) === -1 && !document.querySelector("[data-product='" + id + "']") && !byId(id);
+      }) && Array.isArray(CATALOG.training_references) && originals.every(function (id) {
+        return CATALOG.training_references.some(function (row) { return row.id === id && row.price == null; });
+      }));
+      check("no-lead", !document.querySelector(".lead, [data-action='shop-rack']") && text("#outlet").indexOf("A personal edit of six references") === -1 && !!document.getElementById("grid"));
+      check("order", text("#grid").indexOf("Close Knit") < text("#grid").indexOf("Luxe Tuck") && text("#grid").indexOf("Halo") < text("#grid").indexOf("Maven"));
+      var wholeCard = document.querySelector("[data-product='beyondyoga-two-way-zip-cardigan-ultra-blue']");
+      var dealCard = document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey']");
+      var centCard = document.querySelector("[data-product='abercrombie-merino-wool-blend-v-neck-sweater-gray']");
+      check("retail-prices", !!wholeCard && wholeCard.querySelector(".price").textContent === "$198" && !wholeCard.querySelector(".price-was") && document.getElementById("grid").textContent.indexOf("USD ") === -1);
+      check("markdown-card", !!dealCard && dealCard.querySelector(".price").textContent === "$103" && dealCard.querySelector(".price-was").textContent === "$148" && dealCard.querySelector(".price-off").textContent === "-30%" && dealCard.textContent.indexOf("USD") === -1);
+      check("cents-price", !!centCard && centCard.querySelector(".price").textContent === "$54.99" && centCard.querySelector(".price-was").textContent === "$80" && centCard.querySelector(".price-off").textContent === "-31%");
+      function cardPrice(id) {
+        var node = document.querySelector("[data-product='" + id + "']");
+        return {
+          card: node,
+          sale: node && node.querySelector(".price") ? node.querySelector(".price").textContent : "",
+          was: node && node.querySelector(".price-was") ? node.querySelector(".price-was").textContent : "",
+          off: node && node.querySelector(".price-off") ? node.querySelector(".price-off").textContent : ""
+        };
+      }
+      var bluePrice = cardPrice("real-cottonon-blue-top");
+      var bomberPrice = cardPrice("real-cottonon-bomber");
+      var haloPrice = cardPrice("real-halo-tee");
+      var alpinePrice = cardPrice("real-alpine-vest");
+      check("loved-prices", !!bluePrice.card && bluePrice.sale === "$22.49" && bluePrice.was === "$29.99" && bluePrice.off === "-25%" && bomberPrice.sale === "$59.99" && bomberPrice.was === "$79.99" && bomberPrice.off === "-25%" && haloPrice.sale === "$51" && haloPrice.was === "$64" && haloPrice.off === "-20%" && alpinePrice.sale === "$128" && alpinePrice.was === "" && cardPrice("real-maven-wideleg").sale === "$168" && cardPrice("real-sander-trouser").sale === "$168" && bluePrice.card.textContent.indexOf("USD") === -1 && bluePrice.card.textContent.indexOf("Reference only") === -1 && bluePrice.card.textContent.indexOf("New from Muse") === -1 && haloPrice.card.textContent.indexOf("Price not verified") === -1);
+      check("cards-use-price", ORDER.every(function (id) {
+        var piece = byId(id);
+        var card = document.querySelector("[data-product='" + id + "']");
+        return !!card && finiteAmount(piece.price) != null && card.textContent.indexOf("Price not verified") === -1 && !!card.querySelector(".price");
+      }));
+      check("owned", bluePrice.card.textContent.indexOf("Owned favorite") !== -1 && bluePrice.card.textContent.indexOf("Reference only") === -1 && !!bluePrice.card.querySelector("a.card-link"));
+      check("liked", haloPrice.card.textContent.indexOf("Liked reference") !== -1 && haloPrice.card.textContent.indexOf("Reference only") === -1 && haloPrice.card.textContent.indexOf("New from Muse") === -1);
+      check("alts", ORDER.every(function (id) {
+        var piece = byId(id);
+        if (!piece.image || !piece.image.path) return true;
+        var img = document.querySelector("[data-product='" + id + "'] img");
+        return img && img.alt === piece.image.alt && img.getAttribute("src") === "../muse-ui-upgrade/" + piece.image.path;
+      }));
+      check("loved-photos", refs.every(function (id) {
+        var piece = byId(id);
+        var card = document.querySelector("[data-product='" + id + "']");
+        var img = card && card.querySelector("img");
+        var remote = shownRemote(piece);
+        var link = card && card.querySelector("a.card-link");
+        return !!remote && !!img && img.getAttribute("src") === remote.url && img.getAttribute("loading") === "lazy" && img.referrerPolicy === "no-referrer" && img.alt === remote.alt && !!link && link.textContent === "Open at retailer" && link.getAttribute("href") === piece.product_url && card.textContent.indexOf("Photo:") === -1 && card.textContent.indexOf("Reference only") === -1;
+      }));
+      check("pick-photos", ORDER.filter(function (id) { return byId(id).relationship === "muse_proposal"; }).every(function (id) {
+        var piece = byId(id);
+        var card = document.querySelector("[data-product='" + id + "']");
+        var img = card && card.querySelector("img");
+        var remote = shownRemote(piece);
+        if (!remote) return !!card && !img && !!card.querySelector(".type-card");
+        return !!img && img.getAttribute("src") === remote.url && img.getAttribute("loading") === "lazy" && img.referrerPolicy === "no-referrer" && img.alt === remote.alt && card.textContent.indexOf("Photo:") === -1 && card.textContent.indexOf("color may differ") === -1;
+      }));
+      document.querySelector("[data-product='beyondyoga-two-way-zip-cardigan-ultra-blue'] [data-action='open']").click();
+      var hotlink = byId("beyondyoga-two-way-zip-cardigan-ultra-blue").remote_image;
+      var liveShots = galleryShots(byId("beyondyoga-two-way-zip-cardigan-ultra-blue"));
+      var drawerImg = document.querySelector("#drawer .pdp-main") || document.querySelector("#drawer .frame img");
+      var thumbCount = document.querySelectorAll("#drawer .pdp-thumb").length;
+      check("remote-drawer", document.getElementById("drawer").open && !!drawerImg && drawerImg.getAttribute("src") === hotlink.url && drawerImg.getAttribute("loading") === "lazy" && drawerImg.referrerPolicy === "no-referrer" && drawerImg.alt === hotlink.alt && text("#drawer").indexOf("Photo:") === -1 && text("#drawer").indexOf("retailer-hosted; private local viewing only") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && thumbCount === (liveShots.length > 1 ? liveShots.length : 0) && document.querySelector("#drawer .price").textContent === "$198" && !document.querySelector("#drawer .price-was"));
+      document.getElementById("drawer").close();
+      document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey'] [data-action='open']").click();
+      check("markdown-drawer", document.querySelector("#drawer .price").textContent === "$103" && document.querySelector("#drawer .price-was").textContent === "$148" && document.querySelector("#drawer .price-off").textContent === "-30%");
+      check("no-queue-drawer", !document.querySelector("#drawer [data-action='queue']"));
+      document.getElementById("drawer").close();
+      document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey'] [data-action='save']").click();
+      go("#store/saved");
+      var savedDeal = document.querySelector("#grid [data-product='alo-accolade-quarter-zip-athletic-heather-grey']");
+      check("markdown-saved", !!savedDeal && savedDeal.querySelector(".price").textContent === "$103" && savedDeal.querySelector(".price-was").textContent === "$148" && savedDeal.querySelector(".price-off").textContent === "-30%");
+      go("#store/discover");
+      document.querySelector("[data-action='undo']").click();
+      var q = document.getElementById("q");
+      q.value = "Vuori";
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+      check("search-vuori", document.querySelectorAll("#grid .card").length === ORDER.filter(function (id) {
+        var piece = byId(id);
+        var color = piece.color || {};
+        var blob = [piece.name, piece.brand, piece.source_name, piece.subtype, color.visual_description || "", color.official_name || ""].join(" ").toLowerCase();
+        return blob.indexOf("vuori") !== -1 && !isGone(piece);
+      }).length);
+      q.value = "zzzz-no-piece";
+      q.dispatchEvent(new Event("input", { bubbles: true }));
+      check("empty-search", document.getElementById("empty").textContent.indexOf("Nothing matches") !== -1);
+      clearFilters();
+      check("taxonomy-nav", document.querySelectorAll("#cat-nav > .cat-item").length === 9 && !!document.querySelector("#cat-nav > .cat-item > [data-cat='Sweaters & Knits']") && !document.querySelector("[data-cat='Layers']") && !document.querySelector("[data-cat='Knits']") && !document.querySelector("[data-cat='Denim']"));
+      var jeansToggle = document.querySelector("#cat-nav > .cat-item > [data-cat='Jeans']").parentElement.querySelector("[data-action='toggle-cat']");
+      jeansToggle.click();
+      check("cat-menu-open", jeansToggle.getAttribute("aria-expanded") === "true" && jeansToggle.closest(".cat-item").classList.contains("open") && jeansToggle.closest(".cat-item").textContent.indexOf("Shop all Jeans") !== -1);
+      document.getElementById("grid").click();
+      check("cat-menu-closed", !document.querySelector(".cat-item.open") && jeansToggle.getAttribute("aria-expanded") === "false");
+      var dressMenu = document.querySelector("#cat-nav > .cat-item > [data-cat='Dresses']").parentElement.querySelector(".cat-menu");
+      check("shop-all", !!dressMenu && dressMenu.textContent.indexOf("Shop all Dresses") !== -1 && dressMenu.textContent.indexOf("Midi") !== -1);
+      document.querySelector("#cat-nav > .cat-item > [data-cat='Outerwear']").click();
+      check("layers", !!document.querySelector("[data-product='real-cottonon-bomber']") && !!document.querySelector("[data-product='real-alpine-vest']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
+      check("category-url", (location.hash || "").indexOf("outerwear") !== -1 && text("#breadcrumb").indexOf("All Clothing") !== -1 && text("#breadcrumb").indexOf("Outerwear") !== -1);
+      clearFilters();
+      check("category-cleared", (location.hash || "").indexOf("outerwear") === -1);
+      document.querySelector("#cat-nav > .cat-item > [data-cat='Tops']").click();
+      document.querySelector("#subcats [data-sub='Long Sleeve']").click();
+      var keptHash = location.hash || "";
+      ui.category = "All";
+      ui.subcategory = "";
+      render();
+      check("subcategory-filter", keptHash.indexOf("long-sleeve") !== -1 && (location.hash || "") === keptHash && ui.category === "Tops" && ui.subcategory === "Long Sleeve" && !!document.querySelector("[data-product='real-cottonon-blue-top']") && !document.querySelector("[data-product='real-halo-tee']") && text("#breadcrumb").indexOf("Long Sleeve") !== -1 && !!document.querySelector("#subcats [data-sub='Long Sleeve']") && !document.querySelector("#subcats [data-sub='Going Out']"));
+      clearFilters();
+      document.querySelector("[data-action='open-filters']").click();
+      document.querySelector("[data-action='color'][data-value='Cream']").click();
+      check("cream", document.querySelectorAll("#grid .card").length === ORDER.filter(function (id) { return colorFamily(byId(id)) === "Cream" && !isGone(byId(id)); }).length && !!document.querySelector("[data-product='real-alpine-vest']"));
+      document.querySelector("[data-action='occasion'][data-value='Cold weather']").click();
+      check("cold", !!document.querySelector("[data-product='real-alpine-vest']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
+      clearFilters();
+      document.getElementById("in-size").click();
+      check("in-size", document.querySelectorAll("#grid .card").length === 0 && text("#empty").indexOf("verified size stock") !== -1);
+      clearFilters();
+      if (document.getElementById("filters").open) document.getElementById("filters").close();
+      document.getElementById("sort").value = "name";
+      document.getElementById("sort").dispatchEvent(new Event("change", { bubbles: true }));
+      var firstByName = ORDER.map(byId).filter(function (piece) { return piece && !isGone(piece); }).map(function (piece) { return piece.name; }).sort(function (a, b) { return a.localeCompare(b); })[0];
+      check("sort-name", document.querySelector("#grid .name").textContent === firstByName);
+      clearFilters();
+      document.getElementById("sort").value = "price";
+      document.getElementById("sort").dispatchEvent(new Event("change", { bubbles: true }));
+      var pricedNames = ORDER.map(byId).filter(function (piece) {
+        return piece && !isGone(piece) && finiteAmount(piece.price) != null;
+      }).sort(function (a, b) {
+        return finiteAmount(a.price) - finiteAmount(b.price) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
+      });
+      var priceOpt = document.querySelector("#sort option[value='price']");
+      check("price-sort", !!priceOpt && !priceOpt.disabled && priceOpt.textContent === "Price" && document.getElementById("sort").textContent.indexOf("not verified") === -1 && document.querySelector("#grid .name").textContent === pricedNames[0].name);
+      clearFilters();
+      document.querySelector("[data-action='open-filters']").click();
+      var priceMin = document.getElementById("price-min");
+      var priceMax = document.getElementById("price-max");
+      priceMin.value = "140";
+      priceMin.dispatchEvent(new Event("input", { bubbles: true }));
+      priceMax.value = "150";
+      priceMax.dispatchEvent(new Event("input", { bubbles: true }));
+      check("price-range", !!document.querySelector("[data-product='everlane-ponte-sailor-pant-heathered-soot']") && document.querySelector("[data-product='everlane-ponte-sailor-pant-heathered-soot'] .price").textContent === "$148" && !!document.querySelector("[data-product='vuori-ventana-jacket-regatta-blue']") && !document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey']") && !document.querySelector("[data-product='real-cottonon-blue-top']") && text("#chips").indexOf("$140") !== -1 && text("#chips").indexOf("$150") !== -1);
+      var ranged = {
+        id: "test-ranged-price",
+        name: "Ranged Price Sample",
+        brand: "Sample",
+        source_name: "Sample",
+        relationship: "muse_proposal",
+        reference_only: true,
+        product_url: "https://example.com/ranged-price",
+        image: null,
+        price: 42,
+        currency: "USD",
+        category: "Tops",
+        color: { official_name: "Black", visual_description: "Black" },
+        reviews: { rating: null, count: null },
+        evidence: { no_live_sync: true, compare_at_price: 148 }
+      };
+      FACTS[ranged.id] = ranged;
+      ORDER.push(ranged.id);
+      go("#store/discover");
+      var rangedCard = document.querySelector("[data-product='test-ranged-price']");
+      check("price-range-ignores-compare", !rangedCard);
+      priceMin.value = "40";
+      priceMin.dispatchEvent(new Event("input", { bubbles: true }));
+      priceMax.value = "50";
+      priceMax.dispatchEvent(new Event("input", { bubbles: true }));
+      rangedCard = document.querySelector("[data-product='test-ranged-price']");
+      check("price-range-sale", !!rangedCard && rangedCard.querySelector(".price").textContent === "$42" && rangedCard.textContent.indexOf("Price not verified") === -1 && !document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey']"));
+      ranged.price = null;
+      clearFilters();
+      rangedCard = document.querySelector("[data-product='test-ranged-price']");
+      check("null-price-label", !!rangedCard && rangedCard.textContent.indexOf("Price not verified") !== -1 && rangedCard.textContent.indexOf("not a live offer") === -1 && !rangedCard.querySelector(".price"));
+      if (!document.getElementById("filters").open) document.querySelector("[data-action='open-filters']").click();
+      priceMin = document.getElementById("price-min");
+      priceMax = document.getElementById("price-max");
+      priceMin.value = "0";
+      priceMin.dispatchEvent(new Event("input", { bubbles: true }));
+      priceMax.value = "500";
+      priceMax.dispatchEvent(new Event("input", { bubbles: true }));
+      check("null-price-excluded", !document.querySelector("[data-product='test-ranged-price']") && !!document.querySelector("[data-product='real-cottonon-blue-top']"));
+      delete FACTS[ranged.id];
+      ORDER.splice(ORDER.indexOf(ranged.id), 1);
+      clearFilters();
+      var filterDialog = document.getElementById("filters");
+      check("price-filter-fits", !!filterDialog && filterDialog.open && filterDialog.scrollWidth <= filterDialog.clientWidth + 1);
+      if (filterDialog && filterDialog.open) filterDialog.close();
+      document.querySelector("[data-product='real-cottonon-blue-top'] [data-action='open']").focus();
+      var opener = document.querySelector("[data-product='real-cottonon-blue-top'] [data-action='open']");
+      opener.click();
+      check("drawer-blue", document.getElementById("drawer").open && text("#drawer").indexOf("Why this piece") !== -1 && text("#drawer").indexOf("Why This Reference") === -1 && text("#drawer").indexOf("Sovereign Blue is out of stock") !== -1 && text("#drawer").indexOf("Reference only") === -1 && text("#drawer").indexOf("New from Muse") === -1 && document.querySelector("#drawer .price").textContent === "$22.49" && document.querySelector("#drawer .price-was").textContent === "$29.99" && document.querySelector("#drawer .price-off").textContent === "-25%");
+      var blueLink = document.querySelector("#drawer a.btn-secondary");
+      check("blue-link", !!blueLink && blueLink.textContent === "Open at retailer" && blueLink.getAttribute("href") === byId("real-cottonon-blue-top").product_url && blueLink.target === "_blank" && text("#drawer").indexOf("Storefront link not on file") === -1);
+      check("xs-note", text("#drawer").indexOf("XS") !== -1 && text("#drawer").indexOf("not order verification") !== -1);
+      check("no-rating", text("#drawer").indexOf("No rating") !== -1 && text("#drawer").indexOf("★") === -1);
+      document.getElementById("drawer").close();
+      document.querySelector("[data-product='real-cottonon-bomber'] [data-action='open']").click();
+      var link = document.querySelector("#drawer a[href^='http']");
+      check("bomber-link", !!link && link.textContent === "Open at retailer" && link.getAttribute("href") === byId("real-cottonon-bomber").product_url && link.getAttribute("href").indexOf("https://cottonon.com/US/") === 0 && link.rel.indexOf("noopener") !== -1 && link.rel.indexOf("noreferrer") !== -1 && link.target === "_blank" && text("#drawer").indexOf("Grey Marle") !== -1 && text("#drawer").indexOf("only XL is in stock") !== -1 && document.querySelector("#drawer .price").textContent === "$59.99");
+      var beforePlacements = state.placements.length;
+      if (link) {
+        link.addEventListener("click", function (ev) { ev.preventDefault(); }, { once: true });
+        link.click();
+      }
+      check("link-not-purchase", state.placements.length === beforePlacements && state.manualPurchases.length === 0);
+      check("visit-not-purchase", (state.visits || []).length === 1 && state.visits[0].productId === "real-cottonon-bomber" && state.purchaseApprovals.length === 0);
+      check("unsafe-url", !safeStoreUrl("http://cottonon.com/x") && !safeStoreUrl("https://user:pass@vuori.com/a") && !safeStoreUrl("https://127.0.0.1/secret") && !safeStoreUrl("javascript:alert(1)") && safeStoreUrl(byId("real-cottonon-bomber").product_url));
+      check("no-checkout-link", !document.querySelector("#drawer a[href*='checkout'], #drawer iframe"));
+      check("no-size-on-card", !document.querySelector("#grid .size-row, #drawer [data-action='pick-size'], .bag-size"));
+      check("purchase-copy", text("#drawer").indexOf("does not place an order") !== -1);
+      check("no-card-fields", !document.querySelector("input[name*='card'], input[name*='cvv'], input[autocomplete='cc-number']"));
+      check("no-bag-nav", !document.querySelector(".utilities [data-view='bag']"));
+      var rackCards = document.querySelectorAll("#grid .card");
+      check("one-purchase-button", rackCards.length > 0 && document.body.textContent.indexOf("Not purchased") === -1 && !document.querySelector("[data-action='approve-purchase'], [data-action='ask-mark'], [data-action='not-purchased']") && Array.prototype.every.call(rackCards, function (card) {
+        var buttons = card.querySelectorAll("[data-action='ask-purchase']");
+        return buttons.length === 1 && buttons[0].textContent === "Purchased";
+      }) && document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "Purchased");
+      var visitsBefore = (state.visits || []).length;
+      document.querySelector("#drawer [data-action='ask-purchase']").click();
+      var sizeField = document.getElementById("purchase-size");
+      check("purchase-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Why did you buy this?" && document.querySelectorAll("#dismiss-chips button").length === 8 && state.purchaseApprovals.length === 0 && !!sizeField && sizeField.value === cardSize(byId("real-cottonon-bomber")));
+      document.querySelector("#dismiss-chips [data-value='Love the color']").click();
+      document.querySelector("#dismiss-chips [data-value='Good price / on sale']").click();
+      document.getElementById("dismiss-note").value = "With the grey pants.";
+      var expectedSize = sizeField.value;
+      document.getElementById("dismiss-form").requestSubmit();
+      var bought = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).pop();
+      check("purchase-event", state.purchaseApprovals.length === 0 && state.manualPurchases.length === 0 && state.placements.length === beforePlacements && state.bag.length === 0 && location.hash.indexOf("bag") === -1 && (state.visits || []).length === visitsBefore && !!bought && bought.type === "purchase" && bought.product_id === "real-cottonon-bomber" && typeof bought.brand === "string" && typeof bought.title === "string" && typeof bought.color === "string" && (bought.price === null || typeof bought.price === "number") && bought.reasons.join("|") === "Love the color|Good price / on sale" && bought.note === "With the grey pants." && bought.size === expectedSize && !!bought.timestamp && inCloset("real-cottonon-bomber") && isPurchased("real-cottonon-bomber") && !state.feedbackEvents.some(function (ev) { return ev.type === "not_purchased" || ev.action === "not_purchased"; }) && !state.dismissed["real-cottonon-bomber"]);
+      check("purchase-because", text("#drawer").indexOf("You bought this because") !== -1 && text("#drawer").indexOf("Love the color") !== -1 && text("#drawer").indexOf("Purchased") !== -1);
+      var buyId = bought.event_id;
+      document.querySelector("#drawer [data-action='edit-purchase']").click();
+      document.querySelector("#dismiss-chips [data-value='Love the color']").click();
+      document.querySelector("#dismiss-chips [data-value='Trusted brand']").click();
+      document.getElementById("dismiss-form").requestSubmit();
+      var editedBuy = state.feedbackEvents.filter(function (ev) { return ev.event_id === buyId; })[0];
+      var latestBuy = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).pop();
+      check("purchase-edit", !!editedBuy && editedBuy.reasons.join("|") === "Love the color|Good price / on sale" && !editedBuy.edited_at && latestBuy.event_id !== buyId && latestBuy.reasons.join("|") === "Good price / on sale|Trusted brand" && latestBuy.type === "purchase" && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length === 2);
+      var purchaseCount = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length;
+      document.querySelector("#drawer [data-action='offer-undo-purchase']").click();
+      check("purchase-once", purchaseCount === 2 && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length === purchaseCount && document.querySelector("#drawer [data-action='confirm-undo-purchase']").textContent === "Undo purchase" && !document.querySelector("#drawer [data-action='ask-purchase'], #drawer [data-action='ask-mark'], #drawer [data-action='not-purchased']") && !state.feedbackEvents.some(function (ev) { return ev.type === "purchase_undo" && ev.product_id === "real-cottonon-bomber"; }));
+      check("facts-intact", byId("real-cottonon-blue-top").price === 22.49 && byId("real-cottonon-bomber").price === 59.99 && byId("real-halo-tee").price === 51 && byId("real-alpine-vest").price === 128 && byId("real-maven-wideleg").price === 168 && byId("real-sander-trouser").price === 168 && originals.every(function (id) { return !byId(id); }));
+      go("#store/discover");
+      check("purchased-hides-pick", !document.querySelector("#grid [data-product='real-cottonon-bomber']") && !state.dismissed["real-cottonon-bomber"]);
+      if (!document.getElementById("filters").open) document.querySelector("[data-action='open-filters']").click();
+      document.getElementById("show-purchased").click();
+      check("show-purchased", state.showPurchased === true && !!document.querySelector("#grid [data-product='real-cottonon-bomber'] .purchased-badge"));
+      document.getElementById("show-purchased").click();
+      check("hide-purchased", state.showPurchased === false && !document.querySelector("#grid [data-product='real-cottonon-bomber']"));
+      if (document.getElementById("filters").open) document.getElementById("filters").close();
+      go("#store/purchased");
+      var boughtCard = document.querySelector("#closet-grid [data-product='real-cottonon-bomber']");
+      check("purchased-section", (location.hash || "") === "#closet" && text("#closet-head").indexOf("My Closet") !== -1 && !!boughtCard && boughtCard.textContent.indexOf("Luxe Tuck") !== -1 && text("#closet-head").indexOf("1 piece") !== -1 && text("#closet-head").indexOf("$59.99") !== -1 && text("#closet-head").indexOf("$20") !== -1 && text("#closet-insights").indexOf("Closet insights") !== -1 && document.getElementById("closet-count").textContent === "1");
+      document.getElementById("closet-category").value = "Tops";
+      document.getElementById("closet-category").dispatchEvent(new Event("change", { bubbles: true }));
+      check("closet-filter", !document.querySelector("#closet-grid [data-product='real-cottonon-bomber']") && text("#closet-empty").indexOf("Nothing matches these filters.") !== -1);
+      document.getElementById("closet-category").value = "All";
+      document.getElementById("closet-category").dispatchEvent(new Event("change", { bubbles: true }));
+      document.getElementById("closet-sort").value = "brand";
+      document.getElementById("closet-sort").dispatchEvent(new Event("change", { bubbles: true }));
+      check("closet-sort", ui.closetSort === "brand" && !!document.querySelector("#closet-grid [data-product='real-cottonon-bomber']"));
+      var bomberPurchases = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length;
+      document.querySelector("#closet-grid [data-product='real-cottonon-bomber'] [data-action='open']").click();
+      check("closet-detail", text("#drawer").indexOf("You bought this because") !== -1 && text("#drawer").indexOf("Trusted brand") !== -1 && !!document.querySelector("#drawer [data-action='remove-closet']") && !!document.querySelector("#drawer [data-action='edit-purchase']") && !!document.querySelector("#drawer a[href^='http']") && !!document.querySelector("#drawer img"));
+      document.querySelector("#drawer [data-action='remove-closet']").click();
+      check("closet-remove", !inCloset("real-cottonon-bomber") && isPurchased("real-cottonon-bomber") && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length === bomberPurchases && state.feedbackEvents.some(function (ev) { return ev.type === "closet_remove" && ev.product_id === "real-cottonon-bomber"; }) && !document.querySelector("#closet-grid [data-product='real-cottonon-bomber']"));
+      go("#store/discover");
+      check("purchased-stays-off-rack", !document.querySelector("#grid [data-product='real-cottonon-bomber']") && !state.dismissed["real-cottonon-bomber"]);
+      document.querySelector("[data-product='real-sander-trouser'] [data-action='ask-purchase']").click();
+      check("purchase-skip-sheet", document.getElementById("modal").open && !isPurchased("real-sander-trouser"));
+      document.querySelector("#modal [data-action='skip-feedback']").click();
+      var skippedBuy = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-sander-trouser"; }).pop();
+      check("purchase-skip", !!skippedBuy && skippedBuy.type === "purchase" && skippedBuy.reasons.length === 0 && skippedBuy.note === "" && skippedBuy.size === "" && isPurchased("real-sander-trouser") && inCloset("real-sander-trouser") && !state.dismissed["real-sander-trouser"] && !document.querySelector("#grid [data-product='real-sander-trouser']"));
+      var sanderPurchases = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-sander-trouser"; }).length;
+      var sanderPurchaseId = skippedBuy.event_id;
+      go("#store/closet");
+      document.querySelector("#closet-grid [data-product='real-sander-trouser'] [data-action='offer-undo-purchase']").click();
+      check("undo-offer", document.querySelector("#closet-grid [data-product='real-sander-trouser'] [data-action='confirm-undo-purchase']").textContent === "Undo purchase");
+      document.querySelector("#closet-grid [data-product='real-sander-trouser'] [data-action='confirm-undo-purchase']").click();
+      go("#store/discover");
+      var keptSander = state.feedbackEvents.filter(function (ev) { return ev.event_id === sanderPurchaseId; })[0];
+      check("purchase-undo", sanderPurchases === 1 && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-sander-trouser"; }).length === sanderPurchases && !!keptSander && keptSander.reasons.length === 0 && state.feedbackEvents.some(function (ev) { return ev.type === "purchase_undo" && ev.product_id === "real-sander-trouser"; }) && !isPurchased("real-sander-trouser") && !!document.querySelector("#grid [data-product='real-sander-trouser']") && !inCloset("real-sander-trouser"));
+      document.querySelector("[data-product='real-halo-tee'] [data-action='open']").click();
+      check("halo-size", text("#drawer").indexOf("do not transfer") !== -1 || text("#drawer").toLowerCase().indexOf("unknown") !== -1);
+      check("halo-shade", text("#drawer").indexOf("historical") !== -1);
+      check("halo-storefront", !!document.querySelector("#drawer a[href^='http']") && document.querySelector("#drawer a[href^='http']").textContent.indexOf("Open at retailer") !== -1 && document.querySelector("#drawer a[href^='http']").getAttribute("href").indexOf("https://vuoriclothing.com/") === 0 && document.querySelector("#drawer .price").textContent === "$51" && document.querySelector("#drawer .price-was").textContent === "$64" && document.querySelector("#drawer .price-off").textContent === "-20%");
+      check("price-from-file", priceLine(byId("real-halo-tee")) === "$51 $64 -20%" && priceLine({ price: null, currency: "USD" }) === "Price not verified" && priceLine({ price: null, currency: "USD", relationship: "muse_proposal", reference_only: true }) === "Price not verified" && priceLine({ price: 48, currency: "USD" }) === "$48" && priceLine({ price: 54.99, currency: "USD" }) === "$54.99" && priceLine({ price: 117.6, currency: "USD" }) === "$117.60" && priceLine({ price: 103, currency: "USD", evidence: { compare_at_price: 148 } }) === "$103 $148 -30%" && priceLine({ price: 64, relationship: "muse_proposal", reference_only: true, evidence: { no_live_sync: true, compare_at_price: 80 } }) === "$64 $80 -20%");
+      check("unknown-size-gate", sizeGate(byId("real-halo-tee")).pass === false && sizeGate(byId("real-halo-tee")).reason === "No verified suitable-size stock is on file." && byId("real-halo-tee").size_availability !== "unknown");
+      check("stale-gate", sizeGate({ size_availability: "stale" }).pass === false && sizeGate({ size_availability: "available", buyable_for_user: true, evidence: { stale: true } }).reason.indexOf("stale") !== -1);
+      check("available-gate", sizeGate({ size_availability: "available", buyable_for_user: true }).pass === true);
+      var matrix = variantFacts({ variants: [{ label: "XS", price: null, size_availability: "unknown" }, { label: "S", price: 12, currency: "USD", size_availability: "stale" }] });
+      check("variant-matrix", matrix.length === 2 && matrix[0].label === "XS" && matrix[1].size_availability === "stale" && variantFacts(byId("real-cottonon-blue-top"))[0].key === "2061411-12" && variantFacts(byId("real-cottonon-blue-top"))[0].price === 22.49);
+      document.querySelector("#drawer [data-action='note-choice'][data-field='fit'][data-value='right']").click();
+      var pieceNote = document.getElementById("piece-note");
+      pieceNote.value = "Soft in the photo. Not a fabric test.";
+      pieceNote.dispatchEvent(new Event("input", { bubbles: true }));
+      var kept = load();
+      check("feedback-reload", state.feedback["real-halo-tee"].fit === "right" && kept.feedback["real-halo-tee"].note.indexOf("Soft") === 0 && byId("real-halo-tee").price === 51 && String(byId("real-halo-tee").user_feedback || "").indexOf("Soft") === -1);
+      document.getElementById("drawer").close();
+      document.querySelector("[data-product='real-halo-tee'] [data-action='save']").click();
+      check("undo-before-fade", !!state.saved["real-halo-tee"] && !!document.querySelector(".undo-bar"));
+      expireUndo();
+      check("undo-fades", !!state.saved["real-halo-tee"] && !state.undo && !document.querySelector(".undo-bar"));
+      state.closet.push({ id: "closet-reset-check", productId: "real-halo-tee", origin: "manual-entry", purchaseId: null });
+      resetDemo();
+      check("reset", state.purchaseApprovals.length === 0 && state.bag.length === 0 && state.placements.length === 0 && state.closet.length === 0 && !(state.visits || []).length && !state.feedback["real-halo-tee"] && !localStorage.getItem(KEY));
+      go("#store/discover");
+      document.querySelector("[data-product='real-maven-wideleg'] [data-action='ask-dismiss']").click();
+      var emptyDismiss = state.feedbackEvents.filter(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.action === "dismiss"; })[0];
+      check("dismiss-optional", document.getElementById("modal").open && !!emptyDismiss && emptyDismiss.reasons.length === 0 && emptyDismiss.note === "" && !!state.dismissed["real-maven-wideleg"] && !state.dismissed["real-maven-wideleg"].reasons.length && !document.querySelector("#grid [data-product='real-maven-wideleg']") && document.querySelectorAll("#dismiss-chips button").length === 9);
+      var beforeEmptySave = state.feedbackEvents.length;
+      document.getElementById("dismiss-form").requestSubmit();
+      check("dismiss-skip", !document.getElementById("modal").open && state.feedbackEvents.length === beforeEmptySave && !!state.dismissed["real-maven-wideleg"] && !document.querySelector("#grid [data-product='real-maven-wideleg']"));
+      go("#store/dismissed");
+      document.querySelector("[data-action='edit-dismiss']").click();
+      document.querySelector("#dismiss-chips [data-value='color']").click();
+      document.querySelector("#dismiss-chips [data-value='fit']").click();
+      document.getElementById("dismiss-note").value = "The blue is too bright.";
+      document.getElementById("dismiss-form").requestSubmit();
+      var keptDismiss = load();
+      check("feedback-persist", keptDismiss.dismissed["real-maven-wideleg"].reasons.join(",") === "color,fit" && keptDismiss.dismissed["real-maven-wideleg"].note === "The blue is too bright." && keptDismiss.feedbackEvents.length === state.feedbackEvents.length && keptDismiss.saved["real-maven-wideleg"] == null);
+      var doc = feedbackDocument();
+      var eventKeys = "action,at,event_id,note,product_id,product_snapshot,reasons";
+      var snapKeys = "brand,category,color,name,price,source";
+      var timeOk = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/;
+      check("feedback-schema", doc.schema_version === "1.0" && timeOk.test(doc.updated_at) && doc.events.length === state.feedbackEvents.length && doc.events.every(function (ev) {
+        if (ev.type === "purchase") return typeof ev.product_id === "string" && Array.isArray(ev.reasons) && typeof ev.note === "string" && timeOk.test(ev.timestamp);
+        if (ev.type === "purchase_undo") return typeof ev.product_id === "string" && timeOk.test(ev.timestamp);
+        if (ev.type === "closet_remove") return typeof ev.product_id === "string" && timeOk.test(ev.timestamp);
+        if (ev.type === "scan_request") return typeof ev.request_id === "string" && typeof ev.count === "number" && ev.count >= 1 && ev.count <= 8 && typeof ev.category === "string" && (ev.max_price == null || typeof ev.max_price === "number") && Array.isArray(ev.stores) && typeof ev.note === "string" && timeOk.test(ev.timestamp) && !("scan_sender_key" in ev) && !("scan_key_header" in ev);
+        return Object.keys(ev).sort().join(",") === eventKeys && Object.keys(ev.product_snapshot).sort().join(",") === snapKeys && timeOk.test(ev.at) && Array.isArray(ev.reasons) && typeof ev.note === "string" && (ev.product_snapshot.source === "reference" || ev.product_snapshot.source === "muse_proposal");
+      }));
+      var ids = doc.events.map(function (ev) { return ev.event_id; });
+      var originalId = emptyDismiss.event_id;
+      check("feedback-unique", ids.length === new Set(ids).size && ids.indexOf(originalId) !== -1);
+      var countBefore = state.feedbackEvents.length;
+      document.querySelector("[data-action='edit-dismiss']").click();
+      document.querySelector("#dismiss-chips [data-value='brand']").click();
+      document.getElementById("dismiss-note").value = "Still no.";
+      document.getElementById("dismiss-form").requestSubmit();
+      var again = state.feedbackEvents.filter(function (ev) { return ev.event_id === originalId; })[0];
+      var latest = state.feedbackEvents[state.feedbackEvents.length - 1];
+      check("feedback-append", state.feedbackEvents.length === countBefore + 1 && again.reasons.length === 0 && again.note === "" && latest.event_id !== originalId && latest.reasons.join(",") === "color,fit,brand" && latest.note === "Still no." && latest.product_id === "real-maven-wideleg");
+      var merged = mergeFeedbackEvents(
+        [{ event_id: "a", product_id: "real-maven-wideleg", action: "dismiss", reasons: [], note: "", at: "2026-11-08T12:00:00-08:00", product_snapshot: { name: "Maven", brand: "Vuori", category: "Bottoms", color: "Black", price: 168, source: "reference" }, visits: ["secret"] }],
+        [{ event_id: "a", product_id: "real-maven-wideleg", action: "dismiss", reasons: ["color"], note: "rewrite", at: "2026-11-08T13:00:00-08:00", product_snapshot: { name: "Maven", brand: "Vuori", category: "Bottoms", color: "Black", price: 168, source: "reference" } }, { event_id: "b", product_id: "real-maven-wideleg", action: "dismiss", reasons: ["fit"], note: "", at: "2026-11-08T14:00:00-08:00", product_snapshot: { name: "Maven", brand: "Vuori", category: "Bottoms", color: "Black", price: 168, source: "reference" } }]
+      );
+      check("feedback-merge", merged.length === 2 && merged[0].event_id === "a" && merged[0].reasons.length === 0 && merged[0].note === "" && !merged[0].visits && merged[1].event_id === "b");
+      var fileDismiss = { event_id: "keep-dismiss", product_id: "real-maven-wideleg", action: "dismiss", reasons: ["fabric"], note: "boxy", at: "2026-11-08T23:46:53-08:00", product_snapshot: { name: "Maven", brand: "Vuori", category: "Bottoms", color: "Black", price: 168, source: "reference" } };
+      var purchaseMerge = mergeFeedbackEvents(
+        [fileDismiss, { event_id: "old-buy", type: "purchase", product_id: "real-alpine-vest", brand: "Vuori", title: "Vest", color: "Cream", price: 128, size: "XS", reasons: ["Love the color"], note: "", timestamp: "2026-11-10T12:00:00-08:00" }],
+        [{ event_id: "old-buy", type: "purchase", product_id: "real-alpine-vest", brand: "Vuori", title: "Vest", color: "Cream", price: 128, size: "XS", reasons: ["Trusted brand"], note: "edited", timestamp: "2026-11-10T12:00:00-08:00", edited_at: "2026-11-10T15:00:00-08:00" }, { event_id: "skip-buy", type: "purchase", product_id: "real-sander-trouser", brand: "Everlane", title: "Trouser", color: "Black", price: 168, size: "", reasons: [], note: "", timestamp: "2026-11-10T16:00:00-08:00" }]
+      );
+      check("purchase-merge", purchaseMerge.length === 3 && purchaseMerge[0].action === "dismiss" && purchaseMerge[0].event_id === "keep-dismiss" && purchaseMerge[0].reasons.join(",") === "fabric" && purchaseMerge[0].note === "boxy" && purchaseMerge[1].type === "purchase" && purchaseMerge[1].event_id === "old-buy" && purchaseMerge[1].reasons.join(",") === "Love the color" && !purchaseMerge[1].edited_at && purchaseMerge[2].type === "purchase" && purchaseMerge[2].event_id === "skip-buy" && purchaseMerge[2].reasons.length === 0);
+      state.visits.push({ id: "visit-secret", productId: "real-maven-wideleg", url: "https://example.com/secret-visit" });
+      state.purchaseApprovals.push({ id: "approval-secret", productId: "real-maven-wideleg" });
+      var dumped = JSON.stringify(feedbackDocument());
+      state.visits.pop();
+      state.purchaseApprovals.pop();
+      check("feedback-private", dumped.indexOf("visit-secret") === -1 && dumped.indexOf("approval-secret") === -1 && dumped.indexOf("secret-visit") === -1 && dumped.indexOf("product_url") === -1 && dumped.indexOf("purchaseApprovals") === -1);
+      check("feedback-sync", document.getElementById("feedback-sync").hidden === false && text("#feedback-sync").indexOf("Feedback not synced") !== -1 && !!document.querySelector("[data-action='sync-feedback']") && !!document.querySelector("[data-action='export-feedback']"));
+      var dismissFrozen = state.feedbackEvents.filter(function (ev) { return ev.type !== "purchase"; }).map(function (ev) { return JSON.stringify(ev); });
+      go("#store/discover");
+      document.querySelector("[data-product='real-alpine-vest'] [data-action='ask-purchase']").click();
+      document.querySelector("#dismiss-chips [data-value='Quality fabric']").click();
+      document.querySelector("#dismiss-chips [data-value='Matches something I own']").click();
+      document.getElementById("dismiss-note").value = "Under a coat.";
+      document.getElementById("dismiss-form").requestSubmit();
+      var alpineBuy = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-alpine-vest"; }).pop();
+      var dismissNow = state.feedbackEvents.filter(function (ev) { return ev.type !== "purchase"; }).map(function (ev) { return JSON.stringify(ev); });
+      check("purchase-leaves-dismissals", !!alpineBuy && alpineBuy.type === "purchase" && alpineBuy.reasons.join("|") === "Quality fabric|Matches something I own" && alpineBuy.note === "Under a coat." && dismissFrozen.join("\n") === dismissNow.join("\n") && !state.dismissed["real-alpine-vest"]);
+      state.purchaseApprovals = (state.purchaseApprovals || []).filter(function (row) { return row.productId !== "real-alpine-vest"; });
+      state.feedbackEvents = state.feedbackEvents.filter(function (ev) { return !(ev.type === "purchase" && ev.product_id === "real-alpine-vest"); });
+      persist();
+      go("#store/dismissed");
+      document.querySelector("[data-action='restore']").click();
+      check("restored", !state.dismissed["real-maven-wideleg"] && state.feedbackEvents.some(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.action === "undismiss"; }));
+      go("#store/discover");
+      document.querySelector("[data-product='real-maven-wideleg'] [data-action='save']").click();
+      document.querySelector("[data-product='real-maven-wideleg'] [data-action='love-note']").click();
+      check("love-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Love this because…" && document.getElementById("dismiss-chips").hidden);
+      document.getElementById("dismiss-note").value = "The waist is easy.";
+      document.getElementById("dismiss-form").requestSubmit();
+      var love = feedbackDocument().events.filter(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.note === "The waist is easy."; })[0];
+      check("love-note", !!love && love.action === "save" && love.reasons.length === 0 && love.note === "The waist is easy." && love.product_snapshot.source === "reference");
+      document.querySelector("[data-product='real-maven-wideleg'] [data-action='save']").click();
+      document.querySelector("[data-product='real-halo-tee'] [data-action='open']").click();
+      check("one-purchase-in-drawer", document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "Purchased" && !document.querySelector("#drawer [data-action='ask-mark'], #drawer [data-action='not-purchased']") && text("#drawer").indexOf("Not purchased") === -1);
+      document.querySelector("#drawer [data-action='ask-purchase']").click();
+      check("mark-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Why did you buy this?" && state.manualPurchases.length === 0);
+      document.querySelector("#modal [data-action='skip-feedback']").click();
+      var haloBuy = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }).pop();
+      check("manual", state.manualPurchases.length === 0 && state.placements.length === 0 && state.purchaseApprovals.length === 0 && state.closet.length === 0 && inCloset("real-halo-tee") && isPurchased("real-halo-tee") && currentView === "discover" && (location.hash || "").indexOf("history") === -1 && !!haloBuy && haloBuy.type === "purchase" && haloBuy.reasons.length === 0 && haloBuy.note === "");
+      go("#store/closet");
+      var haloCard = document.querySelector("#closet-grid [data-product='real-halo-tee']");
+      check("closet-from-drawer", !!haloCard && haloCard.textContent.indexOf("Halo") !== -1 && haloCard.textContent.indexOf("Purchased") !== -1 && state.closet.length === 0 && state.manualPurchases.length === 0);
+      var alpineRel = JSON.parse(factSnap).filter(function (row) { return row.id === "real-alpine-vest"; })[0].rel;
+      check("rel-unchanged", byId("real-halo-tee").relationship === "user_liked_reference" && byId("real-alpine-vest").relationship === alpineRel && haloCard.textContent.indexOf("Halo") !== -1);
+      haloCard.querySelector("[data-action='open']").click();
+      var haloPurchases = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }).length;
+      document.querySelector("#drawer [data-action='remove-closet']").click();
+      var removedDoc = feedbackDocument();
+      check("remove-keeps-purchase", !inCloset("real-halo-tee") && isPurchased("real-halo-tee") && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }).length === haloPurchases && state.manualPurchases.length === 0 && state.purchaseApprovals.length === 0 && state.placements.length === 0 && state.closet.length === 0 && !document.querySelector("#closet-grid [data-product='real-halo-tee']") && removedDoc.events.some(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }) && removedDoc.events.some(function (ev) { return ev.type === "closet_remove" && ev.product_id === "real-halo-tee" && timeOk.test(ev.timestamp); }));
+      go("#store/discover");
+      check("halo-stays-off-rack", !document.querySelector("#grid [data-product='real-halo-tee']"));
+      document.querySelector("[data-product='real-alpine-vest'] [data-action='open']").click();
+      check("manual-control", !document.querySelector("#drawer [data-action='add-closet-manual']") && !document.querySelector("#drawer [data-action='add-closet']") && !document.querySelector("#drawer [data-action='add-owned']"));
+      document.getElementById("drawer").close();
+      check("manual-entry", !inCloset("real-alpine-vest") && !isPurchased("real-alpine-vest") && state.manualPurchases.length === 0 && isPurchased("real-halo-tee") && !inCloset("real-halo-tee") && state.purchaseApprovals.length === 0 && state.placements.length === 0 && !(state.visits || []).length && byId("real-alpine-vest").relationship === alpineRel);
+      go("#store/closet");
+      check("closet-cannot-spend", !document.querySelector("#outlet [data-action='buy'], #outlet [data-action='approve-purchase'], #outlet input") && text("#outlet").toLowerCase().indexOf("challenge") === -1);
+      var closetSnap = JSON.stringify(state.closet);
+      var eventsSnap = JSON.stringify(state.feedbackEvents);
+      var purchaseSnap = JSON.stringify(state.manualPurchases);
+      var approvalSnap = JSON.stringify(state.purchaseApprovals);
+      var feedbackSnap = JSON.stringify(state.feedback);
+      var savedSnap = JSON.stringify(state.saved);
+      check("reproposal", reproposeCandidate("real-alpine-vest") === true && JSON.stringify(state.closet) === closetSnap && JSON.stringify(state.feedbackEvents) === eventsSnap && JSON.stringify(state.manualPurchases) === purchaseSnap && JSON.stringify(state.purchaseApprovals) === approvalSnap && JSON.stringify(state.feedback) === feedbackSnap && JSON.stringify(state.saved) === savedSnap);
+      go("#store/discover");
+      var tonight = {
+        id: "test-muse-tonight",
+        name: "Night Sample Skirt",
+        brand: "Sample",
+        source_name: "Sample Retailer",
+        product_url: "https://example.com/night-sample-skirt",
+        relationship: "muse_proposal",
+        proposed_on: "2099-01-01",
+        image: null,
+        price: 64,
+        currency: "USD",
+        size_availability: "unknown",
+        category: "Bottoms",
+        color: { official_name: "Black", visual_description: "Black" },
+        reviews: { rating: null, count: null, note: "Reviewers mentioned a smooth waistband." },
+        why_muse_picked: "A clean black shape.",
+        buyable_for_user: false,
+        reference_only: true,
+        buyability_reason: "Reference only.",
+        evidence: { page_verified_this_task: true, checked_at: "2026-11-08T21:00:00-08:00" }
+      };
+      var older = {
+        id: "test-muse-older",
+        name: "Older Sample Tee",
+        brand: "Sample",
+        source_name: "Sample Retailer",
+        product_url: "https://example.com/older-sample-tee",
+        relationship: "muse_proposal",
+        proposed_on: "2026-11-01",
+        image: null,
+        price: null,
+        currency: null,
+        size_availability: "in stock",
+        category: "Tops",
+        color: { official_name: null, visual_description: "Cream" },
+        reviews: { rating: 4, count: 12, note: "Soft, according to the reviews Muse read." },
+        buyable_for_user: false,
+        reference_only: true
+      };
+      var gone = {
+        id: "test-muse-gone",
+        name: "Gone Sample Coat",
+        brand: "Sample",
+        source_name: "Sample Retailer",
+        product_url: "https://example.com/gone-sample-coat",
+        relationship: "muse_proposal",
+        proposed_on: "2026-11-08",
+        status: "gone",
+        image: null,
+        price: 100,
+        currency: "USD",
+        category: "Layers",
+        color: { visual_description: "Gray" },
+        buyable_for_user: false
+      };
+      FACTS[tonight.id] = tonight;
+      FACTS[older.id] = older;
+      FACTS[gone.id] = gone;
+      ORDER.push(tonight.id, older.id, gone.id);
+      var savedBefore = localStorage.getItem(KEY);
+      go("#store/discover");
+      var proposalCard = document.querySelector("[data-product='test-muse-tonight']");
+      var proposalLink = proposalCard && proposalCard.querySelector("a.card-link");
+      check("proposal-card", !!proposalCard && !proposalCard.querySelector("img") && proposalCard.textContent.indexOf("New from Muse") !== -1 && proposalCard.textContent.indexOf("2099-01-01") === -1 && proposalCard.querySelector(".price").textContent === "$64" && proposalCard.textContent.indexOf("USD") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url);
+      check("gone-hidden", !document.querySelector("[data-product='test-muse-gone']"));
+      document.querySelector("[data-product='test-muse-tonight'] [data-action='open']").click();
+      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") !== -1 && text("#drawer").indexOf("Open at retailer") !== -1 && text("#drawer").indexOf("No rating on file.") !== -1 && text("#drawer").indexOf("smooth waistband") !== -1);
+      document.getElementById("drawer").close();
+      document.querySelector("[data-action='new-tonight']").click();
+      check("new-tonight", document.querySelectorAll("#grid .card").length === 1 && !!document.querySelector("[data-product='test-muse-tonight']") && !document.querySelector("[data-product='test-muse-older']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
+      clearFilters();
+      check("picks-keep-state", localStorage.getItem(KEY) === savedBefore);
+      [tonight.id, older.id, gone.id].forEach(function (id) {
+        delete FACTS[id];
+        var index = ORDER.indexOf(id);
+        if (index !== -1) ORDER.splice(index, 1);
+      });
+      go("#store/discover");
+      check("references-after-picks", ORDER.length === factSnapOrder && refs.filter(function (id) { return id !== "real-halo-tee"; }).every(function (id) { return !!document.querySelector("[data-product='" + id + "']"); }) && !document.querySelector("[data-product='real-halo-tee']") && !document.querySelector("[data-product='test-muse-tonight']"));
+      document.querySelector("[data-product='real-cottonon-blue-top'] [data-action='open']").click();
+      check("owned-offer", !!document.querySelector("#drawer [data-action='add-owned']") && text("#drawer").indexOf("does not approve Muse to buy") !== -1);
+      document.querySelector("#drawer [data-action='add-owned']").click();
+      check("owned-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Why did you buy this?" && !state.purchaseApprovals.some(function (row) { return row.productId === "real-cottonon-blue-top"; }));
+      document.querySelector("#dismiss-chips [data-value='Fills a gap in my closet']").click();
+      document.getElementById("dismiss-form").requestSubmit();
+      var ownedBuy = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-blue-top"; }).pop();
+      check("owned-in-closet", !!ownedBuy && ownedBuy.reasons.join("|") === "Fills a gap in my closet" && inCloset("real-cottonon-blue-top") && currentView === "closet" && !!document.querySelector("#closet-grid [data-product='real-cottonon-blue-top']") && !state.purchaseApprovals.some(function (row) { return row.productId === "real-cottonon-blue-top"; }) && !state.manualPurchases.some(function (row) { return row.productId === "real-cottonon-blue-top"; }));
+      go("#store/discover");
+      check("owned-off-rack", !document.querySelector("#grid [data-product='real-cottonon-blue-top']"));
+      document.querySelector("[data-action='undo']").click();
+      check("owned-undo", !!document.querySelector("#grid [data-product='real-cottonon-blue-top']") && !inCloset("real-cottonon-blue-top") && !isPurchased("real-cottonon-blue-top") && state.feedbackEvents.some(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-blue-top"; }) && state.feedbackEvents.some(function (ev) { return ev.type === "purchase_undo" && ev.product_id === "real-cottonon-blue-top"; }) && !state.purchaseApprovals.some(function (row) { return row.productId === "real-cottonon-blue-top"; }));
+      var stored = localStorage.getItem(KEY) || "";
+      check("storage-key", stored.indexOf("password") === -1 && stored.indexOf("4242") === -1);
+      check("facts-final", JSON.stringify(ORDER.map(function (pid) {
+        var p = byId(pid);
+        return { price: p.price, rating: p.reviews.rating, buyable: p.buyable_for_user, rel: p.relationship };
+      })) === JSON.stringify(JSON.parse(factSnap).map(function (row) { return { price: row.price, rating: row.rating, buyable: row.buyable, rel: row.rel }; })));
+      check("no-signin", !document.querySelector("input[type='password'], [data-action='sign-in']") && document.body.textContent.indexOf("Sign in") === -1);
+      var css = "";
+      Array.prototype.forEach.call(document.styleSheets, function (sheet) {
+        try { Array.prototype.forEach.call(sheet.cssRules, function (rule) { css += rule.cssText; }); } catch (err) {}
+      });
+      check("reduced-motion", css.indexOf("prefers-reduced-motion") !== -1);
+      check("contrast-ink", contrast("#191919", "#FAF9F6") >= 7);
+      check("contrast-muted", contrast("#595954", "#FAF9F6") >= 4.5);
+      check("contrast-accent", contrast("#FFFFFF", "#2448C8") >= 4.5);
+      var httpPiece = {
+        id: "test-http-photo",
+        name: "Http Sample",
+        brand: "Sample",
+        image: null,
+        remote_image: { url: "http://cdn.example/a.jpg", alt: "Http Sample — Black", variant_match: "exact" }
+      };
+      FACTS[httpPiece.id] = httpPiece;
+      var httpNode = photo(httpPiece.id, httpPiece.remote_image.alt);
+      delete FACTS[httpPiece.id];
+      check("http-remote-hidden", !httpNode.querySelector("img") && httpNode.classList.contains("type-card") && httpNode.textContent.indexOf("Http Sample") !== -1);
+      var unverified = {
+        id: "test-unverified-photo",
+        name: "Unverified Shade",
+        brand: "Sample",
+        image: null,
+        remote_image: {
+          url: "https://cdn.example.test/shade.jpg",
+          alt: "Unverified Shade — Blue",
+          variant_match: "unverified",
+          kind: "retailer_hotlink",
+          rights: "retailer-hosted; private local viewing only; not copied or republished"
+        }
+      };
+      FACTS[unverified.id] = unverified;
+      var unverifiedNode = photo(unverified.id, unverified.remote_image.alt);
+      delete FACTS[unverified.id];
+      var unverifiedImg = unverifiedNode.querySelector("img");
+      check("unverified-credit", !!unverifiedImg && unverifiedImg.getAttribute("src") === unverified.remote_image.url && unverifiedImg.getAttribute("loading") === "lazy" && unverifiedImg.referrerPolicy === "no-referrer" && unverifiedImg.alt === "Unverified Shade — Blue" && unverifiedNode.textContent.indexOf("Photo:") === -1 && unverifiedNode.textContent.indexOf("color may differ") === -1);
+      if (unverifiedImg) unverifiedImg.removeAttribute("src");
+      var wasPublic = PUBLIC_RACK;
+      PUBLIC_RACK = true;
+      var hostedNode = null;
+      try { hostedNode = photo("beyondyoga-two-way-zip-cardigan-ultra-blue", "Two-Way Zip Cardigan — Ultra Blue"); }
+      finally { PUBLIC_RACK = wasPublic; }
+      check("hosted-hides-remote", !!hostedNode && !hostedNode.querySelector("img") && hostedNode.classList.contains("type-card") && hostedNode.textContent.indexOf("https://") === -1);
+      var failHolder = document.createElement("div");
+      failHolder.style.cssText = "width:240px;position:absolute;left:0;top:0;visibility:hidden;";
+      var failFrame = h("div", { class: "frame" });
+      var failImg = document.createElement("img");
+      failImg.alt = "Fallback Skirt — Black";
+      failImg.className = "pending";
+      failFrame.appendChild(failImg);
+      failHolder.appendChild(failFrame);
+      document.body.appendChild(failHolder);
+      var beforeH = failFrame.getBoundingClientRect().height;
+      failImg.addEventListener("error", function () { showTypeCard(failFrame, { brand: "Sample", name: "Fallback Skirt" }, false); });
+      failImg.src = "data:text/plain,not-an-image";
+      failImg.dispatchEvent(new Event("error"));
+      var afterH = failFrame.getBoundingClientRect().height;
+      check("photo-fallback", beforeH > 0 && Math.abs(beforeH - afterH) < 1 && !failFrame.querySelector("img") && failFrame.classList.contains("type-card") && failFrame.textContent.indexOf("Fallback Skirt") !== -1 && failFrame.textContent.indexOf("Sample") !== -1 && failFrame.textContent.indexOf("Photo:") === -1);
+      failHolder.remove();
+      var sampleShot = byId("beyondyoga-two-way-zip-cardigan-ultra-blue").remote_image;
+      var galleryPiece = {
+        id: "test-gallery",
+        name: "Gallery Sample",
+        brand: "Sample",
+        source_name: "Sample",
+        relationship: "muse_proposal",
+        image: null,
+        product_url: "https://example.com/gallery-sample",
+        remote_image: sampleShot,
+        remote_images: [
+          sampleShot,
+          { url: "https://cdn.example.test/gallery-missing.jpg", alt: "Gallery Sample — Second", kind: "retailer_hotlink", variant_match: "exact" }
+        ],
+        price: null,
+        currency: null,
+        category: "Tops",
+        color: { visual_description: "Blue" },
+        buyable_for_user: false,
+        reference_only: true,
+        reviews: { rating: null, count: null, note: "" }
+      };
+      FACTS[galleryPiece.id] = galleryPiece;
+      ORDER.push(galleryPiece.id);
+      go("#store/discover");
+      var gcard = document.querySelector("[data-product='test-gallery']");
+      var gimgs = gcard.querySelectorAll(".gallery img");
+      check("gallery-card", !!gcard && gimgs.length === 2 && gimgs[0].getAttribute("src") === sampleShot.url && gimgs[1].getAttribute("src") === "https://cdn.example.test/gallery-missing.jpg" && gimgs[1].getAttribute("loading") === "lazy" && gimgs[1].referrerPolicy === "no-referrer" && gcard.querySelectorAll(".dot").length === 2 && gcard.textContent.indexOf("Photo:") === -1);
+      gimgs[1].dispatchEvent(new Event("error"));
+      var brokenCard = document.querySelector("[data-product='test-gallery']");
+      check("gallery-hide-broken", brokenCard.querySelectorAll("img").length === 1 && !brokenCard.querySelector(".dot") && brokenCard.querySelector("img").getAttribute("src") === sampleShot.url);
+      galleryPiece.remote_images = [
+        sampleShot,
+        { url: sampleShot.url, alt: "Gallery Sample — Second", kind: "retailer_hotlink", variant_match: "exact" }
+      ];
+      delete ui.deadPhotos["https://cdn.example.test/gallery-missing.jpg"];
+      go("#store/discover");
+      document.querySelector("[data-product='test-gallery'] [data-action='open']").click();
+      check("gallery-drawer", document.getElementById("drawer").open && document.querySelectorAll("#drawer .pdp-thumb").length === 2 && document.querySelector("#drawer .pdp-main").getAttribute("src") === sampleShot.url && document.querySelector("#drawer .pdp-main").referrerPolicy === "no-referrer");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      check("gallery-arrow", document.querySelectorAll("#drawer .pdp-thumb")[1].getAttribute("aria-pressed") === "true" && document.querySelector("#drawer .pdp-main").alt === "Gallery Sample — Second");
+      document.querySelector("#drawer .pdp-zoom").click();
+      check("gallery-zoom", document.getElementById("zoom").open && document.getElementById("zoom-img").getAttribute("src") === sampleShot.url && document.getElementById("zoom-img").referrerPolicy === "no-referrer" && document.getElementById("drawer").open);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      check("gallery-zoom-esc", !document.getElementById("zoom").open && document.getElementById("drawer").open);
+      document.getElementById("drawer").close();
+      delete FACTS[galleryPiece.id];
+      ORDER.splice(ORDER.indexOf(galleryPiece.id), 1);
+      ui.galleryIndex = 0;
+      go("#store/discover");
+      check("no-fetch", !/\bfetch\s*\(/.test(document.querySelector("script").textContent));
+      function approvedHotlink(name) {
+        if (name.indexOf("https://cdn.example.test/") === 0) return true;
+        return (CATALOG.products || []).some(function (piece) {
+          var urls = [];
+          if (piece && piece.remote_image && piece.remote_image.url) urls.push(piece.remote_image.url);
+          if (piece && Array.isArray(piece.remote_images)) {
+            piece.remote_images.forEach(function (row) { if (row && row.url) urls.push(row.url); });
+          }
+          return urls.some(function (url) { return name === url || name.indexOf(url) === 0; });
+        });
+      }
+      var resources = performance.getEntriesByType("resource").filter(function (entry) {
+        var name = entry.name || "";
+        if (name.indexOf("file:") === 0 || name.indexOf("data:") === 0) return false;
+        if (entry.initiatorType === "img" && approvedHotlink(name)) return false;
+        return true;
+      }).map(function (entry) { return entry.initiatorType + " " + entry.name; });
+      check("no-network", resources.length === 0, resources.join(" "));
+      check("remote-not-stored", (localStorage.getItem(KEY) || "").indexOf("remote_image") === -1 && (localStorage.getItem(KEY) || "").indexOf("cdn.shopify.com") === -1);
+      check("width", true, String(window.innerWidth));
+      go("#store/discover");
+      document.documentElement.style.zoom = "2";
+      check("zoom-overflow", document.documentElement.scrollWidth <= document.documentElement.clientWidth + 2, document.documentElement.scrollWidth + " vs " + document.documentElement.clientWidth);
+      document.documentElement.style.zoom = "";
+      check("overflow", document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, document.documentElement.scrollWidth + " vs " + document.documentElement.clientWidth);
+      var orig = Storage.prototype.setItem;
+      Storage.prototype.setItem = function () { throw new Error("blocked"); };
+      try {
+        persist();
+        render();
+        check("memory-fallback", memoryMode === true && !!document.getElementById("memory-note"));
+      } finally {
+        Storage.prototype.setItem = orig;
+        memoryMode = false;
+      }
+      var savedLocal = window.MUSE_LOCAL;
+      var secret = "scan-key-should-not-leak";
+      var origFetch = window.fetch;
+      var consoles = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug };
+      var logs = [];
+      function noteLog() { logs.push(Array.prototype.join.call(arguments, " ")); }
+      function restoreScanTest() {
+        restoreScanHook = function () {};
+        window.fetch = origFetch;
+        console.log = consoles.log;
+        console.info = consoles.info;
+        console.warn = consoles.warn;
+        console.error = consoles.error;
+        console.debug = consoles.debug;
+        window.MUSE_LOCAL = savedLocal;
+        ui.scanOpener = null;
+        var scanDialog = document.getElementById("scan");
+        if (scanDialog && scanDialog.open) scanDialog.close();
+      }
+      function leaked() {
+        var stored = "";
+        try { stored = localStorage.getItem(KEY) || ""; } catch (err) { stored = ""; }
+        return document.documentElement.innerHTML.indexOf(secret) !== -1 || (document.getElementById("live") ? document.getElementById("live").textContent : "").indexOf(secret) !== -1 || stored.indexOf(secret) !== -1 || JSON.stringify(feedbackDocument()).indexOf(secret) !== -1 || logs.join("\n").indexOf(secret) !== -1;
+      }
+      window.MUSE_LOCAL = {
+        present: true,
+        scan_url: true,
+        scan_sender_key: secret,
+        scan_webhook_url: "https://scan.example.test/hook"
+      };
+      go("#store/discover");
+      var readyBtn = document.querySelector("[data-action='open-scan']");
+      check("scan-enabled", !!readyBtn && !readyBtn.disabled && readyBtn.title.indexOf(secret) === -1 && readyBtn.title.indexOf("https://") === -1);
+      if (readyBtn) readyBtn.click();
+      check("scan-sheet", document.getElementById("scan").open && document.getElementById("scan-count").value === "5" && document.getElementById("scan-title").textContent === "Scan for more" && !!document.querySelector("#scan-category option[value='Dresses']") && document.querySelectorAll("#scan-stores input").length === 8);
+      document.getElementById("scan-count").value = "3";
+      document.getElementById("scan-category").value = "Dresses";
+      document.getElementById("scan-max").value = "80";
+      document.querySelector("#scan-stores input[value='Vuori']").checked = true;
+      document.querySelector("#scan-stores input[value='Reformation']").checked = true;
+      document.getElementById("scan-note").value = "A blue knit";
+      var calls = [];
+      window.fetch = function (url, opts) {
+        calls.push({ url: String(url), opts: opts || {} });
+        return Promise.resolve({ ok: false, status: 500 });
+      };
+      console.log = noteLog;
+      console.info = noteLog;
+      console.warn = noteLog;
+      console.error = noteLog;
+      console.debug = noteLog;
+      restoreScanHook = restoreScanTest;
+      var beforeScan = state.feedbackEvents.length;
+      document.getElementById("scan-form").requestSubmit();
+      var ev = state.feedbackEvents[state.feedbackEvents.length - 1];
+      var uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      check("scan-shape", calls.length === 0 && !!ev && ev.type === "scan_request" && uuid.test(ev.request_id) && ev.count === 3 && ev.category === "Dresses" && ev.max_price === 80 && ev.stores.join(",") === "Vuori,Reformation" && ev.note === "A blue knit");
+      check("scan-header", calls.length === 0 && JSON.stringify(ev).indexOf(secret) === -1 && JSON.stringify(ev).indexOf("scan.example.test") === -1);
+      check("scan-fallback", !!ev && state.feedbackEvents.length === beforeScan + 1 && ev.type === "scan_request" && ev.event_id !== ev.request_id && ev.count === 3 && ev.category === "Dresses" && ev.max_price === 80 && ev.stores.join(",") === "Vuori,Reformation" && ev.note === "A blue knit" && timeOk.test(ev.timestamp) && !("scan_sender_key" in ev) && JSON.stringify(ev).indexOf(secret) === -1);
+      state.feedbackEvents.push({
+        event_id: "scan-clean",
+        type: "scan_request",
+        request_id: "req-1",
+        count: 99,
+        category: "Dresses",
+        max_price: "nope",
+        stores: ["Vuori", "Not A Store"],
+        note: "ok",
+        timestamp: "2026-11-16T15:04:00-08:00",
+        scan_sender_key: secret
+      });
+      var cleaned = feedbackDocument().events.filter(function (row) { return row.event_id === "scan-clean"; })[0];
+      check("scan-clean", !!cleaned && cleaned.count === 8 && cleaned.max_price == null && cleaned.stores.join(",") === "Vuori" && !("scan_sender_key" in cleaned) && JSON.stringify(cleaned).indexOf(secret) === -1);
+      state.feedbackEvents.pop();
+      check("scan-key-hidden", !leaked());
+      setTimeout(function () {
+        try {
+          var statusNode = document.getElementById("scan-status");
+          var status = statusNode ? statusNode.textContent : "";
+          var liveNode = document.getElementById("live");
+          check("scan-status", status === "Scan didn't send. Muse will pick it up from your request log" && !!liveNode && liveNode.textContent === status);
+          check("scan-retry", calls.length === 0);
+          var lastLine = document.getElementById("last-scan");
+          check("scan-last", !!lastLine && lastLine.textContent.indexOf("Last scan requested at ") === 0);
+          check("scan-key-hidden-after", !leaked() && document.documentElement.innerHTML.indexOf("scan.example.test") === -1 && (localStorage.getItem(KEY) || "").indexOf("scan.example.test") === -1);
+          var mergedScan = mergeFeedbackEvents([], [ev]);
+          check("scan-merge", mergedScan.length === 1 && mergedScan[0].type === "scan_request" && mergedScan[0].request_id === ev.request_id && JSON.stringify(mergedScan[0]).indexOf(secret) === -1);
+          restoreScanTest();
+          go("#store/discover");
+          var focusOpener = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
+          focusOpener.focus();
+          focusOpener.click();
+          check("drawer-open", document.getElementById("drawer").open);
+          document.querySelector("#drawer h2").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          check("drawer-inside", document.getElementById("drawer").open);
+          document.getElementById("drawer").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          check("drawer-backdrop", !document.getElementById("drawer").open);
+          focusOpener.click();
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          check("escape", !document.getElementById("drawer").open);
+          setTimeout(function () {
+            try {
+              var live = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
+              check("focus-return", document.activeElement === live && document.contains(live));
+            } catch (err) {
+              check("focus-exception", false, String(err && err.message ? err.message : err));
+            }
+            finishReport();
+          }, 90);
+        } catch (err) {
+          restoreScanTest();
+          check("scan-exception", false, err && err.message ? err.message : String(err));
+          finishReport();
+        }
+      }, 0);
+      return;
+    } catch (err) {
+      try { restoreScanHook(); } catch (ignore) {}
+      check("exception", false, err && err.message ? err.message : String(err));
+    }
+    finishReport();
+  }
+
+  function init() {
+    if (!CATALOG || !CATALOG.products) {
+      document.getElementById("store-root").textContent = "The local catalog is missing. In the Muse folder, run python3 rack/build.py and reload.";
+      return;
+    }
+    CATALOG.products.forEach(function (p) { FACTS[p.id] = p; });
+    state = load();
+    if (state.queueFolded) {
+      delete state.queueFolded;
+      persist();
+    }
+    document.body.addEventListener("click", onClick);
+    document.body.addEventListener("input", onInput);
+    document.body.addEventListener("change", onChange);
+    document.body.addEventListener("submit", onSubmit);
+    document.addEventListener("keydown", onKey);
+    bindDialog(document.getElementById("drawer"), "drawerOpener");
+    bindDialog(document.getElementById("zoom"), "zoomOpener");
+    document.getElementById("zoom").addEventListener("click", function (e) {
+      if (e.target === e.currentTarget) e.currentTarget.close();
+    });
+    bindDialog(document.getElementById("filters"), "filterOpener");
+    bindDialog(document.getElementById("modal"), "modalOpener");
+    bindDialog(document.getElementById("mark"), "markOpener");
+    bindDialog(document.getElementById("scan"), "scanOpener");
+    window.addEventListener("hashchange", function () {
+      if ((location.hash || "") === renderedHash) return;
+      render();
+    });
+    render();
+    loadFeedbackHandle();
+    window.__muse = { readyQuote: readyQuote, settle: settle, state: state, facts: FACTS };
+    if (INSTANT) runSelfTest();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();

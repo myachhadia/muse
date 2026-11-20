@@ -1,0 +1,43 @@
+{
+  "notice": "SYNTHETIC ENGINEERING FIXTURES ONLY. Proposed fields, not a live API or approved schedule. No real market facts.",
+  "wake_notification": {
+    "jobId": "fixture-job-001"
+  },
+  "failed_report": {
+    "jobId": "fixture-job-001",
+    "attemptId": "fixture-attempt-001",
+    "idempotencyKey": "fixture-report-001",
+    "mode": "DRY_RUN",
+    "status": "failed",
+    "attemptedAt": "2026-11-08T22:00:00Z",
+    "completedAt": "2026-11-08T22:00:03Z",
+    "observedAt": null,
+    "errorCode": "source_blocked",
+    "observations": []
+  },
+  "synthetic_observation_shape": {
+    "sourceRegistryId": "fixture-source",
+    "offerId": "fixture-offer",
+    "variantId": "fixture-variant",
+    "observedAt": "2026-11-08T22:00:02Z",
+    "sourceUpdatedAt": null,
+    "currency": null,
+    "listedPrice": null,
+    "promoClaim": null,
+    "stock": "unknown",
+    "evidenceType": "synthetic_fixture"
+  },
+  "unconfigured_user_policy": {
+    "sourceApproved": false,
+    "dryRunReviewed": false,
+    "cadence": null,
+    "threshold": null,
+    "schedulerMode": null,
+    "notificationsEnabled": false
+  },
+  "fixture_notes": [
+    "Server supplies receivedAt and authoritative identity; payloads omit ownerId and secrets.",
+    "Synthetic timestamps are schema examples, not observations actually made.",
+    "Scope tokens/lease authentication belong to secure transport, never repo examples."
+  ]
+}

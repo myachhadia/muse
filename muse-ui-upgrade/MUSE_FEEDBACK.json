@@ -1,0 +1,141 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-11-09T07:36:12-08:00",
+  "events": [
+    {
+      "event_id": "06eea9b3-cfa6-425f-99da-b4617140c4bb",
+      "product_id": "halo-tee",
+      "action": "dismiss",
+      "reasons": [],
+      "note": "",
+      "at": "2026-11-08T23:45:30-08:00",
+      "product_snapshot": {
+        "name": "Halo Baby Tee",
+        "brand": "Vuori",
+        "category": "Tops",
+        "color": "Oasis Blue Heather",
+        "price": null,
+        "source": "reference"
+      }
+    },
+    {
+      "event_id": "78c5c1be-cf34-45cc-aae0-bfa9718e615b",
+      "product_id": "beyondyoga-on-the-list-faux-fur-cropped-vest-evening-taupe",
+      "action": "dismiss",
+      "reasons": [],
+      "note": "",
+      "at": "2026-11-08T23:46:17-08:00",
+      "product_snapshot": {
+        "name": "On The List Faux Fur Cropped Vest",
+        "brand": "Beyond Yoga",
+        "category": "Layers",
+        "color": "Evening Taupe",
+        "price": 117.6,
+        "source": "muse_proposal"
+      }
+    },
+    {
+      "event_id": "21eae805-ecfc-4829-834f-6b6ba5ce4862",
+      "product_id": "beyondyoga-on-the-list-faux-fur-cropped-vest-evening-taupe",
+      "action": "dismiss",
+      "reasons": [
+        "fabric",
+        "style"
+      ],
+      "note": "i dont love brown shade on me typically. also dont really love this type of vest idk it feels very boxy",
+      "at": "2026-11-08T23:46:53-08:00",
+      "product_snapshot": {
+        "name": "On The List Faux Fur Cropped Vest",
+        "brand": "Beyond Yoga",
+        "category": "Layers",
+        "color": "Evening Taupe",
+        "price": 117.6,
+        "source": "muse_proposal"
+      }
+    },
+    {
+      "event_id": "eb63eacf-72a9-433d-9d35-d45384083528",
+      "product_id": "naadam-lightweight-cashmere-quarter-zip-navy",
+      "action": "dismiss",
+      "reasons": [],
+      "note": "",
+      "at": "2026-11-08T23:52:41-08:00",
+      "product_snapshot": {
+        "name": "Lightweight Cashmere Quarter Zip Sweater",
+        "brand": "NAADAM",
+        "category": "Knits",
+        "color": "Navy",
+        "price": 139,
+        "source": "muse_proposal"
+      }
+    },
+    {
+      "event_id": "c6c2c70a-ee12-47bc-af8e-754b7631db39",
+      "product_id": "everlane-turtleneck-luxe-merino-halogen-blue",
+      "action": "dismiss",
+      "reasons": [],
+      "note": "",
+      "at": "2026-11-08T23:53:36-08:00",
+      "product_snapshot": {
+        "name": "Turtleneck in Luxe Merino",
+        "brand": "Everlane",
+        "category": "Knits",
+        "color": "Halogen Blue",
+        "price": 168,
+        "source": "muse_proposal"
+      }
+    },
+    {
+      "event_id": "752f0772-5206-477d-a9cd-47d89d0565d3",
+      "product_id": "everlane-turtleneck-luxe-merino-halogen-blue",
+      "action": "dismiss",
+      "reasons": [
+        "fit"
+      ],
+      "note": "i think it would sit too long and boxy on me. also i dont love lgiht purple colors though i guess this is more blue",
+      "at": "2026-11-08T23:54:23-08:00",
+      "product_snapshot": {
+        "name": "Turtleneck in Luxe Merino",
+        "brand": "Everlane",
+        "category": "Knits",
+        "color": "Halogen Blue",
+        "price": 168,
+        "source": "muse_proposal"
+      }
+    },
+    {
+      "event_id": "ecc6ff81-ecde-4d2d-a904-44ea1d705d2a",
+      "product_id": "setactive-sport-funnel-zip-onyx",
+      "action": "dismiss",
+      "reasons": [],
+      "note": "",
+      "at": "2026-11-09T07:20:54-08:00",
+      "product_snapshot": {
+        "name": "Midweight Sweats Staple SET Sport Funnel Zip - Onyx",
+        "brand": "Set Active",
+        "category": "Athleisure",
+        "color": "Onyx",
+        "price": 108,
+        "source": "muse_proposal"
+      }
+    },
+    {
+      "event_id": "a5cfc83c-58d7-4085-8cef-4b25bb5a2b06",
+      "product_id": "setactive-sport-funnel-zip-onyx",
+      "action": "dismiss",
+      "reasons": [
+        "brand"
+      ],
+      "note": "not sure what this brand is",
+      "at": "2026-11-09T07:21:08-08:00",
+      "product_snapshot": {
+        "name": "Midweight Sweats Staple SET Sport Funnel Zip - Onyx",
+        "brand": "Set Active",
+        "category": "Athleisure",
+        "color": "Onyx",
+        "price": 108,
+        "source": "muse_proposal"
+      }
+    }
+  ]
+}

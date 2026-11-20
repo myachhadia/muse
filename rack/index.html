@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MUSE</title>
+<link rel="stylesheet" href="app.css">
+<style>
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#outlet">Skip to the rack</a>
+<div id="live" class="sr" aria-live="polite"></div>
+<div id="store-root"></div>
+<footer class="site-footer">
+  <div class="sheet">
+    <p class="retailer">MUSE</p>
+    <p>Local rack. Pieces come from the catalog file on this machine. A storefront link opens the retailer’s page. Purchased records that you bought the piece and does not place an order. Closet entries come from that record. Undo purchase adds another record and leaves the first one. Photos are private research. No sign-in and no payment.</p>
+    <p id="feedback-sync" class="meta" hidden>Feedback not synced · <button type="button" class="texty" data-action="sync-feedback" title="Choose the Muse folder">Sync</button> · <button type="button" class="texty" data-action="export-feedback">Export feedback</button></p>
+  </div>
+</footer>
+<dialog id="drawer" aria-label="Piece details"><div id="drawer-body"></div></dialog>
+<dialog id="zoom" aria-label="Enlarged photo">
+  <button type="button" class="icon-btn zoom-close" data-action="close-zoom" aria-label="Close photo"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+  <img id="zoom-img" alt="">
+</dialog>
+<dialog id="filters" aria-label="Filters"><div id="filters-body"></div></dialog>
+<dialog id="modal" aria-labelledby="dismiss-title">
+  <form id="dismiss-form">
+    <h2 id="dismiss-title">Why not?</h2>
+    <p id="dismiss-name"></p>
+    <p id="dismiss-hint" class="meta">Optional.</p>
+    <div id="dismiss-chips" class="reason-chips"></div>
+    <div id="purchase-size-row" class="form-row" hidden>
+      <label id="purchase-size-label" for="purchase-size">Size bought</label>
+      <input id="purchase-size" type="text" maxlength="40" autocomplete="off" enterkeyhint="done">
+    </div>
+    <div class="form-row">
+      <label id="dismiss-note-label" for="dismiss-note">Why not?</label>
+      <input id="dismiss-note" type="text" maxlength="160" autocomplete="off" enterkeyhint="done">
+    </div>
+    <div class="stack">
+      <button type="submit" class="btn-primary" id="dismiss-save">Save</button>
+      <button type="button" class="texty" data-action="skip-feedback">Skip</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="scan" aria-labelledby="scan-title"><div id="scan-body"></div></dialog>
+<dialog id="mark" aria-labelledby="mark-title">
+  <form id="mark-form">
+    <h2 id="mark-title">Mark Purchased</h2>
+    <p id="mark-name"></p>
+    <p>This records your confirmation. It does not contact the retailer, and it does not change the owned-reference fact.</p>
+    <div class="stack">
+      <button type="submit" class="btn-primary">Record confirmation</button>
+      <button type="button" class="texty" data-action="close-mark">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<noscript><p>MUSE needs its script to show the rack.</p></noscript>
+<script src="catalog.js"></script>
+<script src="taxonomy.js"></script>
+<script src="local-config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
