@@ -4,9 +4,9 @@ Personal clothing storefront skills for taste, saves, dismissals, and closet not
 
 This directory is the whole plugin. Published, these files sit at the repository root of [myachhadia/muse-plugin](https://github.com/myachhadia/muse-plugin), not inside a `plugin/` folder. The private Muse repo keeps the rack, catalog, photos, and server.
 
-## PLACEHOLDER
+## MCP server
 
-PLACEHOLDER: `.mcp.json` and `mcp.json` point at `https://muse-mcp-placeholder.workers.dev/mcp`. That is a fake `workers.dev` URL, not a deployed Worker. Replace both files with the real `/mcp` URL after the Worker is deployed. Do not commit a token or key.
+`.mcp.json` and `mcp.json` point at `https://muse-mcp.mya-chhadia.workers.dev/mcp`. That is the deployed Worker `muse-mcp`. Do not commit a token or key.
 
 The two MCP files are the same JSON. `.mcp.json` is the filename this package publishes for Open Plugins clients. `mcp.json` is the Agent Plugins 1.0.0 and Cursor template location. Both use the closed Agent Plugins shape: `$schema`, `mcpServers`, and a `streamable-http` URL.
 
@@ -15,8 +15,8 @@ The two MCP files are the same JSON. `.mcp.json` is the filename this package pu
 ```text
 plugin.json                 Agent Plugins manifest
 .cursor-plugin/plugin.json  Cursor plugin manifest
-.mcp.json                   remote MCP URL (PLACEHOLDER)
-mcp.json                    same remote MCP URL (PLACEHOLDER)
+.mcp.json                   remote MCP URL
+mcp.json                    same remote MCP URL
 skills/*/SKILL.md           curate, log a decision, plan an outfit
 agents/muse.md              storefront agent
 PRIVACY.md                  what is stored, and what is not

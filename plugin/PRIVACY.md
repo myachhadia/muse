@@ -2,9 +2,9 @@
 
 Muse stores notes for the signed-in person only. This package does not contain a wardrobe, a catalog, retailer photos, or secrets.
 
-## PLACEHOLDER
+## MCP server
 
-PLACEHOLDER: the MCP URL in `.mcp.json` and `mcp.json` is `https://muse-mcp-placeholder.workers.dev/mcp`. That address is not a deployed Worker. Replace it after deployment. Do not put a token, key, or password in either file.
+The MCP URL in `.mcp.json` and `mcp.json` is `https://muse-mcp.mya-chhadia.workers.dev/mcp`. Do not put a token, key, or password in either file.
 
 ## What the tools may store
 
