@@ -26,15 +26,15 @@ PRIVACY.md                  what is stored, and what is not
 
 | Skill | Use when |
 | --- | --- |
-| `curate-storefront` | Read or replace the taste summary, edit brands or styles, review the storefront, or save an item the person added. |
-| `log-decision` | Record why they saved or dismissed something. |
+| `curate-storefront` | Read feedback, then write this person's recommendations. Also edit taste, brands, or styles. |
+| `log-decision` | Read reactions before the next recommendations, and record why they saved or dismissed something. |
 | `plan-outfit` | Plan from closet items they added, or record a purchase approval note. |
 
-v1 items are user-added: `url`, `title`, and optional `price` and `image_url`. A missing price stays unknown. The image URL is one they pasted. Nothing here fetches a retailer photo.
+The storefront is only what this person's bot writes with `add_recommendations`. Call `list_feedback` before writing a new batch. A missing price stays unknown. An image URL is stored only when the bot already has one. Nothing here fetches a retailer photo.
 
 ## Tools
 
-`get_taste_summary`, `update_taste_summary`, `list_brands`, `add_brand`, `remove_brand`, `list_styles`, `add_style`, `remove_style`, `get_storefront`, `save_item`, `dismiss_item`, `list_saved`, `record_purchase`, `add_closet_item`, `list_closet_items`.
+`get_taste_summary`, `update_taste_summary`, `list_brands`, `add_brand`, `remove_brand`, `list_styles`, `add_style`, `remove_style`, `get_storefront`, `add_recommendations`, `clear_recommendations`, `list_feedback`, `save_item`, `dismiss_item`, `list_saved`, `record_purchase`, `add_closet_item`, `list_closet_items`.
 
 `record_purchase` records approval only. It never places an order or takes payment. See [PRIVACY.md](PRIVACY.md).
 
