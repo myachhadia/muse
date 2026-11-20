@@ -43,40 +43,7 @@ export async function handleAuthorize(request: Request, _env: Env, oauth: OAuthH
   return new Response(null, { status: 302, headers: upstream.headers });
 }
 
-export async function handleLogin(request: Request, env: Env): Promise<Response> {
-  if (request.method === "POST") {
-    await request.body?.cancel();
-    return new Response("This server does not accept passwords. Sign in from the page so the password goes only to Supabase.", {
-      status: 400,
-      headers: { "cache-control": "no-store" },
-    });
-  }
-  if (request.method !== "GET") return methodNotAllowed();
-  const state = new URL(request.url).searchParams.get("state");
-  if (!state) return new Response("Missing sign-in state.", { status: 400, headers: { "cache-control": "no-store" } });
-  try {
-    assertSupabaseConfigured(env);
-  } catch {
-    return new Response("Muse auth is not configured.", { status: 500, headers: { "cache-control": "no-store" } });
-  }
-  const nonce = crypto.randomUUID().replace(/-/g, "");
-  const origin = new URL(env.SUPABASE_URL).origin;
-  const headers = new Headers({
-    "content-type": "text/html; charset=utf-8",
-    "cache-control": "no-store",
-    "referrer-policy": "no-referrer",
-    "content-security-policy": [
-      "default-src 'none'",
-      `script-src 'nonce-${nonce}'`,
-      "style-src 'unsafe-inline'",
-      `connect-src ${origin}`,
-      "form-action 'self'",
-      "base-uri 'none'",
-      "frame-ancestors 'none'",
-    ].join("; "),
-  });
-  return new Response(loginPage(nonce, state, env), { headers });
-}
+export { handleLogin } from "./login-page.ts";
 
 export async function handleCallback(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
@@ -156,81 +123,6 @@ async function consentPage(details: ConsentDescription, handle: string): Promise
       </body>
     </html>`;
   return String(await page);
-}
-
-function loginPage(nonce: string, state: string, env: Env): string {
-  const config = JSON.stringify({
-    state,
-    tokenUrl: new URL("/auth/v1/token?grant_type=password", env.SUPABASE_URL).toString(),
-    anonKey: env.SUPABASE_ANON_KEY,
-  }).replace(/[<>&\u2028\u2029]/g, (char) => {
-    const map: Record<string, string> = { "<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029" };
-    return map[char] ?? char;
-  });
-  return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sign in to Muse</title>
-  <style>
-    body { font: 16px/1.45 system-ui, sans-serif; background: #f6f4ef; color: #1c1915; margin: 0; }
-    main { max-width: 28rem; margin: 8vh auto; padding: 1.5rem; }
-    label { display: block; margin: 0.75rem 0; }
-    input { width: 100%; box-sizing: border-box; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Sign in</h1>
-    <p>Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.</p>
-    <form id="signin" method="post" action="/login">
-      <label>Email <input id="email" type="email" autocomplete="username" required /></label>
-      <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
-      <button type="submit">Continue</button>
-      <p id="error" role="alert"></p>
-    </form>
-    <script type="application/json" id="muse-auth">${config}</script>
-    <script nonce="${nonce}">
-      const config = JSON.parse(document.getElementById("muse-auth").textContent);
-      const form = document.getElementById("signin");
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const error = document.getElementById("error");
-        error.textContent = "";
-        const response = await fetch(config.tokenUrl, {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded", apikey: config.anonKey },
-          body: new URLSearchParams({
-            grant_type: "password",
-            email: document.getElementById("email").value,
-            password: document.getElementById("password").value
-          })
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.access_token || !payload.refresh_token) {
-          error.textContent = "Supabase refused that sign-in.";
-          return;
-        }
-        const callback = new URL("/callback", window.location.origin);
-        callback.searchParams.set("state", config.state);
-        const submit = document.createElement("form");
-        submit.method = "post";
-        submit.action = callback.toString();
-        for (const [name, value] of [["access_token", payload.access_token], ["refresh_token", payload.refresh_token]]) {
-          const input = document.createElement("input");
-          input.type = "hidden";
-          input.name = name;
-          input.value = value;
-          submit.append(input);
-        }
-        document.body.append(submit);
-        submit.submit();
-      });
-    </script>
-  </main>
-</body>
-</html>`;
 }
 
 function methodNotAllowed(): Response {

@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import vm from "node:vm";
+import { handleLogin } from "../src/login-page.ts";
+
+const SUPABASE_URL = "https://example.supabase.co";
+const ANON_KEY = "test-anon-key-value";
+const ORIGIN = "https://muse-mcp.mya-chhadia.workers.dev";
+const CONFIRM = "Check your email to confirm, then sign in";
+
+const env = {
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY: ANON_KEY,
+} as Parameters<typeof handleLogin>[1];
+
+describe("login page", () => {
+  it("keeps the nonce, supabase connect source, and password off the worker", async () => {
+    const state = `oauth-</script><img src=x onerror=alert(1)>&"'`;
+    const response = await loginResponse(state);
+    const html = await response.text();
+    const csp = response.headers.get("content-security-policy") ?? "";
+    const nonce = csp.match(/'nonce-([0-9a-f]+)'/)?.[1];
+    assert.ok(nonce);
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /style-src 'unsafe-inline'/);
+    assert.match(csp, /form-action 'self'/);
+    assert.match(csp, /base-uri 'none'/);
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.equal(csp.split("connect-src ")[1]?.split(";")[0], new URL(SUPABASE_URL).origin);
+    assert.match(html, new RegExp(`<script nonce="${nonce}">`));
+    assert.equal(html.match(/<script/g)?.length, 2);
+    assert.equal(html.includes("<img"), false);
+    assert.equal(html.includes("innerHTML"), false);
+    assert.equal(html.includes("Supabase refused that sign-in."), false);
+    assert.match(html, /<button type="button" class="ghost" id="toggle" aria-pressed="false">Create account<\/button>/);
+    assert.match(html, /<form id="signin" method="post" action="\/login">/);
+    assert.equal(/<input\b[^>]*\bid="email"[^>]*>/.exec(html)?.[0].includes("name="), false);
+    assert.equal(/<input\b[^>]*\bid="password"[^>]*>/.exec(html)?.[0].includes("name="), false);
+
+    const config = readConfig(html);
+    assert.equal(config.state, state);
+    assert.equal(config.tokenUrl, `${SUPABASE_URL}/auth/v1/token?grant_type=password`);
+    assert.equal(config.signupUrl, `${SUPABASE_URL}/auth/v1/signup`);
+    assert.equal(config.anonKey, ANON_KEY);
+
+    const posted = await handleLogin(new Request(`${ORIGIN}/login?state=${encodeURIComponent(state)}`, {
+      method: "POST",
+      body: "password=super-secret-password",
+    }), env);
+    const text = await posted.text();
+    assert.equal(posted.status, 400);
+    assert.match(text, /does not accept passwords/);
+    assert.equal(text.includes("super-secret-password"), false);
+  });
+
+  it("still requires oauth state and a configured supabase project", async () => {
+    const missing = await handleLogin(new Request(`${ORIGIN}/login`), env);
+    assert.equal(missing.status, 400);
+    assert.match(await missing.text(), /Missing sign-in state/);
+    const unconfigured = await handleLogin(new Request(`${ORIGIN}/login?state=abc`), {
+      ...env,
+      SUPABASE_URL: "",
+    });
+    assert.equal(unconfigured.status, 500);
+  });
+
+  it("signs in through supabase and posts only the session to the callback", async () => {
+    const state = "state-sign-in";
+    const html = await loginHtml(state);
+    const session = tokens();
+    const page = runPage(html, [{ status: 200, body: session }]);
+    page.email.value = "person@example.com";
+    page.password.value = "correct-horse";
+    await page.submit();
+    assert.equal(page.prevented, true);
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0].url, `${SUPABASE_URL}/auth/v1/token?grant_type=password`);
+    assert.equal(page.calls[0].init.headers.apikey, ANON_KEY);
+    assert.equal(page.calls[0].init.headers["content-type"], "application/x-www-form-urlencoded");
+    assert.equal(String(page.calls[0].init.body), "grant_type=password&email=person%40example.com&password=correct-horse");
+    assert.equal(String(page.calls[0].init.body).includes("state"), false);
+    assertCallback(page, state, session);
+    assert.equal(page.error.textContent, "");
+  });
+
+  it("shows supabase error_description, msg, or error as text", async () => {
+    const html = await loginHtml("state-errors");
+    const cases = [
+      { body: { error: "invalid_grant", error_description: "Invalid login credentials", msg: "ignored" }, expected: "Invalid login credentials" },
+      { body: { error: "invalid_grant", error_description: "Email not confirmed" }, expected: "Email not confirmed" },
+      { body: { error: { code: "weak_password" }, msg: "Password should be at least 6 characters" }, expected: "Password should be at least 6 characters" },
+      { body: { error: "Email not confirmed" }, expected: "Email not confirmed" },
+      { body: { error: "   ", message: "not this field" }, expected: "Supabase refused that request." },
+      { body: { error_description: "  <img src=x onerror=alert(1)>  " }, expected: "<img src=x onerror=alert(1)>" },
+    ];
+    for (const item of cases) {
+      const page = runPage(html, [{ status: 400, body: item.body }]);
+      page.email.value = "person@example.com";
+      page.password.value = "wrong-password";
+      await page.submit();
+      assert.equal(page.error.textContent, item.expected);
+      assert.equal(page.notice.textContent, "");
+      assert.equal(page.submitted.length, 0);
+      assert.equal(page.calls[0].url.includes(ORIGIN), false);
+    }
+  });
+
+  it("continues to the callback when signup returns a session", async () => {
+    const state = "state-signup-session";
+    const html = await loginHtml(state);
+    const session = {
+      access_token: tokens().access_token,
+      refresh_token: tokens().refresh_token,
+      user: { id: "user-1" },
+    };
+    const page = runPage(html, [{ status: 200, body: session }]);
+    page.email.value = "new@example.com";
+    page.password.value = "a-good-password";
+    page.toggle();
+    assert.equal(page.title.textContent, "Create account");
+    assert.equal(page.submitButton.textContent, "Create account");
+    assert.equal(page.toggleButton.textContent, "Sign in");
+    assert.equal(page.toggleButton.attributes["aria-pressed"], "true");
+    assert.equal(page.password.autocomplete, "new-password");
+    await page.submit();
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0].url, `${SUPABASE_URL}/auth/v1/signup`);
+    assert.equal(page.calls[0].init.headers.apikey, ANON_KEY);
+    assert.equal(page.calls[0].init.headers["content-type"], "application/json");
+    assert.deepEqual(JSON.parse(String(page.calls[0].init.body)), {
+      email: "new@example.com",
+      password: "a-good-password",
+    });
+    assertCallback(page, state, session);
+    assert.equal(page.notice.textContent, "");
+  });
+
+  it("stays on the page when signup returns a user and no session", async () => {
+    const state = "state-signup-confirm";
+    const html = await loginHtml(state);
+    const responses = [
+      { status: 200, body: { id: "user-2", email: "new@example.com", confirmation_sent_at: "2026-11-20T00:00:00Z" } },
+      { status: 200, body: { user: { id: "user-3" }, session: null } },
+    ];
+    for (const response of responses) {
+      const page = runPage(html, [response, { status: 200, body: tokens() }]);
+      page.email.value = "new@example.com";
+      page.password.value = "a-good-password";
+      page.toggle();
+      await page.submit();
+      assert.equal(page.notice.textContent, CONFIRM);
+      assert.equal(page.error.textContent, "");
+      assert.equal(page.submitted.length, 0);
+      assert.equal(page.title.textContent, "Sign in");
+      assert.equal(page.calls.length, 1);
+      assert.equal(page.calls[0].url, `${SUPABASE_URL}/auth/v1/signup`);
+      await page.submit();
+      assert.equal(page.calls[1].url, `${SUPABASE_URL}/auth/v1/token?grant_type=password`);
+      assertCallback(page, state, tokens());
+    }
+  });
+
+  it("does not treat a signup error payload as a confirmation", async () => {
+    const html = await loginHtml("state-signup-error");
+    const page = runPage(html, [{
+      status: 422,
+      body: { id: "not-a-user", error: "weak_password", msg: "Password should be at least 6 characters" },
+    }]);
+    page.toggle();
+    page.email.value = "new@example.com";
+    page.password.value = "short";
+    await page.submit();
+    assert.equal(page.error.textContent, "Password should be at least 6 characters");
+    assert.equal(page.notice.textContent, "");
+    assert.equal(page.submitted.length, 0);
+    assert.equal(page.title.textContent, "Create account");
+  });
+
+  it("follows a session nested under session and can toggle back to sign-in", async () => {
+    const state = "state-nested";
+    const html = await loginHtml(state);
+    const session = tokens();
+    const page = runPage(html, [{ status: 200, body: { user: { id: "user-4" }, session } }]);
+    page.toggle();
+    page.toggle();
+    assert.equal(page.title.textContent, "Sign in");
+    page.toggle();
+    page.email.value = "new@example.com";
+    page.password.value = "a-good-password";
+    await page.submit();
+    assert.equal(page.calls[0].url, `${SUPABASE_URL}/auth/v1/signup`);
+    assertCallback(page, state, session);
+  });
+});
+
+function tokens(): { access_token: string; refresh_token: string } {
+  return { access_token: "a".repeat(24), refresh_token: "r".repeat(16) };
+}
+
+async function loginHtml(state: string): Promise<string> {
+  const response = await loginResponse(state);
+  assert.equal(response.status, 200);
+  return response.text();
+}
+
+function loginResponse(state: string): Promise<Response> {
+  const url = new URL(`${ORIGIN}/login`);
+  url.searchParams.set("state", state);
+  return handleLogin(new Request(url), env);
+}
+
+function readConfig(html: string): { state: string; tokenUrl: string; signupUrl: string; anonKey: string } {
+  const json = html.match(/<script type="application\/json" id="muse-auth">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(json);
+  return JSON.parse(json) as { state: string; tokenUrl: string; signupUrl: string; anonKey: string };
+}
+
+interface Call {
+  url: string;
+  init: { method: string; headers: Record<string, string>; body: unknown };
+}
+
+function runPage(html: string, responses: Array<{ status: number; body: unknown }>) {
+  const elements = new Map<string, FakeElement>();
+  for (const id of ["muse-auth", "signin", "email", "password", "error", "notice", "title", "submit", "toggle"]) {
+    elements.set(id, fakeElement());
+  }
+  const configJson = html.match(/<script type="application\/json" id="muse-auth">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(configJson);
+  elements.get("muse-auth")!.textContent = configJson;
+  const calls: Call[] = [];
+  const submitted: FakeElement[] = [];
+  let prevented = false;
+  const document = {
+    getElementById(id: string) {
+      return elements.get(id) ?? null;
+    },
+    createElement() {
+      return fakeElement(submitted);
+    },
+    body: { append() {} },
+  };
+  Object.defineProperty(document, "innerHTML", { set() { throw new Error("innerHTML is not allowed"); } });
+  const script = html.match(/<script nonce="[0-9a-f]+">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script);
+  const queue = [...responses];
+  vm.runInNewContext(script, {
+    document,
+    window: { location: { origin: ORIGIN } },
+    fetch(url: string, init: Call["init"]) {
+      calls.push({ url: String(url), init });
+      const next = queue.shift();
+      if (!next) throw new Error("unexpected fetch");
+      return Promise.resolve(new Response(JSON.stringify(next.body), {
+        status: next.status,
+        headers: { "content-type": "application/json" },
+      }));
+    },
+    URL,
+    URLSearchParams,
+    JSON,
+  });
+  const form = elements.get("signin")!;
+  return {
+    calls,
+    submitted,
+    get prevented() { return prevented; },
+    email: elements.get("email")!,
+    password: elements.get("password")!,
+    error: elements.get("error")!,
+    notice: elements.get("notice")!,
+    title: elements.get("title")!,
+    submitButton: elements.get("submit")!,
+    toggleButton: elements.get("toggle")!,
+    toggle() {
+      elements.get("toggle")!.listeners.click?.[0]();
+    },
+    async submit() {
+      prevented = false;
+      await form.listeners.submit?.[0]({ preventDefault() { prevented = true; } });
+    },
+  };
+}
+
+interface FakeElement {
+  textContent: string;
+  value: string;
+  autocomplete: string;
+  disabled: boolean;
+  type: string;
+  name: string;
+  method: string;
+  action: string;
+  children: FakeElement[];
+  attributes: Record<string, string>;
+  listeners: Record<string, Array<(event: { preventDefault(): void }) => unknown>>;
+  setAttribute(name: string, value: string): void;
+  append(child: FakeElement): void;
+  submit(): void;
+}
+
+function fakeElement(submitted?: FakeElement[]): FakeElement {
+  const element: FakeElement = {
+    textContent: "",
+    value: "",
+    autocomplete: "",
+    disabled: false,
+    type: "",
+    name: "",
+    method: "",
+    action: "",
+    children: [],
+    attributes: {},
+    listeners: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+    append(child) { this.children.push(child); },
+    submit() { submitted?.push(this); },
+  };
+  const realAdd = (type: string, fn: (event: { preventDefault(): void }) => unknown) => {
+    element.listeners[type] = element.listeners[type] ?? [];
+    element.listeners[type].push(fn);
+  };
+  Object.defineProperty(element, "addEventListener", { value: realAdd });
+  Object.defineProperty(element, "innerHTML", { set() { throw new Error("innerHTML is not allowed"); } });
+  return element;
+}
+
+function assertCallback(
+  page: { submitted: FakeElement[] },
+  state: string,
+  session: { access_token: string; refresh_token: string },
+): void {
+  assert.equal(page.submitted.length, 1);
+  const form = page.submitted[0];
+  const action = new URL(form.action);
+  assert.equal(form.method, "post");
+  assert.equal(action.origin, ORIGIN);
+  assert.equal(action.pathname, "/callback");
+  assert.equal(action.searchParams.get("state"), state);
+  assert.deepEqual(form.children.map((child) => [child.name, child.value]), [
+    ["access_token", session.access_token],
+    ["refresh_token", session.refresh_token],
+  ]);
+}

@@ -22,6 +22,19 @@ Checked 2026-11-20.
 ## Supabase
 
 4. [x] Create a free Supabase project and leave email/password auth on.
+
+   The Muse sign-in page can also create an account. Supabase Auth → Providers → Email → Confirm email decides what Create account does.
+
+   - Confirm email off: Create account returns a session and the page continues to the OAuth callback.
+   - Confirm email on: the page stays put and says "Check your email to confirm, then sign in." The person confirms, then signs in with the same email and password. The password goes only to Supabase.
+
+   Set Authentication → URL Configuration so confirmation emails return to the deployed Worker:
+
+   - Site URL: `https://muse-mcp.mya-chhadia.workers.dev`
+   - Redirect URLs: `https://muse-mcp.mya-chhadia.workers.dev`
+
+   A confirmation link does not include the OAuth `state` value, so it does not finish the client connection. After confirming, connect the client again and sign in.
+
 5. [x] Prefer asymmetric JWT signing (JWKS). Set `SUPABASE_JWT_SECRET` only if the project is still on HS256.
 6. [x] Apply `supabase/migrations/20261120120000_init_user_state.sql`, then `supabase/migrations/20261120143000_bot_recommendations.sql`, before any real sign-in. The storefront shows only that person's bot recommendations. An empty rack says to connect their bot.
 7. [x] Do not create or store a service-role key.
