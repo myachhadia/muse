@@ -33,11 +33,11 @@ Checked 2026-11-20.
 10. [x] The deployed Worker uses `ISSUER` `https://muse-mcp.mya-chhadia.workers.dev` and `MCP_SERVER_URL` `https://muse-mcp.mya-chhadia.workers.dev/mcp`.
 11. [x] `SUPABASE_URL` and `SUPABASE_ANON_KEY` are set with `npx wrangler secret put`. The values are not in the repo.
 12. [x] Deployed with `npx wrangler deploy` using `server/wrangler.jsonc` only. `wrangler.exercise.jsonc` was not deployed.
-13. [x] Connect an MCP client and confirm a second account cannot see the first account’s storefront or saves.
+13. [ ] Connect an MCP client and confirm a second account cannot see the first account’s storefront or saves. Pending a live test: no live two-account sign-in against the deployed Worker has been done. Only the automated isolation test exists.
 
 ## Public plugin repo
 
-14. Create the empty public repo `myachhadia/muse-plugin`, or grant this project write access to it. This environment can read GitHub and cannot create or push that repo.
+14. The empty public repo `myachhadia/muse-plugin` now exists. This environment can read GitHub and cannot push that repo.
 15. Publish only these files, at the repo root: `.cursor-plugin/plugin.json`, `.mcp.json`, `mcp.json`, `plugin.json`, `LICENSE`, `README.md`, `PRIVACY.md`, `agents/muse.md`, `skills/curate-storefront/SKILL.md`, `skills/log-decision/SKILL.md`, `skills/plan-outfit/SKILL.md`.
 16. Both MCP manifests in this repo use `https://muse-mcp.mya-chhadia.workers.dev/mcp`. Do not push the plugin to a public GitHub repo from here.
 17. Do not push rack code, photos, catalog data, personal data, or secrets.
