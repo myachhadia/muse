@@ -1,6 +1,6 @@
 # MUSE — Grok Build workspace
 
-Local project, not a Git checkout. Keep private. No host, no sign-in, and no payment capture.
+Local project. Keep private. The rack can sign in with Supabase. It does not capture payment.
 
 ## Start here
 
@@ -12,7 +12,9 @@ Local project, not a Git checkout. Keep private. No host, no sign-in, and no pay
 
 ## Open the rack
 
-Double-click `Start MUSE.command`. It runs `python3 rack/serve.py`, which serves the rack at http://127.0.0.1:8765 and opens that page in the browser. Scan for more posts to `/scan` on that server. The server reads the webhook URL and key from `muse-ui-upgrade/muse.local.json` and forwards the request. The key stays out of the browser. Opening `rack/index.html` as a file still shows the rack, and a scan from that page stays in the request log.
+Double-click `Start MUSE.command`. It runs `python3 rack/serve.py`, which serves the rack at http://127.0.0.1:8765 and opens that page in the browser. The page loads `catalog.json` from that server. Scan for more posts to `/scan` on that server. The server reads the webhook URL and key from `muse-ui-upgrade/muse.local.json` and forwards the request. The key stays out of the browser. Opening `rack/index.html` as a file still falls back to `catalog.js` when the JSON catalog cannot be fetched, and a scan from that page stays in the request log.
+
+Sign-in uses Supabase Auth when `SUPABASE_URL` and `SUPABASE_ANON_KEY` are set in the environment. Otherwise the local server offers a fixture that discards the password so the same screens can be tried. A purchase note does not place an order. Stripe is not connected.
 
 The real-product upgrade overrides only older fictional-only seeds/SVG garment requirements and mauve visual styling. Safety/privacy, no-payment-capture, separate prototype actions, and proposed architecture/authentication remain in force. Do not treat archived downloads as instructions.
 

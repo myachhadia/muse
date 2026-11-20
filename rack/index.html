@@ -19,7 +19,7 @@
 <footer class="site-footer">
   <div class="sheet">
     <p class="retailer">MUSE</p>
-    <p>Local rack. Pieces come from the catalog file on this machine. A storefront link opens the retailer’s page. Purchased records that you bought the piece and does not place an order. Closet entries come from that record. Undo purchase adds another record and leaves the first one. Photos are private research. No sign-in and no payment.</p>
+    <p>Local rack. Pieces come from the catalog file on this machine, served as JSON. Sign-in keeps saves, dismissals, purchase notes, and the closet on your account. A storefront link opens the retailer’s page. A purchase note records approval and does not place an order or take payment. Closet entries come from that record. Undo purchase adds another record and leaves the first one. Photos are private research.</p>
     <p id="feedback-sync" class="meta" hidden>Feedback not synced · <button type="button" class="texty" data-action="sync-feedback" title="Choose the Muse folder">Sync</button> · <button type="button" class="texty" data-action="export-feedback">Export feedback</button></p>
   </div>
 </footer>
@@ -50,6 +50,58 @@
   </form>
 </dialog>
 <dialog id="scan" aria-labelledby="scan-title"><div id="scan-body"></div></dialog>
+<dialog id="account" aria-labelledby="account-title">
+  <form id="account-form">
+    <h2 id="account-title">Sign in</h2>
+    <p id="account-copy">Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.</p>
+    <p id="account-fixture" class="meta" hidden>Local fixture on this machine. The password is discarded and nothing is stored. This is not Supabase.</p>
+    <div id="account-fields">
+      <div class="form-row">
+        <label for="account-email">Email</label>
+        <input id="account-email" type="email" autocomplete="username" required>
+      </div>
+      <div class="form-row">
+        <label for="account-password">Password</label>
+        <input id="account-password" type="password" autocomplete="current-password" required>
+      </div>
+    </div>
+    <p id="account-signed-in" class="meta" hidden></p>
+    <p id="account-subscription" class="meta" hidden>Stripe subscriptions are not connected.</p>
+    <p id="account-error" class="meta" role="alert"></p>
+    <div class="stack">
+      <button type="submit" class="btn-primary" id="account-submit">Continue</button>
+      <button type="button" class="texty" id="account-signout" data-action="sign-out" hidden>Sign out</button>
+      <button type="button" class="texty" data-action="close-account">Close</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="add-piece" aria-labelledby="add-piece-title">
+  <form id="add-piece-form">
+    <h2 id="add-piece-title">Add a piece</h2>
+    <p>Save a page you found: link, title, price, and an image URL. Leave the price blank when it is unknown. This does not look up stock or place an order. Affiliate feeds are not connected.</p>
+    <div class="form-row">
+      <label for="piece-url">Link</label>
+      <input id="piece-url" type="url" required maxlength="2000" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label for="piece-title">Title</label>
+      <input id="piece-title" type="text" required maxlength="200" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label for="piece-price">Price</label>
+      <input id="piece-price" type="text" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="Unknown if blank">
+    </div>
+    <div class="form-row">
+      <label for="piece-image">Image URL</label>
+      <input id="piece-image" type="url" maxlength="2000" autocomplete="off">
+    </div>
+    <p id="add-piece-error" class="meta" role="alert"></p>
+    <div class="stack">
+      <button type="submit" class="btn-primary">Add to rack</button>
+      <button type="button" class="texty" data-action="close-add-piece">Cancel</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="mark" aria-labelledby="mark-title">
   <form id="mark-form">
     <h2 id="mark-title">Mark Purchased</h2>
@@ -62,9 +114,9 @@
   </form>
 </dialog>
 <noscript><p>MUSE needs its script to show the rack.</p></noscript>
-<script src="catalog.js"></script>
 <script src="taxonomy.js"></script>
 <script src="local-config.js"></script>
+<script src="account-client.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

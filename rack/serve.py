@@ -8,12 +8,16 @@ upstream status. The sender key is never logged or written into a response.
 
 import json
 import math
+import os
 import pathlib
 import re
 import sys
 from http.client import HTTPConnection, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+
+import account_fixture
+import build
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -147,6 +151,60 @@ def _under(root, candidate):
     return candidate.is_file() and candidate.name != "muse.local.json"
 
 
+def catalog_document(rack_dir, public_hosted=False):
+    """JSON catalog for the rack. The page no longer reads the script global."""
+    path = pathlib.Path(rack_dir) / "catalog.js"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8")
+    prefix = "var MUSE_CATALOG = "
+    if not text.startswith(prefix):
+        return None
+    body = text[len(prefix):].strip()
+    if body.endswith(";"):
+        body = body[:-1].rstrip()
+    try:
+        data = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("products"), list):
+        return None
+    if public_hosted:
+        data = build.catalog_for_rack(data, public_hosted=True)
+    return data
+
+
+def account_config():
+    """Public client settings. A service-role key is never returned.
+
+    Placeholder or missing Supabase settings select the local fixture.
+    The anon key is the public browser key, same as the Worker login page.
+    """
+    url = os.environ.get("SUPABASE_URL", "").strip()
+    key = os.environ.get("SUPABASE_ANON_KEY", "").strip()
+    usable = (
+        url.startswith("https://")
+        and "your-project" not in url
+        and key not in ("", "your-anon-key")
+        and "service_role" not in key
+    )
+    if not usable:
+        return {
+            "mode": "fixture",
+            "supabaseUrl": "",
+            "anonKey": "fixture-anon",
+            "payments": "not_configured",
+            "affiliate_feed": "not_configured",
+        }
+    return {
+        "mode": "supabase",
+        "supabaseUrl": url,
+        "anonKey": key,
+        "payments": "not_configured",
+        "affiliate_feed": "not_configured",
+    }
+
+
 def resolve_static(url_path, rack_dir, assets_dir):
     path = url_path.split("?", 1)[0].split("#", 1)[0]
     if path in ("", "/"):
@@ -163,6 +221,8 @@ def resolve_static(url_path, rack_dir, assets_dir):
 
 
 def make_handler(config_path, rack_dir, assets_dir):
+    fixture = account_fixture.FixtureBackend()
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -173,13 +233,60 @@ def make_handler(config_path, rack_dir, assets_dir):
             sys.stderr.write("rack error\n")
 
         def do_GET(self):
+            path = self.path.split("?", 1)[0]
+            if path == "/catalog.json":
+                self._catalog()
+                return
+            if path == "/account-config.json":
+                self._json(200, account_config())
+                return
+            if self._is_account_route(path):
+                self._fixture_http()
+                return
             self._serve_file()
 
         def do_POST(self):
+            path = self.path.split("?", 1)[0]
+            if self._is_account_route(path):
+                self._fixture_http()
+                return
             try:
                 self._scan()
             except Exception:
                 self._json(502, {"status": 502})
+
+        def do_PATCH(self):
+            self._fixture_http()
+
+        def do_DELETE(self):
+            self._fixture_http()
+
+        def _is_account_route(self, path):
+            return path == "/auth/v1/token" or path.startswith("/rest/v1/")
+
+        def _catalog(self):
+            public = parse_qs(urlparse(self.path).query).get("public", [""])[0] == "1"
+            data = catalog_document(rack_dir, public_hosted=public)
+            if data is None:
+                self._json(404, {"status": 404})
+                return
+            self._json(200, data)
+
+        def _fixture_http(self):
+            if account_config()["mode"] != "fixture":
+                self._json(404, {"status": 404})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._json(400, {"status": 400})
+                return
+            if length < 0 or length > MAX_BODY:
+                self._json(400, {"status": 400})
+                return
+            raw = self.rfile.read(length) if length else b""
+            status, payload = fixture.handle(self.command, self.path, dict(self.headers.items()), raw)
+            self._json(status, payload if payload is not None else {})
 
         def _scan(self):
             path = self.path.split("?", 1)[0]
