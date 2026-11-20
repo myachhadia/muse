@@ -3,7 +3,7 @@
   "mcpServers": {
     "muse": {
       "type": "streamable-http",
-      "url": "https://muse-mcp-placeholder.workers.dev/mcp"
+      "url": "https://muse-mcp.mya-chhadia.workers.dev/mcp"
     }
   }
 }
