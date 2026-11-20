@@ -4,7 +4,7 @@ Muse stores notes for the signed-in person only. This package does not contain a
 
 ## MCP server
 
-The MCP URL in `.mcp.json` and `mcp.json` is `https://muse-mcp.mya-chhadia.workers.dev/mcp`. Do not put a token, key, or password in either file.
+The hosted server is `https://muse-mcp.mya-chhadia.workers.dev/mcp`. A person connects by signing in with their own Muse account over OAuth. There is nothing to self-host. Do not put a token, key, or password in `.mcp.json` or `mcp.json`.
 
 ## What the tools may store
 
