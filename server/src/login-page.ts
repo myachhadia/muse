@@ -1,5 +1,8 @@
 import { assertSupabaseConfigured } from "./supabase-auth.ts";
 
+const privacyNote =
+  "Muse stores only what your own bot sends it: your brands and styles, a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. They're tied to your account and nobody else can see them. Muse doesn't keep photos (only links to retailer images), never sees your password, and has no shared catalog. Your AI chats stay in your own agent.";
+
 export async function handleLogin(request: Request, env: Env): Promise<Response> {
   if (request.method === "POST") {
     await request.body?.cancel();
@@ -59,6 +62,7 @@ function loginPage(nonce: string, state: string, env: Env): string {
     #error:empty, #notice:empty { display: none; }
     button { margin: 0.75rem 0.5rem 0 0; }
     button.ghost { background: transparent; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+    .privacy { margin: 1rem 0 0; font-size: 0.85rem; line-height: 1.45; color: #5c564e; }
   </style>
 </head>
 <body>
@@ -75,6 +79,7 @@ function loginPage(nonce: string, state: string, env: Env): string {
       <p id="error" role="alert"></p>
       <p id="notice" role="status"></p>
     </form>
+    <p class="privacy">${escapeHtml(privacyNote)}</p>
     <script type="application/json" id="muse-auth">${config}</script>
     <script nonce="${nonce}">
       const config = JSON.parse(document.getElementById("muse-auth").textContent);
@@ -163,19 +168,13 @@ function loginPage(nonce: string, state: string, env: Env): string {
           const response = await fetch(signup ? config.signupUrl : config.tokenUrl, {
             method: "POST",
             headers: {
-              "content-type": signup ? "application/json" : "application/x-www-form-urlencoded",
+              "content-type": "application/json",
               apikey: config.anonKey
             },
-            body: signup
-              ? JSON.stringify({
-                email: document.getElementById("email").value,
-                password: passwordInput.value
-              })
-              : new URLSearchParams({
-                grant_type: "password",
-                email: document.getElementById("email").value,
-                password: passwordInput.value
-              })
+            body: JSON.stringify({
+              email: document.getElementById("email").value,
+              password: passwordInput.value
+            })
           });
           const payload = await response.json().catch(() => ({}));
           const session = sessionFrom(payload);
@@ -200,6 +199,13 @@ function loginPage(nonce: string, state: string, env: Env): string {
   </main>
 </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"]/g, (char) => {
+    const map: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+    return map[char] ?? char;
+  });
 }
 
 function methodNotAllowed(): Response {

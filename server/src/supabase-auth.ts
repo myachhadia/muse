@@ -94,11 +94,10 @@ export async function refreshSupabaseSession(options: {
   const response = await fetchImpl(new URL("/auth/v1/token?grant_type=refresh_token", options.supabaseUrl), {
     method: "POST",
     headers: {
-      "content-type": "application/x-www-form-urlencoded",
+      "content-type": "application/json",
       apikey: options.anonKey,
     },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
+    body: JSON.stringify({
       refresh_token: options.props.supabaseRefreshToken,
     }),
     signal: AbortSignal.timeout(10_000),

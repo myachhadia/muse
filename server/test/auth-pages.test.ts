@@ -36,6 +36,9 @@ describe("login page", () => {
     assert.match(html, /<form id="signin" method="post" action="\/login">/);
     assert.equal(/<input\b[^>]*\bid="email"[^>]*>/.exec(html)?.[0].includes("name="), false);
     assert.equal(/<input\b[^>]*\bid="password"[^>]*>/.exec(html)?.[0].includes("name="), false);
+    const privacyNote = "Muse stores only what your own bot sends it: your brands and styles, a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. They're tied to your account and nobody else can see them. Muse doesn't keep photos (only links to retailer images), never sees your password, and has no shared catalog. Your AI chats stay in your own agent.";
+    assert.equal(html.includes(`<p class="privacy">${privacyNote}</p>`), true);
+    assert.equal(html.indexOf(privacyNote) > html.indexOf("</form>"), true);
 
     const config = readConfig(html);
     assert.equal(config.state, state);
@@ -76,8 +79,11 @@ describe("login page", () => {
     assert.equal(page.calls.length, 1);
     assert.equal(page.calls[0].url, `${SUPABASE_URL}/auth/v1/token?grant_type=password`);
     assert.equal(page.calls[0].init.headers.apikey, ANON_KEY);
-    assert.equal(page.calls[0].init.headers["content-type"], "application/x-www-form-urlencoded");
-    assert.equal(String(page.calls[0].init.body), "grant_type=password&email=person%40example.com&password=correct-horse");
+    assert.equal(page.calls[0].init.headers["content-type"], "application/json");
+    assert.deepEqual(JSON.parse(String(page.calls[0].init.body)), {
+      email: "person@example.com",
+      password: "correct-horse",
+    });
     assert.equal(String(page.calls[0].init.body).includes("state"), false);
     assertCallback(page, state, session);
     assert.equal(page.error.textContent, "");

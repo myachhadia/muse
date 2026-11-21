@@ -97,6 +97,46 @@ describe("supabase access tokens", () => {
       server.close();
     }
   });
+
+  it("refreshes with a json body instead of form encoding", async () => {
+    const current = await signHs256({ role: "authenticated", sub: USER });
+    const next = await signHs256({ role: "authenticated", sub: USER });
+    const now = Math.floor(Date.now() / 1000);
+    let seen: { url: string; contentType: string | null; body: string } | undefined;
+    const refreshed = await refreshSupabaseSession({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "local-anon",
+      jwtSecret: SECRET,
+      now,
+      props: {
+        userId: USER,
+        supabaseAccessToken: current,
+        supabaseRefreshToken: "refresh-token-value",
+        supabaseAccessTokenExpiresAt: now,
+      },
+      fetchImpl: async (input, init) => {
+        const headers = new Headers(init?.headers);
+        seen = {
+          url: String(input),
+          contentType: headers.get("content-type"),
+          body: typeof init?.body === "string" ? init.body : String(init?.body ?? ""),
+        };
+        return new Response(JSON.stringify({
+          access_token: next,
+          refresh_token: "next-refresh-token",
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    });
+    assert.ok(seen);
+    assert.equal(seen.url, "https://example.supabase.co/auth/v1/token?grant_type=refresh_token");
+    assert.equal(seen.contentType, "application/json");
+    assert.notEqual(seen.contentType, "application/x-www-form-urlencoded");
+    assert.equal(seen.body.includes("grant_type="), false);
+    assert.deepEqual(JSON.parse(seen.body), { refresh_token: "refresh-token-value" });
+    assert.equal(refreshed.userId, USER);
+    assert.equal(refreshed.supabaseAccessToken, next);
+    assert.equal(refreshed.supabaseRefreshToken, "next-refresh-token");
+  });
 });
 
 describe("postgrest client", () => {
