@@ -5,6 +5,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { html } from "hono/html";
 import { z } from "zod";
+import { SIGN_IN_LINK_REJECTED } from "./login-page.ts";
 import { assertSupabaseConfigured, verifySupabaseAccessToken, type AuthProps } from "./supabase-auth.ts";
 
 const callbackSchema = z.object({
@@ -38,9 +39,8 @@ export async function handleAuthorize(request: Request, _env: Env, oauth: OAuthH
   const upstream = await oauth.beginUpstream(approved.request, { headers: approved.headers, data: {} });
   const login = new URL("/login", request.url);
   login.searchParams.set("state", upstream.state);
-  upstream.headers.set("location", login.toString());
-  upstream.headers.set("cache-control", "no-store");
-  return new Response(null, { status: 302, headers: upstream.headers });
+  // Some in-app webviews drop Set-Cookie on a 302. A document sets the cookie, then navigates.
+  return continueToLogin(login.toString(), upstream.headers);
 }
 
 export { handleLogin } from "./login-page.ts";
@@ -48,15 +48,19 @@ export { handleLogin } from "./login-page.ts";
 export async function handleCallback(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
   assertSupabaseConfigured(env);
-  const resumed = await oauth.finishUpstream(request);
+  let resumed: Awaited<ReturnType<OAuthHelpers["finishUpstream"]>>;
+  try {
+    resumed = await oauth.finishUpstream(request);
+  } catch (error) {
+    if (error instanceof AuthorizationError) return upstreamFailure(error);
+    throw error;
+  }
   const form = await request.formData();
   const parsed = callbackSchema.safeParse({
     access_token: form.get("access_token"),
     refresh_token: form.get("refresh_token"),
   });
-  if (!parsed.success) {
-    return new Response("That sign-in could not be verified.", { status: 400, headers: { "cache-control": "no-store" } });
-  }
+  if (!parsed.success) return unverified(resumed.headers);
   let verified: { userId: string; expiresAt: number };
   try {
     verified = await verifySupabaseAccessToken(parsed.data.access_token, {
@@ -66,7 +70,7 @@ export async function handleCallback(request: Request, env: Env, oauth: OAuthHel
   } catch (error) {
     if (error instanceof AuthorizationError) throw error;
     console.error(JSON.stringify({ message: "supabase token rejected", error: error instanceof Error ? error.message : "error" }));
-    return new Response("That sign-in could not be verified.", { status: 400, headers: { "cache-control": "no-store" } });
+    return unverified(resumed.headers);
   }
   const props: AuthProps = {
     userId: verified.userId,
@@ -123,6 +127,73 @@ async function consentPage(details: ConsentDescription, handle: string): Promise
       </body>
     </html>`;
   return String(await page);
+}
+
+function continueToLogin(loginUrl: string, headers: Headers): Response {
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  headers.set("content-type", "text/html; charset=utf-8");
+  headers.set("cache-control", "no-store");
+  headers.set("referrer-policy", "no-referrer");
+  headers.set("content-security-policy", [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; "));
+  const href = escapeHtml(loginUrl);
+  const body = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="refresh" content="0;url=${href}" />
+  <title>Continue to Muse</title>
+</head>
+<body>
+  <p><a href="${href}">Continue to sign in</a></p>
+  <script nonce="${nonce}">location.replace(${scriptString(loginUrl)})</script>
+</body>
+</html>`;
+  return new Response(body, { status: 200, headers });
+}
+
+function upstreamFailure(error: AuthorizationError): Response {
+  return new Response(upstreamFailureMessage(error.description), {
+    status: 400,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+function upstreamFailureMessage(description: string): string {
+  if (description === "This authorization expired or was already used; start again") {
+    return "This sign-in expired or was already used. Sign-in links last 10 minutes. Close this tab and start again from the Muse connect card.";
+  }
+  if (description === "This authorization belongs to a different browser session; start again") {
+    return "This sign-in belongs to a different browser session. Close this tab and start again from the Muse connect card.";
+  }
+  if (description === "This authorization was not started in this browser; start again") return SIGN_IN_LINK_REJECTED;
+  return description;
+}
+
+function unverified(cleared: Headers): Response {
+  const headers = new Headers(cleared);
+  headers.set("cache-control", "no-store");
+  return new Response("That sign-in could not be verified.", { status: 400, headers });
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    const map: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+    return map[char] ?? char;
+  });
+}
+
+function scriptString(value: string): string {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (char) => {
+    const map: Record<string, string> = { "<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029" };
+    return map[char] ?? char;
+  });
 }
 
 function methodNotAllowed(): Response {

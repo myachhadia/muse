@@ -110,9 +110,10 @@ async function connect(clientId, email) {
     body: new URLSearchParams({ handle, decision: "approve", scope: "muse:write" }),
   });
   jar.store(approved);
-  const loginUrl = approved.headers.get("location");
+  const approvedHtml = await approved.text();
+  const loginUrl = /<a href="([^"]+)">Continue to sign in<\/a>/.exec(approvedHtml)?.[1]?.replaceAll("&amp;", "&");
   note(`${email} approve ${approved.status}`);
-  if (!loginUrl) throw new Error("approval did not redirect to sign-in");
+  if (approved.status !== 200 || !loginUrl) throw new Error("approval did not continue to sign-in");
   const login = await fetch(new URL(loginUrl, workerOrigin), { headers: { cookie: jar.header() } });
   jar.store(login);
   const loginHtml = await login.text();

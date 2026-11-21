@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import vm from "node:vm";
-import { handleLogin } from "../src/login-page.ts";
+import { OAuthAuthorizationServer } from "@cloudflare/workers-oauth-provider";
+import { handleAuthorize, handleCallback } from "../src/auth-pages.ts";
+import { handleLogin, SIGN_IN_LINK_REJECTED } from "../src/login-page.ts";
 
 const SUPABASE_URL = "https://example.supabase.co";
 const ANON_KEY = "test-anon-key-value";
@@ -197,6 +199,95 @@ describe("login page", () => {
     assert.equal(page.calls[0].url, `${SUPABASE_URL}/auth/v1/signup`);
     assertCallback(page, state, session);
   });
+
+  it("refuses the form when the upstream cookie is missing or does not match the state", async () => {
+    const state = "state-missing-cookie";
+    const missing = await loginResponse(state, null);
+    assert.equal(missing.status, 400);
+    const missingHtml = await missing.text();
+    assert.equal(missingHtml.includes("<form"), false);
+    assert.match(missingHtml, new RegExp(escapeRegExp(SIGN_IN_LINK_REJECTED)));
+    assert.equal(missing.headers.get("set-cookie"), null);
+
+    const hash = await sha256Hex(state);
+    const wrong = await loginResponse(state, `__Host-oauth-upstream-${hash.slice(0, 16)}=not-the-binding`);
+    assert.equal(wrong.status, 400);
+    assert.equal((await wrong.text()).includes("<form"), false);
+    assert.equal(wrong.headers.get("set-cookie"), null);
+  });
+
+  it("renders the form when the upstream cookie matches the state", async () => {
+    const response = await loginResponse("state-bound");
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /<form id="signin" method="post" action="\/login">/);
+    assert.match(html, /Finish signing in within 10 minutes\./);
+    assert.match(html, /Your password is sent only to Supabase\. Muse does not store it, place orders, or take payment\./);
+    assert.equal(response.headers.get("set-cookie"), null);
+  });
+});
+
+describe("oauth sign-in handoff", () => {
+  it("lets Allow set the upstream cookie on a document instead of a redirect", async () => {
+    const { approved, html, state } = await allowSignIn();
+    assert.equal(approved.status, 200);
+    assert.equal(approved.headers.get("location"), null);
+    assert.match(html, /http-equiv="refresh"/);
+    assert.match(html, /location\.replace\(/);
+    assert.match(html, /Continue to sign in/);
+    const hash = await sha256Hex(state);
+    const upstream = approved.headers.getSetCookie().find((line) => line.startsWith(`__Host-oauth-upstream-${hash.slice(0, 16)}=${hash}`));
+    assert.ok(upstream);
+    assert.match(upstream, /Path=\//);
+    assert.match(upstream, /Secure/);
+    assert.match(upstream, /HttpOnly/);
+    assert.match(upstream, /SameSite=Lax/);
+    assert.match(upstream, /Max-Age=600/);
+  });
+
+  it("rejects a callback with no upstream cookie", async () => {
+    const { env: oauthEnv, oauth, state } = await allowSignIn();
+    const response = await handleCallback(callbackRequest(state), oauthEnv, oauth);
+    assert.equal(response.status, 400);
+    assert.equal(await response.text(), SIGN_IN_LINK_REJECTED);
+  });
+
+  it("clears the upstream cookie when a bound callback presents a fake token", async () => {
+    const { env: oauthEnv, oauth, state, cookie } = await allowSignIn();
+    const response = await handleCallback(callbackRequest(state, cookie), oauthEnv, oauth);
+    assert.equal(response.status, 400);
+    assert.equal(await response.text(), "That sign-in could not be verified.");
+    const hash = await sha256Hex(state);
+    const cleared = response.headers.getSetCookie().find((line) => line.startsWith(`__Host-oauth-upstream-${hash.slice(0, 16)}=`));
+    assert.ok(cleared);
+    assert.match(cleared, /Max-Age=0/);
+  });
+
+  it("rejects a replay after the upstream transaction was consumed", async () => {
+    const { env: oauthEnv, oauth, state, cookie } = await allowSignIn();
+    const first = await handleCallback(callbackRequest(state, cookie), oauthEnv, oauth);
+    assert.equal(first.status, 400);
+    const replay = await handleCallback(callbackRequest(state, cookie), oauthEnv, oauth);
+    assert.equal(replay.status, 400);
+    const text = await replay.text();
+    assert.match(text, /expired or was already used/);
+    assert.match(text, /10 minutes/);
+    assert.equal(text === SIGN_IN_LINK_REJECTED, false);
+  });
+
+  it("tells a mismatched upstream cookie apart from an expired sign-in", async () => {
+    const { env: oauthEnv, oauth, state } = await allowSignIn();
+    const hash = await sha256Hex(state);
+    const response = await handleCallback(
+      callbackRequest(state, `__Host-oauth-upstream-${hash.slice(0, 16)}=${"ab".repeat(32)}`),
+      oauthEnv,
+      oauth,
+    );
+    assert.equal(response.status, 400);
+    const text = await response.text();
+    assert.match(text, /different browser session/);
+    assert.equal(text.includes("10 minutes"), false);
+  });
 });
 
 function tokens(): { access_token: string; refresh_token: string } {
@@ -209,10 +300,129 @@ async function loginHtml(state: string): Promise<string> {
   return response.text();
 }
 
-function loginResponse(state: string): Promise<Response> {
+function loginResponse(state: string, cookie?: string | null): Promise<Response> {
   const url = new URL(`${ORIGIN}/login`);
   url.searchParams.set("state", state);
-  return handleLogin(new Request(url), env);
+  return bindingCookie(state, cookie).then((value) => {
+    const headers = new Headers();
+    if (value) headers.set("cookie", value);
+    return handleLogin(new Request(url, { headers }), env);
+  });
+}
+
+function bindingCookie(state: string, cookie?: string | null): Promise<string | null> {
+  if (cookie === null) return Promise.resolve(null);
+  if (cookie) return Promise.resolve(cookie);
+  return sha256Hex(state).then((hash) => `__Host-oauth-upstream-${hash.slice(0, 16)}=${hash}`);
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const REDIRECT_URI = "http://127.0.0.1:9876/callback";
+
+interface MemoryKv {
+  get(key: string, options?: { type?: string }): Promise<unknown>;
+  put(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  list(options?: { prefix?: string }): Promise<{ keys: Array<{ name: string }>; list_complete: boolean }>;
+}
+
+function memoryKv(): MemoryKv {
+  const store = new Map<string, string>();
+  return {
+    async get(key, options) {
+      const value = store.get(key);
+      if (value === undefined) return null;
+      if (options?.type === "json") return JSON.parse(value) as unknown;
+      return value;
+    },
+    async put(key, value) {
+      store.set(key, value);
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+    async list(options) {
+      const keys = [...store.keys()]
+        .filter((name) => !options?.prefix || name.startsWith(options.prefix))
+        .map((name) => ({ name }));
+      return { keys, list_complete: true };
+    },
+  };
+}
+
+async function allowSignIn() {
+  const kv = memoryKv();
+  const oauthEnv = { ...env, OAUTH_KV: kv };
+  const oauth = new OAuthAuthorizationServer({
+    issuer: ORIGIN,
+    resources: [`${ORIGIN}/mcp`],
+    scopesSupported: ["muse:read", "muse:write", "offline_access"],
+    allowPrivateUseRedirectUris: true,
+  }).getOAuthApi(oauthEnv);
+  const client = await oauth.createClient({
+    clientName: "muse-test",
+    redirectUris: [REDIRECT_URI],
+    tokenEndpointAuthMethod: "none",
+    grantTypes: ["authorization_code", "refresh_token"],
+    responseTypes: ["code"],
+  });
+  const authorize = new URL("/authorize", ORIGIN);
+  authorize.searchParams.set("response_type", "code");
+  authorize.searchParams.set("client_id", client.clientId);
+  authorize.searchParams.set("redirect_uri", REDIRECT_URI);
+  authorize.searchParams.set("code_challenge", "a".repeat(43));
+  authorize.searchParams.set("code_challenge_method", "S256");
+  authorize.searchParams.set("resource", `${ORIGIN}/mcp`);
+  authorize.searchParams.set("state", "client-state");
+  authorize.searchParams.set("scope", "muse:read muse:write");
+  const consent = await handleAuthorize(new Request(authorize), oauthEnv, oauth);
+  assert.equal(consent.status, 200);
+  const handle = /name="handle" value="([^"]+)"/.exec(await consent.text())?.[1];
+  assert.ok(handle);
+  const approved = await handleAuthorize(new Request(`${ORIGIN}/authorize`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      cookie: cookieHeader(consent),
+    },
+    body: new URLSearchParams({ handle, decision: "approve", scope: "muse:write" }),
+  }), oauthEnv, oauth);
+  const html = await approved.text();
+  const href = /<a href="([^"]+)">Continue to sign in<\/a>/.exec(html)?.[1]?.replaceAll("&amp;", "&");
+  assert.ok(href);
+  const state = new URL(href).searchParams.get("state");
+  assert.ok(state);
+  return { env: oauthEnv, oauth, approved, html, state, cookie: cookieHeader(approved) };
+}
+
+function cookieHeader(response: Response): string {
+  return response.headers.getSetCookie()
+    .map((line) => line.split(";")[0]?.trim() ?? "")
+    .filter((pair) => pair.slice(pair.indexOf("=") + 1).length > 0)
+    .join("; ");
+}
+
+function callbackRequest(state: string, cookie?: string): Request {
+  const url = new URL("/callback", ORIGIN);
+  url.searchParams.set("state", state);
+  const headers = new Headers({ "content-type": "application/x-www-form-urlencoded" });
+  if (cookie) headers.set("cookie", cookie);
+  return new Request(url, {
+    method: "POST",
+    headers,
+    body: new URLSearchParams({
+      access_token: "a".repeat(24),
+      refresh_token: "r".repeat(16),
+    }),
+  });
 }
 
 function readConfig(html: string): { state: string; tokenUrl: string; signupUrl: string; anonKey: string } {

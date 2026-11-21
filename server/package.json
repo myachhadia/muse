@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --show-interactive-dev-session false",
-    "test": "node --import tsx --test test/*.test.ts",
+    "test": "node --import ./test/register-hooks.mjs --import tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "exercise": "node scripts/exercise-mcp.mjs",
     "cf-typegen": "wrangler types"

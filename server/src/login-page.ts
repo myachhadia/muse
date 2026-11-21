@@ -19,6 +19,7 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
   } catch {
     return new Response("Muse auth is not configured.", { status: 500, headers: { "cache-control": "no-store" } });
   }
+  if (!(await upstreamCookieMatches(request, state))) return expiredSignInLink();
   const nonce = crypto.randomUUID().replace(/-/g, "");
   const origin = new URL(env.SUPABASE_URL).origin;
   const headers = new Headers({
@@ -69,6 +70,7 @@ function loginPage(nonce: string, state: string, env: Env): string {
   <main>
     <h1 id="title">Sign in</h1>
     <p>Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.</p>
+    <p>Finish signing in within 10 minutes.</p>
     <form id="signin" method="post" action="/login">
       <label>Email <input id="email" type="email" autocomplete="username" required /></label>
       <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
@@ -210,4 +212,60 @@ function escapeHtml(value: string): string {
 
 function methodNotAllowed(): Response {
   return new Response("Method not allowed", { status: 405, headers: { "cache-control": "no-store" } });
+}
+
+export const SIGN_IN_LINK_REJECTED = "This sign-in link expired or was opened in a different browser. Close this tab and start again from the Muse connect card.";
+const UPSTREAM_COOKIE_PREFIX = "__Host-oauth-upstream-";
+
+function expiredSignInLink(): Response {
+  const page = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in to Muse</title>
+</head>
+<body>
+  <main>
+    <p>${SIGN_IN_LINK_REJECTED}</p>
+  </main>
+</body>
+</html>`;
+  return new Response(page, {
+    status: 400,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+    },
+  });
+}
+
+async function upstreamCookieMatches(request: Request, state: string): Promise<boolean> {
+  const hash = await sha256Hex(state);
+  const presented = readCookie(request, `${UPSTREAM_COOKIE_PREFIX}${hash.slice(0, 16)}`);
+  return presented !== undefined && timingSafeEqual(presented, hash);
+}
+
+function readCookie(request: Request, name: string): string | undefined {
+  const header = request.headers.get("cookie");
+  if (!header) return undefined;
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator === -1) continue;
+    if (part.slice(0, separator).trim() === name) return part.slice(separator + 1).trim();
+  }
+  return undefined;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let index = 0; index < a.length; index += 1) difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  return difference === 0;
 }
