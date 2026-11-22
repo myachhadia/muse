@@ -654,6 +654,46 @@ test("list state falls back before the image and read columns exist", async () =
   ]);
 });
 
+test("a save reason patches the latest save event", async () => {
+  const calls = [];
+  const storage = memoryStorage();
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      const target = new URL(url);
+      calls.push({ path: target.pathname + target.search, method: (init && init.method) || "GET", body: init && init.body });
+      if (target.pathname === "/auth/v1/token") {
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      if (target.pathname.endsWith("/feedback_events") && (!init || !init.method || init.method === "GET")) {
+        return jsonResponse(200, [{ id: "event-save" }]);
+      }
+      return jsonResponse(200, []);
+    },
+    storage,
+  });
+  await api.signIn("muse@example.com", PASSWORD);
+  await api.attachSaveReason({
+    item_id: "11111111-1111-4111-8111-111111111111",
+    reasons: ["Color", "Fabric"],
+    note: "The blue.",
+  });
+  const patch = calls.filter((call) => call.method === "PATCH")[0];
+  assert.equal(patch.path.includes("id=eq.event-save"), true);
+  assert.deepEqual(JSON.parse(patch.body), {
+    reason: "Color, Fabric. The blue.",
+    note: "The blue.",
+    reason_chips: ["Color", "Fabric"],
+  });
+});
+
 test("restore drops a stored password", () => {
   const storage = memoryStorage();
   storage.setItem(account.storageKey, JSON.stringify({

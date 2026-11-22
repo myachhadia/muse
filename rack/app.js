@@ -55,6 +55,7 @@
     ["brand", "Brand"],
     ["trendy", "Too trendy"]
   ];
+  var SAVE_REASONS = ["Fit", "Color", "Fabric", "Price", "Brand"];
   var BUY_REASONS = [
     "Love the color",
     "Great fit / flattering",
@@ -3319,9 +3320,11 @@
     var sizeInput = document.getElementById("purchase-size");
     var existingBuy = buying && mode === "edit-purchase" ? latestPurchaseEvent(id) : null;
     if (buying) title.textContent = "Why did you buy this?";
+    else if (mode === "save") title.textContent = "What do you like about it?";
     else title.textContent = mode === "love" ? "Love this because…" : (mode === "edit" ? "Edit reason" : "Why not?");
     document.getElementById("dismiss-name").textContent = piece.name;
     if (buying) label.textContent = "Anything else? (fit, size, how you'll wear it)";
+    else if (mode === "save") label.textContent = "What do you like about it?";
     else label.textContent = mode === "love" ? "Love this because…" : "Why not?";
     if (hint) {
       if (mode === "purchase" || mode === "mark") hint.textContent = "Optional. Save or skip records the purchase. It does not place an order.";
@@ -3330,6 +3333,8 @@
     }
     chips.hidden = mode === "love";
     if (sizeRow) sizeRow.hidden = !buying;
+    var saveBtn = document.getElementById("dismiss-save");
+    if (saveBtn) saveBtn.textContent = mode === "save" ? "Save reason" : "Save";
     chips.replaceChildren();
     if (buying) {
       var picked = existingBuy && Array.isArray(existingBuy.reasons) ? existingBuy.reasons : [];
@@ -3344,6 +3349,17 @@
       });
       if (sizeInput) sizeInput.value = existingBuy ? (existingBuy.size || "") : cardSize(piece);
       note.value = existingBuy && existingBuy.note ? existingBuy.note : "";
+    } else if (mode === "save") {
+      SAVE_REASONS.forEach(function (labelText) {
+        chips.appendChild(h("button", {
+          type: "button",
+          "data-action": "toggle-reason",
+          "data-value": labelText,
+          "aria-pressed": "false",
+          text: labelText
+        }));
+      });
+      note.value = "";
     } else if (mode !== "love") {
       var selected = mode === "edit" ? dismissReasons(state.dismissed[id]) : [];
       REASONS.forEach(function (row) {
@@ -3612,19 +3628,26 @@
     } else if (action === "close-filters") {
       document.getElementById("filters").close();
     } else if (action === "save") {
-      remember((state.saved[id] ? "Removed save " : "Saved ") + byId(id).name);
+      var savedPiece = byId(id);
+      if (!savedPiece) return;
       if (state.saved[id]) {
+        remember("Removed save " + savedPiece.name);
         delete state.saved[id];
         persist();
         syncSave(id, false);
-      } else {
-        state.saved[id] = true;
-        appendFeedback(id, "save", [], "");
-        syncSave(id, true);
+        say("Removed " + savedPiece.name + ".");
+        render();
+        if (ui.drawerId) fillDrawer();
+        return;
       }
-      say((state.saved[id] ? "Saved " : "Removed ") + byId(id).name + ".");
+      remember("Saved " + savedPiece.name);
+      state.saved[id] = true;
+      appendFeedback(id, "save", [], "");
+      syncSave(id, true);
+      say("Saved " + savedPiece.name + ".");
       render();
       if (ui.drawerId) fillDrawer();
+      openFeedbackSheet("save", id, document.querySelector("[data-action='save'][data-id='" + id + "']") || t);
     } else if (action === "ask-dismiss") {
       commitDismiss(id);
       openFeedbackSheet("note", id, t);
@@ -3864,6 +3887,13 @@
         } else {
           finishPurchase(mode, id, reasons, note, size);
         }
+        render();
+        if (ui.drawerId) fillDrawer();
+        return;
+      }
+      if (ui.feedbackMode === "save") {
+        document.getElementById("modal").close();
+        if (reasons.length || note) attachSaveReason(id, reasons, note);
         render();
         if (ui.drawerId) fillDrawer();
         return;
@@ -4239,6 +4269,7 @@
       check("no-queue-drawer", !document.querySelector("#drawer [data-action='queue']"));
       document.getElementById("drawer").close();
       document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey'] [data-action='save']").click();
+      document.querySelector("#modal [data-action='skip-feedback']").click();
       go("#store/saved");
       var savedDeal = document.querySelector("#grid [data-product='alo-accolade-quarter-zip-athletic-heather-grey']");
       check("markdown-saved", !!savedDeal && savedDeal.querySelector(".price").textContent === "$103" && savedDeal.querySelector(".price-was").textContent === "$148" && savedDeal.querySelector(".price-off").textContent === "-30%");
@@ -4468,6 +4499,7 @@
       check("feedback-reload", state.feedback["real-halo-tee"].fit === "right" && kept.feedback["real-halo-tee"].note.indexOf("Soft") === 0 && byId("real-halo-tee").price === 51 && String(byId("real-halo-tee").user_feedback || "").indexOf("Soft") === -1);
       document.getElementById("drawer").close();
       document.querySelector("[data-product='real-halo-tee'] [data-action='save']").click();
+      document.querySelector("#modal [data-action='skip-feedback']").click();
       check("undo-before-fade", !!state.saved["real-halo-tee"] && !!document.querySelector(".undo-bar"));
       expireUndo();
       check("undo-fades", !!state.saved["real-halo-tee"] && !state.undo && !document.querySelector(".undo-bar"));
@@ -4553,6 +4585,45 @@
       document.getElementById("dismiss-form").requestSubmit();
       var love = feedbackDocument().events.filter(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.note === "The waist is easy."; })[0];
       check("love-note", !!love && love.action === "save" && love.reasons.length === 0 && love.note === "The waist is easy." && love.product_snapshot.source === "reference");
+      go("#store/discover");
+      if (state.saved["real-sander-trouser"]) {
+        document.querySelector("[data-product='real-sander-trouser'] [data-action='save']").click();
+      }
+      document.querySelector("[data-product='real-sander-trouser'] [data-action='save']").click();
+      var saveChips = Array.prototype.map.call(document.querySelectorAll("#dismiss-chips button"), function (btn) { return btn.textContent; });
+      var sanderSaves = state.feedbackEvents.filter(function (ev) { return ev.product_id === "real-sander-trouser" && ev.action === "save"; });
+      check("save-sheet-card", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "What do you like about it?" && document.getElementById("dismiss-note-label").textContent === "What do you like about it?" && saveChips.join("|") === "Fit|Color|Fabric|Price|Brand" && document.getElementById("dismiss-save").textContent === "Save reason" && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Skip" && !!state.saved["real-sander-trouser"] && sanderSaves.length === 1 && sanderSaves[0].reasons.length === 0 && sanderSaves[0].note === "" && document.activeElement === document.getElementById("dismiss-note"));
+      document.querySelector("#dismiss-chips [data-value='Color']").click();
+      document.querySelector("#dismiss-chips [data-value='Fabric']").click();
+      document.getElementById("dismiss-note").value = "The blue.";
+      document.getElementById("dismiss-form").requestSubmit();
+      var sanderSaved = latestSaveEvent("real-sander-trouser");
+      go("#style");
+      var savedRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Saved") !== -1 && row.textContent.indexOf(byId("real-sander-trouser").name) !== -1;
+      })[0];
+      check("save-reason-card", !document.getElementById("modal").open && !!sanderSaved && sanderSaved.reasons.join("|") === "Color|Fabric" && sanderSaved.note === "The blue." && state.feedbackEvents.filter(function (ev) { return ev.product_id === "real-sander-trouser" && ev.action === "save"; }).length === 1 && !!savedRow && savedRow.textContent.indexOf("The blue.") !== -1 && savedRow.textContent.indexOf("Color") !== -1);
+      go("#store/discover");
+      document.querySelector("[data-product='real-alpine-vest'] [data-action='open']").click();
+      if (state.saved["real-alpine-vest"]) document.querySelector("#drawer [data-action='save']").click();
+      document.querySelector("#drawer [data-action='save']").click();
+      check("save-sheet-drawer", document.getElementById("drawer").open && document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "What do you like about it?" && document.querySelectorAll("#dismiss-chips button").length === 5 && !!state.saved["real-alpine-vest"]);
+      var trap = focusables(document.getElementById("modal"));
+      trap[trap.length - 1].focus();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      check("save-focus-trap", document.activeElement === trap[0]);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      var alpineSave = latestSaveEvent("real-alpine-vest");
+      go("#style");
+      var alpineSavedRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Saved") !== -1 && row.textContent.indexOf("Alpine") !== -1;
+      })[0];
+      check("save-skip", !document.getElementById("modal").open && !!state.saved["real-alpine-vest"] && !!alpineSave && alpineSave.reasons.length === 0 && alpineSave.note === "" && !alpineSavedRow);
+      go("#store/discover");
+      document.querySelector("[data-product='real-alpine-vest'] [data-action='open']").click();
+      document.querySelector("#drawer [data-action='save']").click();
+      check("unsave-no-prompt", !document.getElementById("modal").open && !state.saved["real-alpine-vest"]);
+      document.getElementById("drawer").close();
       document.querySelector("[data-product='real-maven-wideleg'] [data-action='save']").click();
       document.querySelector("[data-product='real-halo-tee'] [data-action='open']").click();
       check("one-purchase-in-drawer", document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "Purchased" && !document.querySelector("#drawer [data-action='ask-mark'], #drawer [data-action='not-purchased']") && text("#drawer").indexOf("Not purchased") === -1);
@@ -5156,18 +5227,60 @@
     };
   }
 
+  function latestSaveEvent(id) {
+    var events = state.feedbackEvents || [];
+    for (var i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i] && events[i].product_id === id && events[i].action === "save") return events[i];
+    }
+    return null;
+  }
+
+  function attachSaveReason(id, reasons, note) {
+    var target = latestSaveEvent(id);
+    if (target) {
+      target.reasons = (reasons || []).slice();
+      target.note = note || "";
+      persist();
+      scheduleFeedbackWrite();
+      updateSyncNote();
+    } else {
+      appendFeedback(id, "save", reasons, note);
+    }
+    syncSaveReason(id, reasons, note);
+    say("Reason saved.");
+  }
+
+  var saveWrites = {};
+
   function syncSave(id, on) {
     var p = byId(id);
     if (!p || !p.product_url) return;
     withAccount(function (api) {
+      var pending;
       if (on) {
-        return api.saveItem(pieceBody(p)).then(function (result) {
+        pending = api.saveItem(pieceBody(p)).then(function (result) {
           accountItemIds[id] = result.item.id;
+          return result.item.id;
         });
+      } else {
+        var itemId = accountItemIds[id];
+        pending = itemId ? api.unsaveItem({ item_id: itemId }).then(function () { return itemId; }) : Promise.resolve(null);
       }
-      var itemId = accountItemIds[id];
-      if (!itemId) return Promise.resolve();
-      return api.unsaveItem({ item_id: itemId });
+      saveWrites[id] = pending.catch(function (error) { throw error; });
+      return pending;
+    });
+  }
+
+  function syncSaveReason(id, reasons, note) {
+    var p = byId(id);
+    if (!p || !p.product_url || (!(reasons && reasons.length) && !note)) return;
+    withAccount(function (api) {
+      var ready = saveWrites[id] || (accountItemIds[id] ? Promise.resolve(accountItemIds[id]) : Promise.resolve(null));
+      return ready.then(function (itemId) {
+        var idToUse = itemId || accountItemIds[id];
+        if (!idToUse) return null;
+        return api.attachSaveReason({ item_id: idToUse, reasons: reasons, note: note });
+      });
     });
   }
 

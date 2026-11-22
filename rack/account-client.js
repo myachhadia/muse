@@ -626,6 +626,26 @@
           });
         });
       },
+      attachSaveReason: function (input) {
+        input = input || {};
+        var itemId = input.item_id;
+        if (!itemId) return Promise.reject(new Error("item"));
+        var note = String(input.note || "").trim();
+        var reasons = reasonChips(input.reasons);
+        var reason = [reasons.join(", "), note].filter(Boolean).join(". ");
+        if (reason.length > 500) reason = reason.slice(0, 500);
+        return rest("feedback_events?select=id&item_id=eq." + encodeURIComponent(itemId) + "&action=eq.save&order=created_at.desc&limit=1").then(function (rows) {
+          var body = { reason: reason, note: note, reason_chips: reasons };
+          if (rows && rows[0]) {
+            return rest("feedback_events?id=eq." + encodeURIComponent(rows[0].id), {
+              method: "PATCH",
+              body: body,
+              prefer: "return=minimal"
+            });
+          }
+          return postEvent(itemId, "save", reason, note, reasons);
+        });
+      },
       unsaveItem: function (input) {
         var itemId = input && input.item_id;
         if (!itemId) return Promise.reject(new Error("item"));
