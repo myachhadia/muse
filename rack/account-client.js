@@ -649,6 +649,17 @@
           });
         });
       },
+      updateContext: function (id, note) {
+        var text = String(note || "").replace(/\s+/g, " ").trim();
+        if (!id || !text || text.length > 500 || /[<>]/.test(text)) return Promise.reject(new Error("context"));
+        return ensureSession().then(function () {
+          return rest("feedback_events?id=eq." + encodeURIComponent(id), {
+            method: "PATCH",
+            body: { note: text },
+            prefer: "return=minimal"
+          });
+        });
+      },
       addContext: function (note) {
         var text = String(note || "").replace(/\s+/g, " ").trim();
         if (!text || text.length > 500) return Promise.reject(new Error("context"));

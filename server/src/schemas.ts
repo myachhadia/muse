@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory } from "./categories.ts";
 
 const httpUrl = z
   .string()
@@ -19,6 +20,17 @@ export const moneySchema = z.object({
 });
 
 export const labelSchema = z.string().trim().min(1).max(80);
+
+export const categorySchema = z.string().trim().min(1).max(80).transform((value, ctx) => {
+  const canonical = canonicalCategory(value);
+  if (!canonical) {
+    ctx.addIssue({ code: "custom", message: `category must be one of: ${CATEGORY_LIST}` });
+    return z.NEVER;
+  }
+  return canonical;
+});
+
+const subcategorySchema = z.string().trim().min(1).max(80).nullable().optional();
 
 export const tasteSummarySchema = z.object({
   summary: z.string().trim().max(2000),
@@ -45,9 +57,12 @@ export const saveItemSchema = z.object({
   image_url: httpUrl.nullable().optional(),
   image_urls: z.array(httpsUrl).max(8).optional(),
   brand_name: labelSchema.nullable().optional(),
-  category: labelSchema.nullable().optional(),
-  subcategory: labelSchema.nullable().optional(),
-});
+  category: categorySchema.nullable().optional(),
+  subcategory: subcategorySchema,
+}).transform((value) => ({
+  ...value,
+  subcategory: storedSubcategory(value.category ?? null, value.subcategory),
+}));
 
 const reasonChip = z.string().trim().min(1).max(80);
 
@@ -76,16 +91,26 @@ export const recommendationItemSchema = z.object({
   price: moneySchema.nullable().optional(),
   image_url: httpUrl.nullable().optional(),
   image_urls: z.array(httpsUrl).max(8).optional(),
-  category: labelSchema,
-  subcategory: labelSchema.nullable().optional(),
+  category: categorySchema,
+  subcategory: subcategorySchema,
   why_picked: z.string().trim().min(1).max(500),
   source: z.string().trim().min(1).max(120),
   expires_at: isoTimestamp.nullable().optional(),
 });
 
 export const addRecommendationsSchema = z.object({
-  items: z.array(recommendationItemSchema).min(1).max(25),
+  items: z.array(recommendationItemSchema.transform((item) => ({
+    ...item,
+    subcategory: storedSubcategory(item.category, item.subcategory),
+  }))).min(1).max(25),
 });
+
+function storedSubcategory(category: string | null, subcategory: string | null | undefined): string | null | undefined {
+  if (subcategory === undefined) return undefined;
+  if (subcategory == null || subcategory === "") return null;
+  if (!category) return subcategory;
+  return canonicalSubcategory(category, subcategory) ?? subcategory;
+}
 
 export const clearRecommendationsSchema = z.object({});
 
