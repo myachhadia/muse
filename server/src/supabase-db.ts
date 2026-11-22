@@ -28,6 +28,7 @@ interface ItemRow {
   price_amount: string | number | null;
   price_currency: string | null;
   image_url: string | null;
+  image_urls?: string[] | null;
   brand_name: string | null;
   category?: string | null;
   why_picked?: string | null;
@@ -44,10 +45,11 @@ interface FeedbackRow {
   note: string;
   reason_chips: string[] | null;
   created_at: string;
+  agent_read_at?: string | null;
 }
 
 const itemSelect =
-  "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
+  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
 
 const feedbackSelect = "id,item_id,action,reason,note,reason_chips,created_at";
 
@@ -62,7 +64,7 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
   const base = options.supabaseUrl.replace(/\/$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
 
-  async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}): Promise<T> {
+  async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}, allowImageFallback = true): Promise<T> {
     const headers = new Headers();
     headers.set("apikey", options.anonKey);
     headers.set("authorization", `Bearer ${options.accessToken}`);
@@ -89,6 +91,18 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
         }
       }
       console.error(JSON.stringify({ message: "supabase query failed", status: response.status, code }));
+      if (
+        allowImageFallback &&
+        (code === "PGRST204" || code === "42703") &&
+        (path.includes(",image_urls") || (init.body && typeof init.body === "object" && init.body !== null && "image_urls" in init.body))
+      ) {
+        const nextPath = path.replace(",image_urls", "");
+        const nextBody =
+          init.body && typeof init.body === "object" && init.body !== null
+            ? Object.fromEntries(Object.entries(init.body as Record<string, unknown>).filter(([key]) => key !== "image_urls"))
+            : init.body;
+        return rest(nextPath, { ...init, body: nextBody }, false);
+      }
       throw new QueryError(response.status, code);
     }
     return (text ? JSON.parse(text) : null) as T;
@@ -205,12 +219,59 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
       });
       return toFeedback(one(rows));
     },
-    async listFeedbackEvents(since) {
+    async listFeedbackEvents(since, unreadOnly = false) {
       const sinceFilter = since ? `&created_at=gt.${encodeURIComponent(since)}` : "";
-      const rows = await rest<FeedbackRow[]>(
-        `feedback_events?select=${feedbackSelect}&order=created_at.asc${sinceFilter}&limit=101`,
+      const unread = unreadOnly ? "&agent_read_at=is.null" : "";
+      const select = unreadOnly ? `${feedbackSelect},agent_read_at` : feedbackSelect;
+      try {
+        const rows = await rest<FeedbackRow[]>(
+          `feedback_events?select=${select}&order=created_at.asc${sinceFilter}${unread}&limit=101`,
+        );
+        return rows.map(toFeedback);
+      } catch (error) {
+        if (!unreadOnly || !(error instanceof QueryError)) throw error;
+        const rows = await rest<FeedbackRow[]>(
+          `feedback_events?select=${feedbackSelect}&order=created_at.asc${sinceFilter}&limit=101`,
+        );
+        return rows.map(toFeedback);
+      }
+    },
+    async markFeedbackLearned(input) {
+      const filters = ["agent_read_at=is.null"];
+      if (input.ids?.length) filters.push(`id=in.(${input.ids.join(",")})`);
+      if (input.until) filters.push(`created_at=lte.${encodeURIComponent(input.until)}`);
+      const found = await rest<{ id: string; item_id: string }[]>(
+        `feedback_events?select=id,item_id&${filters.join("&")}&limit=100`,
       );
-      return rows.map(toFeedback);
+      if (!found.length) return { marked: 0, event_ids: [], item_ids: [], learned_at: null };
+      const ids = found.map((row) => row.id);
+      const patched = await rest<{ id: string; item_id: string }[]>(
+        `feedback_events?id=in.(${ids.join(",")})&agent_read_at=is.null`,
+        {
+          method: "PATCH",
+          body: { agent_read_at: input.learnedAt },
+          prefer: "return=representation",
+        },
+      );
+      if (!patched.length) return { marked: 0, event_ids: [], item_ids: [], learned_at: null };
+      const eventIds = patched.map((row) => row.id);
+      const itemIds = patched.map((row) => row.item_id);
+      await rest("learning_batches", {
+        body: {
+          learned_at: input.learnedAt,
+          event_count: eventIds.length,
+          event_ids: eventIds,
+          item_ids: itemIds,
+        },
+        prefer: "return=minimal",
+      });
+      return { marked: eventIds.length, event_ids: eventIds, item_ids: itemIds, learned_at: input.learnedAt };
+    },
+    async latestLearningBatch() {
+      const rows = await rest<{ learned_at: string; event_count: number; event_ids: string[]; item_ids: string[] }[]>(
+        "learning_batches?select=learned_at,event_count,event_ids,item_ids&order=learned_at.desc&limit=1",
+      );
+      return rows[0] ?? null;
     },
     listSaves() {
       return rest<{ item_id: string; created_at: string }[]>("saves?select=item_id,created_at");
@@ -304,6 +365,7 @@ function itemBody(input: NewItem): Record<string, unknown> {
     url: input.url,
     title: input.title,
     image_url: input.image_url,
+    ...(input.image_urls ? { image_urls: input.image_urls } : {}),
     brand_name: input.brand_name,
     category: null,
     why_picked: null,
@@ -320,6 +382,7 @@ function recommendationBody(input: RecommendationWrite): Record<string, unknown>
     url: input.url,
     title: input.title,
     image_url: input.image_url,
+    image_urls: input.image_urls,
     brand_name: input.brand_name,
     category: input.category,
     why_picked: input.why_picked,
@@ -333,6 +396,7 @@ function patchBody(patch: ItemPatch): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   if (patch.title !== undefined) body.title = patch.title;
   if (patch.image_url !== undefined) body.image_url = patch.image_url;
+  if (patch.image_urls !== undefined) body.image_urls = patch.image_urls;
   if (patch.brand_name !== undefined) body.brand_name = patch.brand_name;
   if (patch.price !== undefined) Object.assign(body, priceColumns(patch.price));
   return body;
@@ -366,6 +430,7 @@ function toItem(row: ItemRow): UserItem {
     title: row.title,
     price,
     image_url: row.image_url,
+    image_urls: Array.isArray(row.image_urls) ? row.image_urls.filter((url) => typeof url === "string") : [],
     brand_name: row.brand_name,
     category: row.category ?? null,
     why_picked: row.why_picked ?? null,
@@ -384,5 +449,6 @@ function toFeedback(row: FeedbackRow): FeedbackEvent {
     reasons: Array.isArray(row.reason_chips) ? row.reason_chips : [],
     note: row.note ?? "",
     created_at: row.created_at,
+    agent_read_at: row.agent_read_at ?? null,
   };
 }

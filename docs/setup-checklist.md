@@ -100,3 +100,6 @@ Checked 2026-11-20.
 - Durable Objects were skipped, so there is no duration charge.
 - Magic link, social login, Stripe, and affiliate feeds are not built. Stripe and affiliate feeds are seams only.
 - A purchase record is an approval note. It does not place an order or take payment.
+- Run these two SQL files in Supabase, in this order, then redeploy `muse-mcp`. The rack (`muse-app`) also needs a rebuild and redeploy so the Style tab and extra photos show. Until the SQL is applied, the rack still loads: it shows every reason and one photo from `image_url`.
+  1. `supabase/migrations/20261122200000_feedback_reads.sql` adds `feedback_events.agent_read_at` and `public.learning_batches`. Row level security stays owner-only.
+  2. `supabase/migrations/20261122210000_item_image_urls.sql` adds `items.image_urls` (https links only, at most 8). Row level security on `items` is unchanged. Muse stores the URLs and does not download the files.

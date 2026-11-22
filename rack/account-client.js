@@ -7,7 +7,9 @@
   var CONFIRM_EMAIL = "Check your email to confirm, then sign in here";
   var REFRESH_SKEW_MS = 60000;
   var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
+  var ITEM_SELECT_IMAGES = ITEM_SELECT.replace("image_url,", "image_url,image_urls,");
   var EVENT_SELECT = "id,item_id,action,reason,note,reason_chips,created_at";
+  var EVENT_SELECT_READS = EVENT_SELECT.replace("created_at", "created_at,agent_read_at");
 
   function paymentProvider() {
     return null;
@@ -106,6 +108,7 @@
       title: row.title,
       price: price,
       image_url: row.image_url || null,
+      image_urls: httpsImageUrls(row.image_urls),
       brand_name: row.brand_name || null,
       category: row.category || null,
       why_picked: row.why_picked || null,
@@ -137,8 +140,37 @@
     });
   }
 
+  function httpsImageUrls(values) {
+    var urls = [];
+    (Array.isArray(values) ? values : []).forEach(function (value) {
+      if (typeof value !== "string" || urls.length >= 8) return;
+      try {
+        var parsed = new URL(value);
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password) return;
+        var text = parsed.toString();
+        if (text.length > 2000 || urls.indexOf(text) !== -1) return;
+        urls.push(text);
+      } catch (error) {}
+    });
+    return urls;
+  }
+
+  function recommendationShots(item) {
+    var urls = [];
+    function push(url) {
+      if (!url || urls.indexOf(url) !== -1 || urls.length >= 8) return;
+      urls.push(url);
+    }
+    httpsImageUrls(item.image_url ? [item.image_url] : []).forEach(push);
+    httpsImageUrls(item.image_urls).forEach(push);
+    return urls.map(function (url) {
+      return { url: url, alt: item.title, rights: "Image URL from the recommendation." };
+    });
+  }
+
   function recommendationPiece(item) {
     var price = item.price ? Number(item.price.amount) : null;
+    var shots = recommendationShots(item);
     return {
       id: item.id,
       name: item.title,
@@ -148,7 +180,8 @@
       price: isFinite(price) ? price : null,
       currency: item.price ? item.price.currency : "USD",
       image: null,
-      remote_image: item.image_url ? { url: item.image_url, alt: item.title, rights: "Image URL from the recommendation." } : null,
+      remote_image: shots[0] || null,
+      remote_images: shots,
       relationship: "bot_recommendation",
       source: "bot",
       external_id: null,
@@ -703,21 +736,53 @@
         });
       },
       listState: function () {
+        function items() {
+          return rest("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc").catch(function () {
+            return rest("items?select=" + ITEM_SELECT + "&order=created_at.desc");
+          });
+        }
+        function events() {
+          return rest("feedback_events?select=" + EVENT_SELECT_READS + "&order=created_at.asc").then(function (rows) {
+            return { rows: rows || [], reads: true };
+          }, function () {
+            return rest("feedback_events?select=" + EVENT_SELECT + "&order=created_at.asc").then(function (rows) {
+              return { rows: rows || [], reads: false };
+            }, function () {
+              return { rows: [], reads: false };
+            });
+          });
+        }
         return Promise.all([
-          rest("items?select=" + ITEM_SELECT + "&order=created_at.desc"),
+          items(),
           rest("saves?select=item_id,created_at"),
           rest("dismissals?select=id,item_id,reason,created_at"),
           rest("purchase_records?select=id,item_id,note,recorded_at,kind&order=recorded_at.desc"),
           rest("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc"),
-          rest("feedback_events?select=" + EVENT_SELECT + "&order=created_at.asc")
+          events(),
+          rest("profiles?select=taste_summary,updated_at").then(function (rows) {
+            return rows || [];
+          }, function () {
+            return [];
+          }),
+          rest("learning_batches?select=learned_at,event_count,event_ids,item_ids&order=learned_at.desc&limit=1").then(function (rows) {
+            return rows || [];
+          }, function () {
+            return [];
+          })
         ]).then(function (rows) {
+          var profile = rows[6] && rows[6][0];
+          var eventPack = rows[5] || { rows: [], reads: false };
+          var batch = eventPack.reads === true ? (rows[7] && rows[7][0]) || null : null;
           return {
             items: (rows[0] || []).map(toItem),
             saves: rows[1] || [],
             dismissals: rows[2] || [],
             purchases: rows[3] || [],
             closet: rows[4] || [],
-            events: (rows[5] || []).map(function (row) {
+            taste_summary: profile && typeof profile.taste_summary === "string" ? profile.taste_summary : "",
+            style_reads: eventPack.reads === true,
+            learning_batch: batch,
+            events: (eventPack.rows || []).map(function (row) {
               return {
                 id: row.id,
                 item_id: row.item_id,
@@ -725,7 +790,8 @@
                 reason: row.reason || "",
                 note: row.note || "",
                 reason_chips: Array.isArray(row.reason_chips) ? row.reason_chips : [],
-                created_at: row.created_at
+                created_at: row.created_at,
+                agent_read_at: row.agent_read_at || null
               };
             })
           };

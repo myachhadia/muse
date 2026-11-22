@@ -21,6 +21,8 @@ export interface UserItem {
   /** Null means the price is unknown. */
   price: Money | null;
   image_url: string | null;
+  /** Extra https retailer angles. The first is the primary when image_url is one of them. */
+  image_urls?: string[];
   brand_name: string | null;
   category: string | null;
   why_picked: string | null;
@@ -60,6 +62,8 @@ export interface FeedbackEvent {
   reasons: string[];
   note: string;
   created_at: string;
+  /** Null until the person's bot marks this reaction learned. */
+  agent_read_at?: string | null;
 }
 
 export interface Brand {

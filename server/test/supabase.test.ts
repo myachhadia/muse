@@ -186,6 +186,57 @@ describe("postgrest client", () => {
     assert.equal(body.price_amount, null);
     assert.equal(body.external_id, null);
   });
+
+  it("retries a recommendation without image_urls when that column is missing", async () => {
+    const bodies: string[] = [];
+    let calls = 0;
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      fetchImpl: async (_input, init) => {
+        calls += 1;
+        const body = typeof init?.body === "string" ? init.body : "";
+        bodies.push(body);
+        if (calls === 1) {
+          return new Response(JSON.stringify({ code: "PGRST204", message: "column image_urls does not exist" }), { status: 400 });
+        }
+        return new Response(JSON.stringify([{
+          id: "33333333-3333-4333-8333-333333333333",
+          source: "bot",
+          external_id: null,
+          url: "https://shop.example/tee",
+          title: "Tee",
+          price_amount: null,
+          price_currency: null,
+          image_url: "https://cdn.example/front.jpg",
+          brand_name: "Vuori",
+          category: "Tops",
+          why_picked: "Color.",
+          recommendation_source: "nightly",
+          expires_at: null,
+          created_at: "2026-11-20T00:00:00.000Z",
+        }]), { status: 201 });
+      },
+    });
+    const item = await db.insertRecommendation({
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg", "https://cdn.example/side.jpg"],
+      brand_name: "Vuori",
+      category: "Tops",
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+    });
+    assert.equal(calls, 2);
+    assert.match(bodies[0] ?? "", /image_urls/);
+    assert.equal(JSON.parse(bodies[1] ?? "{}").image_urls, undefined);
+    assert.equal(item.image_url, "https://cdn.example/front.jpg");
+    assert.deepEqual(item.image_urls, []);
+  });
 });
 
 async function signHs256(claims: { role: string; sub: string }): Promise<string> {

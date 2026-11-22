@@ -82,10 +82,12 @@ export async function removeStyle(db: UserDb, name: string): Promise<{ removed: 
 
 export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item: UserItem; saved: true }> {
   const existing = await db.findItemByUrl(input.url);
+  const images = storedImages(input, existing);
   const item = existing
     ? await db.updateItem(existing.id, {
         title: input.title,
-        image_url: input.image_url,
+        image_url: images.image_url,
+        image_urls: images.image_urls,
         brand_name: input.brand_name,
         price: input.price,
       })
@@ -93,7 +95,8 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         url: input.url,
         title: input.title,
         price: input.price ?? null,
-        image_url: input.image_url ?? null,
+        image_url: images.image_url,
+        image_urls: images.image_urls,
         brand_name: input.brand_name ?? null,
       });
   await db.insertSave(item.id);
@@ -182,6 +185,13 @@ export async function addRecommendations(
   return { items };
 }
 
+export async function markFeedbackLearned(
+  db: UserDb,
+  input: { ids?: string[]; until?: string },
+): Promise<{ marked: number; event_ids: string[]; item_ids: string[]; learned_at: string | null }> {
+  return db.markFeedbackLearned({ ...input, learnedAt: new Date().toISOString() });
+}
+
 export async function clearRecommendations(db: UserDb): Promise<{ cleared: number }> {
   const cleared = await db.clearRecommendations(new Date().toISOString());
   return { cleared };
@@ -189,7 +199,7 @@ export async function clearRecommendations(db: UserDb): Promise<{ cleared: numbe
 
 export async function listFeedback(
   db: UserDb,
-  since?: string,
+  sinceOrOptions?: string | { since?: string; unreadOnly?: boolean },
 ): Promise<{
   cursor: string | null;
   has_more: boolean;
@@ -201,12 +211,19 @@ export async function listFeedback(
     price: Money | null;
   })[];
 }> {
-  const [events, items] = await Promise.all([db.listFeedbackEvents(since ?? null), db.listItems()]);
+  const options =
+    typeof sinceOrOptions === "string" || sinceOrOptions == null
+      ? { since: sinceOrOptions ?? undefined, unreadOnly: false }
+      : sinceOrOptions;
+  const [events, items] = await Promise.all([
+    db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true),
+    db.listItems(),
+  ]);
   const byId = new Map(items.map((item) => [item.id, item]));
   const page = events.slice(0, 100);
   const last = page[page.length - 1];
   return {
-    cursor: last?.created_at ?? since ?? null,
+    cursor: last?.created_at ?? options.since ?? null,
     has_more: events.length > 100,
     events: page.map((event) => {
       const item = byId.get(event.item_id);
@@ -332,17 +349,59 @@ function sortByName<T extends { name: string }>(rows: T[]): T[] {
 
 function recommendationWrite(input: RecommendationItemInput, existing: UserItem | null): RecommendationWrite {
   const price = input.price === undefined ? (existing?.price ?? null) : input.price;
+  const images = storedImages(input, existing);
   return {
     url: input.url,
     title: input.title,
     price,
-    image_url: input.image_url === undefined ? (existing?.image_url ?? null) : input.image_url,
+    image_url: images.image_url,
+    image_urls: images.image_urls,
     brand_name: input.brand === undefined ? (existing?.brand_name ?? null) : normalizeLabelOrNull(input.brand),
     category: normalizeLabel(input.category),
     why_picked: input.why_picked.trim(),
     recommendation_source: input.source.trim(),
     expires_at: input.expires_at === undefined ? null : input.expires_at,
   };
+}
+
+export function normalizeImageList(
+  primary: string | null | undefined,
+  extras: string[] | null | undefined,
+): { image_url: string | null; image_urls: string[] } {
+  const urls: string[] = [];
+  const push = (value: string | null | undefined) => {
+    if (!value) return;
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      return;
+    }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return;
+    const text = parsed.toString();
+    if (text.length > 2000 || urls.includes(text) || urls.length >= 8) return;
+    urls.push(text);
+  };
+  push(primary);
+  for (const url of extras ?? []) push(url);
+  const image_url = primary === undefined ? (urls[0] ?? null) : primary || urls[0] || null;
+  return { image_url, image_urls: urls };
+}
+
+function storedImages(
+  input: { image_url?: string | null; image_urls?: string[] },
+  existing: UserItem | null,
+): { image_url: string | null; image_urls: string[] } {
+  if (input.image_url === undefined && input.image_urls === undefined) {
+    return {
+      image_url: existing?.image_url ?? null,
+      image_urls: existing?.image_urls ?? [],
+    };
+  }
+  return normalizeImageList(
+    input.image_url === undefined ? existing?.image_url : input.image_url,
+    input.image_urls === undefined ? existing?.image_urls : input.image_urls,
+  );
 }
 
 function normalizeLabelOrNull(value: string | null): string | null {

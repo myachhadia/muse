@@ -127,6 +127,9 @@
       showPurchased: false,
       feedback: {},
       feedbackEvents: [],
+      styleSummary: "",
+      styleReadsAvailable: false,
+      learningBatch: null,
       lastScanAt: null,
       visits: [],
       bag: [],
@@ -926,8 +929,9 @@
     });
     var last = h("p", { id: "last-scan", class: "meta", text: state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "" });
     if (isHosted()) {
-      row.append(refresh, last);
-      return row;
+      var paused = h("div", { class: "scan-row", id: "scan-row" });
+      paused.hidden = true;
+      return paused;
     }
     var btn = h("button", {
       type: "button",
@@ -944,7 +948,31 @@
   }
 
   function syncScanRow() {
-    var btn = document.querySelector("[data-action='open-scan']");
+    var sticky = document.querySelector(".retail-sticky");
+    if (!sticky || sticky.querySelector(".check-bar")) return;
+    var row = sticky.querySelector(".scan-row");
+    var hosted = isHosted();
+    if (hosted) {
+      if (!row || !row.hidden) {
+        var paused = scanRow();
+        if (row) row.replaceWith(paused);
+        else {
+          var cats = document.getElementById("cat-nav");
+          if (cats) cats.before(paused);
+        }
+      }
+      return;
+    }
+    if (!row || row.hidden || !row.querySelector("[data-action='open-scan']")) {
+      var fresh = scanRow();
+      if (row) row.replaceWith(fresh);
+      else {
+        var nav = document.getElementById("cat-nav");
+        if (nav) nav.before(fresh);
+      }
+      row = fresh;
+    }
+    var btn = row.querySelector("[data-action='open-scan']");
     if (btn) {
       var ready = scanReady();
       var tip = scanTip();
@@ -952,7 +980,7 @@
       btn.title = tip;
       if (btn.parentElement) btn.parentElement.title = tip;
     }
-    var line = document.getElementById("last-scan");
+    var line = row.querySelector("#last-scan");
     if (line) line.textContent = state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "";
   }
 
@@ -1828,6 +1856,7 @@
     if (view === "queue") return { view: "saved", category: "All", subcategory: "" };
     if (view === "history" || view === "scenarios") return { view: "discover", category: "All", subcategory: "" };
     if (view === "purchased") return { view: "closet", category: "All", subcategory: "" };
+    if (view === "dismissed") return { view: "style", category: "All", subcategory: "" };
     if (view !== "discover") return { view: view, category: "All", subcategory: "" };
     var entry = parts[1] ? categoryBySlug(parts[1]) : null;
     if (!entry) return { view: "discover", category: "All", subcategory: "" };
@@ -2118,7 +2147,8 @@
       discover: "The Rack",
       saved: "Saved",
       purchased: "Purchased",
-      dismissed: "Dismissed",
+      dismissed: "Style",
+      style: "Style",
       closet: "Closet",
       bag: "Bag",
       delivery: "Delivery",
@@ -2158,28 +2188,181 @@
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       return gridView(visibleProducts(), emptyCopy());
     }
-    if (currentView === "dismissed") return dismissedView();
+    if (currentView === "style" || currentView === "dismissed") return styleView();
     if (currentView === "closet") return closetView();
     return gridView(visibleProducts(), emptyCopy());
   }
 
-  function dismissedView() {
-    var wrap = h("div");
-    wrap.appendChild(h("h1", { class: "store-title", text: "Dismissed" }));
-    var ids = Object.keys(state.dismissed);
-    if (!ids.length) wrap.appendChild(h("p", { text: "Nothing dismissed." }));
-    ids.forEach(function (id) {
-      var p = byId(id);
-      if (!p) return;
-      var row = h("div", { class: "list-block" });
-      row.appendChild(thumb(id, imageAlt(p)));
-      var body = h("div");
-      body.append(h("p", { class: "retailer", text: p.source_name }), h("h2", { class: "product-name", text: p.name }));
-      body.appendChild(h("p", { class: "meta", text: "Reason · " + dismissSummary(state.dismissed[id]) }));
-      body.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": id, text: "Edit reason" }));
-      body.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": id, text: "Restore" }));
-      row.appendChild(body);
-      wrap.appendChild(row);
+  function learnedWhen(iso) {
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return iso;
+    var day = date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    var time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    return day + " at " + time;
+  }
+
+  function styleStamp(id, pred) {
+    var found = "";
+    styleSignalPool().forEach(function (ev) {
+      if (!ev || (ev.product_id || ev.item_id) !== id || !pred(ev)) return;
+      found = ev.at || ev.timestamp || ev.created_at || found;
+    });
+    return found;
+  }
+
+  function styleLink(parent, title, url) {
+    if (url && safeStoreUrl(url)) {
+      parent.appendChild(h("a", {
+        class: "style-title",
+        href: url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: title
+      }));
+      return;
+    }
+    parent.appendChild(h("p", { class: "style-title", text: title }));
+  }
+
+  function styleReadsOn() {
+    return state.styleReadsAvailable === true;
+  }
+
+  function signalRead(ev) {
+    return styleReadsOn() && !!(ev && ev.agent_read_at);
+  }
+
+  function styleSignalPool() {
+    return styleReadsOn() && Array.isArray(state.accountEvents) ? state.accountEvents : (state.feedbackEvents || []);
+  }
+
+  function dismissalWasRead(id) {
+    if (!styleReadsOn()) return false;
+    var latest = null;
+    styleSignalPool().forEach(function (ev) {
+      if (!ev) return;
+      if ((ev.product_id || ev.item_id) === id && ev.action === "dismiss") latest = ev;
+    });
+    return !!(latest && latest.agent_read_at);
+  }
+
+  function styleRows() {
+    var rows = [];
+    var accountSignals = styleReadsOn() && Array.isArray(state.accountEvents);
+    Object.keys(state.dismissed || {}).forEach(function (id) {
+      var piece = byId(id);
+      var reason = dismissSummary(state.dismissed[id]);
+      if (dismissalWasRead(id)) return;
+      rows.push({
+        id: id,
+        kind: "Dismissed",
+        title: piece && piece.name ? piece.name : "Piece",
+        url: piece && piece.product_url ? piece.product_url : "",
+        reason: reason,
+        at: styleStamp(id, function (ev) { return ev.action === "dismiss"; }),
+        restore: true
+      });
+    });
+    styleSignalPool().forEach(function (ev) {
+      if (!ev) return;
+      var productId = ev.product_id || ev.item_id;
+      if (ev.type === "purchase" || (accountSignals && ev.action === "purchase")) {
+        if (signalRead(ev)) return;
+        if (accountSignals && !ev.note && !(ev.reason_chips && ev.reason_chips.length) && !ev.reason) return;
+        var bought = byId(productId);
+        var parts = (ev.reasons || ev.reason_chips || []).slice();
+        if (ev.reason) parts.push(ev.reason);
+        if (ev.note) parts.push(ev.note);
+        rows.push({
+          id: productId,
+          kind: "Bought",
+          title: ev.title || (bought && bought.name) || "Piece",
+          url: (bought && bought.product_url) || ev.url || "",
+          reason: parts.filter(Boolean).join(". ") || "No reason given",
+          at: ev.timestamp || ev.created_at || "",
+          restore: false
+        });
+        return;
+      }
+      if (ev.action === "save" && ((ev.reasons && ev.reasons.length) || (ev.reason_chips && ev.reason_chips.length) || ev.note)) {
+        if (signalRead(ev)) return;
+        var saved = byId(productId);
+        var saveParts = (ev.reasons || ev.reason_chips || []).map(reasonLabel);
+        if (ev.note) saveParts.push(ev.note);
+        rows.push({
+          id: productId,
+          kind: "Saved",
+          title: (ev.product_snapshot && ev.product_snapshot.name) || (saved && saved.name) || "Piece",
+          url: (saved && saved.product_url) || ev.url || "",
+          reason: saveParts.filter(Boolean).join(". "),
+          at: ev.at || ev.created_at || "",
+          restore: false
+        });
+      }
+    });
+    rows.sort(function (a, b) {
+      var left = Date.parse(a.at || "") || 0;
+      var right = Date.parse(b.at || "") || 0;
+      return right - left;
+    });
+    return rows;
+  }
+
+  function styleView() {
+    var wrap = h("div", { id: "style" });
+    wrap.appendChild(h("h1", { class: "store-title", text: "Your style" }));
+    var summary = String(state.styleSummary || "").trim();
+    wrap.appendChild(h("p", {
+      id: "style-summary",
+      class: summary ? "style-summary" : "style-summary is-empty",
+      text: summary || "Your bot hasn't written a style summary yet."
+    }));
+    wrap.appendChild(h("p", {
+      id: "style-caption",
+      class: "meta",
+      text: "Your bot reads every reason below as training data and uses it to make better picks over time."
+    }));
+    if (styleReadsOn() && state.learningBatch && state.learningBatch.learned_at) {
+      var batch = state.learningBatch;
+      var count = batch.event_count || (batch.event_ids || []).length;
+      var details = h("details", { id: "style-callout", class: "style-callout" });
+      details.appendChild(h("summary", {
+        text: "Your bot picked up " + count + (count === 1 ? " reason" : " reasons") + " on " + learnedWhen(batch.learned_at) + "."
+      }));
+      var picked = h("ul", { class: "style-batch" });
+      (batch.event_ids || []).forEach(function (eventId) {
+        var ev = null;
+        styleSignalPool().concat(state.feedbackEvents || []).forEach(function (row) {
+          if (row && (row.event_id === eventId || row.id === eventId)) ev = row;
+        });
+        if (!ev) return;
+        var kind = ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Dismissed" : "Saved");
+        var title = ev.title || (ev.product_snapshot && ev.product_snapshot.name) || "Piece";
+        var reasonBits = (ev.reasons || []).slice();
+        if (ev.note) reasonBits.push(ev.note);
+        picked.appendChild(h("li", { text: title + " · " + kind + " · " + (reasonBits.filter(Boolean).join(". ") || "No reason given") }));
+      });
+      details.appendChild(picked);
+      wrap.appendChild(details);
+    }
+    var rows = styleRows();
+    if (!rows.length) {
+      wrap.appendChild(h("p", {
+        id: "style-empty",
+        text: styleReadsOn() && state.learningBatch ? "Nothing new since your bot last checked." : "No reasons yet."
+      }));
+    }
+    rows.forEach(function (row) {
+      var line = h("div", { class: "style-row" });
+      line.appendChild(h("p", { class: "style-kind", text: row.kind }));
+      styleLink(line, row.title, row.url);
+      line.appendChild(h("p", { class: "style-reason", text: row.reason }));
+      if (row.at) line.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
+      if (row.restore) {
+        line.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": row.id, text: "Edit reason" }));
+        line.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": row.id, text: "Restore" }));
+      }
+      wrap.appendChild(line);
     });
     return wrap;
   }
@@ -2662,7 +2845,7 @@
       navButton("discover", "Rack"),
       navButton("saved", "Saved ", "saved-count"),
       navButton("closet", "Closet ", "closet-count"),
-      navButton("dismissed", "Dismissed")
+      navButton("style", "Style")
     );
     var utils = h("div", { class: "utilities" });
     utils.append(
@@ -3878,7 +4061,58 @@
       check("scenarios-route", currentView === "discover" && (location.hash || "").indexOf("scenario") === -1);
       go("#closet");
       check("closet-empty", text("#closet-empty") === "Nothing here yet. Items you purchase from your rack will show up here." && text("#closet-head").indexOf("My Closet") !== -1 && text("#closet-head").indexOf("0 pieces") !== -1);
-      check("closet-nav", !!document.querySelector("#store-nav [data-view='closet']") && !!document.querySelector("#store-nav [data-view='discover']") && !!document.querySelector("#store-nav [data-view='saved']") && !document.querySelector("#store-nav [data-view='purchased']") && document.getElementById("store-nav").textContent.indexOf("Rack") !== -1 && document.getElementById("closet-count").textContent === "0");
+      check("closet-nav", !!document.querySelector("#store-nav [data-view='closet']") && !!document.querySelector("#store-nav [data-view='discover']") && !!document.querySelector("#store-nav [data-view='saved']") && !!document.querySelector("#store-nav [data-view='style']") && document.querySelector("#store-nav [data-view='style']").textContent === "Style" && !document.querySelector("#store-nav [data-view='dismissed']") && !document.querySelector("#store-nav [data-view='purchased']") && document.getElementById("store-nav").textContent.indexOf("Rack") !== -1 && document.getElementById("closet-count").textContent === "0");
+      var styleBefore = {
+        summary: state.styleSummary,
+        dismissed: state.dismissed,
+        events: state.feedbackEvents,
+        saved: state.saved
+      };
+      state.styleSummary = "";
+      state.dismissed = {};
+      state.feedbackEvents = [];
+      state.saved = {};
+      go("#style");
+      check("style-empty", currentView === "style" && text("#style-summary") === "Your bot hasn't written a style summary yet." && text("#style-caption").indexOf("training data") !== -1 && text("#style-empty") === "No reasons yet." && !document.querySelector(".style-row"));
+      state.styleSummary = "Cobalt and simple tops. I weigh color, fit, and price.";
+      state.dismissed = { "real-maven-wideleg": { reasons: ["color"], note: "Too bright" } };
+      state.saved = { "real-halo-tee": true };
+      state.feedbackEvents = [
+        { event_id: "style-save", action: "save", product_id: "real-halo-tee", reasons: [], note: "The waist is easy.", at: "2026-11-01T12:00:00-08:00", product_snapshot: { name: "Halo Essential Tee", brand: "Vuori", category: "Tops", color: "Blue", price: 48, source: "reference" } },
+        { event_id: "style-dismiss", action: "dismiss", product_id: "real-maven-wideleg", reasons: ["color"], note: "Too bright", at: "2026-11-18T12:00:00-08:00", product_snapshot: { name: "Maven", brand: "Vuori", category: "Bottoms", color: "Black", price: 168, source: "reference" } },
+        { event_id: "style-buy", type: "purchase", product_id: "real-alpine-vest", title: "Alpine Vest", reasons: ["Quality fabric"], note: "Under a coat.", timestamp: "2026-11-20T12:00:00-08:00" }
+      ];
+      go("#style");
+      var styleKinds = Array.prototype.map.call(document.querySelectorAll(".style-kind"), function (node) { return node.textContent; });
+      var styleTitles = Array.prototype.map.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent; });
+      var boughtLink = document.querySelector(".style-row a.style-title");
+      check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Dismissed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !!document.querySelector(".style-row [data-action='restore']") && !!boughtLink && boughtLink.getAttribute("href").indexOf("https://") === 0 && boughtLink.getAttribute("target") === "_blank");
+      state.styleReadsAvailable = true;
+      state.feedbackEvents.forEach(function (ev) {
+        if (ev.event_id === "style-save" || ev.event_id === "style-dismiss") ev.agent_read_at = "2026-11-21T18:00:00Z";
+      });
+      state.learningBatch = { learned_at: "2026-11-21T18:00:00Z", event_count: 2, event_ids: ["style-save", "style-dismiss"] };
+      go("#style");
+      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("picked up 2 reasons") !== -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Dismissed") !== -1);
+      state.feedbackEvents.forEach(function (ev) { ev.agent_read_at = "2026-11-21T18:00:00Z"; });
+      go("#style");
+      check("style-caught-up", text("#style-empty") === "Nothing new since your bot last checked." && !!document.getElementById("style-callout") && !document.querySelector(".style-row"));
+      state.styleReadsAvailable = false;
+      go("#style");
+      check("style-before-sql", !document.getElementById("style-callout") && document.querySelectorAll(".style-kind").length === 3);
+      state.styleSummary = styleBefore.summary;
+      state.styleReadsAvailable = false;
+      state.learningBatch = null;
+      state.dismissed = styleBefore.dismissed;
+      state.feedbackEvents = styleBefore.events;
+      state.saved = styleBefore.saved;
+      go("#discover");
+      var hostedScanLocal = window.MUSE_LOCAL;
+      window.MUSE_LOCAL = { present: false, scan_url: false, sync: false, hosted: true };
+      render();
+      check("hosted-hides-scan", !document.querySelector("[data-action='open-scan']") && !document.querySelector("[data-action='refresh-recommendations']") && !document.querySelector("[data-action='reload-catalog']"));
+      window.MUSE_LOCAL = hostedScanLocal;
+      render();
       check("about-link", !!document.querySelector(".utilities [data-view='about']") && document.querySelector(".utilities [data-view='about']").textContent === "About");
       go("#about");
       var aboutFlow = document.getElementById("about-flow");
@@ -5111,6 +5345,10 @@
         if (id) accountClosetIds[id] = row.id;
         if (id && !inCloset(id)) appendPurchaseEvent(id, [], row.note || "", "");
       });
+      state.styleSummary = typeof snapshot.taste_summary === "string" ? snapshot.taste_summary : "";
+      state.styleReadsAvailable = snapshot.style_reads === true;
+      state.learningBatch = snapshot.style_reads === true ? snapshot.learning_batch || null : null;
+      state.accountEvents = snapshot.style_reads === true ? snapshot.events || [] : null;
       persist();
     } finally {
       applyingAccount = false;

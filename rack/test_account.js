@@ -35,7 +35,7 @@ function memoryApi() {
 
   function rowsFor(table, url) {
     const params = url.searchParams;
-    return tables[table].filter((row) => {
+    return (tables[table] || []).filter((row) => {
       for (const [key, value] of params.entries()) {
         if (key === "select" || key === "order") continue;
         if (value.startsWith("eq.") && String(row[key]) !== value.slice(3)) return false;
@@ -454,6 +454,204 @@ test("GoTrue errors keep a code and a plain message", async () => {
   }
   assert.equal(account.authMessage({ code: "", msg: "", status: 429 }), "Too many sign-up emails right now; try again in an hour.");
   assert.equal(account.authMessage({ code: "weak_password", msg: "" }), "That password is too weak.");
+});
+
+test("list state keeps a taste summary and ignores a missing profile", async () => {
+  const storage = memoryStorage();
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url) {
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/token") {
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      if (target.pathname.endsWith("/profiles")) {
+        return jsonResponse(200, [{ taste_summary: "Cobalt and simple tops. I weigh color and fit.", updated_at: "2026-11-20T00:00:00Z" }]);
+      }
+      return jsonResponse(200, []);
+    },
+    storage,
+  });
+  await api.signIn("muse@example.com", PASSWORD);
+  const state = await api.listState();
+  assert.equal(state.taste_summary, "Cobalt and simple tops. I weigh color and fit.");
+
+  const failing = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url) {
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/token") {
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      if (target.pathname.endsWith("/profiles")) return jsonResponse(400, { code: "42703" });
+      return jsonResponse(200, []);
+    },
+    storage: memoryStorage(),
+  });
+  await failing.signIn("muse@example.com", PASSWORD);
+  const empty = await failing.listState();
+  assert.equal(empty.taste_summary, "");
+  assert.deepEqual(empty.items, []);
+});
+
+test("recommendation pieces keep every https angle", () => {
+  const piece = account.recommendationPiece({
+    id: "item-1",
+    title: "Alpine Vest",
+    url: "https://shop.example/vest",
+    image_url: "https://cdn.example/front.jpg",
+    image_urls: [
+      "https://cdn.example/side.jpg",
+      "https://cdn.example/front.jpg",
+      "http://cdn.example/nope.jpg",
+      "https://user:pass@cdn.example/secret.jpg",
+      "https://cdn.example/back.jpg",
+    ],
+    source: "bot",
+    recommendation_source: "nightly",
+    brand_name: "Vuori",
+    category: "Outerwear",
+    why_picked: "Warm.",
+  });
+  assert.deepEqual(piece.remote_images.map((shot) => shot.url), [
+    "https://cdn.example/front.jpg",
+    "https://cdn.example/side.jpg",
+    "https://cdn.example/back.jpg",
+  ]);
+  assert.equal(piece.remote_image.url, "https://cdn.example/front.jpg");
+  assert.equal(piece.remote_images.length <= 8, true);
+});
+
+test("list state falls back before the image and read columns exist", async () => {
+  const storage = memoryStorage();
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url) {
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/token") {
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      if (target.pathname.endsWith("/items") && target.search.includes("image_urls")) {
+        return jsonResponse(400, { code: "42703", message: "column image_urls does not exist" });
+      }
+      if (target.pathname.endsWith("/items")) {
+        return jsonResponse(200, [{
+          id: "item-1",
+          source: "bot",
+          url: "https://shop.example/vest",
+          title: "Alpine Vest",
+          image_url: "https://cdn.example/front.jpg",
+          recommendation_source: "nightly",
+          created_at: "2026-11-20T00:00:00Z",
+        }]);
+      }
+      if (target.pathname.endsWith("/feedback_events") && target.search.includes("agent_read_at")) {
+        return jsonResponse(400, { code: "42703" });
+      }
+      if (target.pathname.endsWith("/feedback_events")) {
+        return jsonResponse(200, [{
+          id: "event-1",
+          item_id: "item-1",
+          action: "dismiss",
+          reason: "color",
+          note: "",
+          reason_chips: ["color"],
+          created_at: "2026-11-20T00:00:00Z",
+        }]);
+      }
+      if (target.pathname.endsWith("/learning_batches")) return jsonResponse(400, { code: "42P01" });
+      return jsonResponse(200, []);
+    },
+    storage,
+  });
+  await api.signIn("muse@example.com", PASSWORD);
+  const state = await api.listState();
+  assert.equal(state.style_reads, false);
+  assert.equal(state.learning_batch, null);
+  assert.equal(state.events[0].agent_read_at, null);
+  assert.equal(state.items[0].image_url, "https://cdn.example/front.jpg");
+  assert.deepEqual(state.items[0].image_urls, []);
+
+  const ready = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url) {
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/token") {
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      if (target.pathname.endsWith("/items")) {
+        return jsonResponse(200, [{
+          id: "item-1",
+          source: "bot",
+          url: "https://shop.example/vest",
+          title: "Alpine Vest",
+          image_url: "https://cdn.example/front.jpg",
+          image_urls: ["https://cdn.example/front.jpg", "https://cdn.example/side.jpg"],
+          recommendation_source: "nightly",
+          created_at: "2026-11-20T00:00:00Z",
+        }]);
+      }
+      if (target.pathname.endsWith("/feedback_events")) {
+        return jsonResponse(200, [{
+          id: "event-1",
+          item_id: "item-1",
+          action: "save",
+          reason: "",
+          note: "Easy waist",
+          reason_chips: [],
+          created_at: "2026-11-20T00:00:00Z",
+          agent_read_at: null,
+        }]);
+      }
+      if (target.pathname.endsWith("/learning_batches")) {
+        return jsonResponse(200, [{
+          learned_at: "2026-11-21T18:00:00Z",
+          event_count: 2,
+          event_ids: ["event-0"],
+          item_ids: ["item-1"],
+        }]);
+      }
+      return jsonResponse(200, []);
+    },
+    storage: memoryStorage(),
+  });
+  await ready.signIn("muse@example.com", PASSWORD);
+  const loaded = await ready.listState();
+  assert.equal(loaded.style_reads, true);
+  assert.equal(loaded.learning_batch.event_count, 2);
+  assert.equal(loaded.events[0].agent_read_at, null);
+  assert.deepEqual(loaded.items[0].image_urls, [
+    "https://cdn.example/front.jpg",
+    "https://cdn.example/side.jpg",
+  ]);
 });
 
 test("restore drops a stored password", () => {

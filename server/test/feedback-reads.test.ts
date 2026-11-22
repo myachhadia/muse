@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createMemoryDatabase } from "../src/memory-db.ts";
+import { addRecommendations, listFeedback, markFeedbackLearned, saveItem } from "../src/tools.ts";
+
+const USER_A = "11111111-1111-4111-8111-111111111111";
+const USER_B = "22222222-2222-4222-8222-222222222222";
+
+function recommendation(url: string, title: string) {
+  return {
+    url,
+    title,
+    brand: "Vuori",
+    category: "Tops",
+    why_picked: "The color.",
+    source: "nightly",
+    image_url: "https://cdn.example/front.jpg",
+    image_urls: [
+      "https://cdn.example/side.jpg",
+      "https://cdn.example/front.jpg",
+      "http://cdn.example/skip.jpg",
+      "https://cdn.example/back.jpg",
+    ],
+  };
+}
+
+describe("feedback reads", () => {
+  it("marks only the owner's unread reactions once and hides them from unread_only", async () => {
+    const database = createMemoryDatabase();
+    const a = database.forUser(USER_A);
+    const b = database.forUser(USER_B);
+    const written = await addRecommendations(a, {
+      items: [recommendation("https://shop.example/tee", "Cobalt tee")],
+    });
+    const item = written.items[0];
+    assert.ok(item);
+    assert.equal(item.image_url, "https://cdn.example/front.jpg");
+    assert.deepEqual(item.image_urls, [
+      "https://cdn.example/front.jpg",
+      "https://cdn.example/side.jpg",
+      "https://cdn.example/back.jpg",
+    ]);
+    await saveItem(a, { url: "https://shop.example/tee", title: "Cobalt tee" });
+    await saveItem(b, { url: "https://shop.example/other", title: "Other tee" });
+    const unread = await listFeedback(a, { unreadOnly: true });
+    assert.equal(unread.events.length, 1);
+    const eventId = unread.events[0]?.id;
+    assert.ok(eventId);
+
+    const learned = await markFeedbackLearned(a, { ids: [eventId, "22222222-2222-4222-8222-222222222222"] });
+    assert.equal(learned.marked, 1);
+    assert.deepEqual(learned.event_ids, [eventId]);
+    const readAt = (await a.listFeedbackEvents(null)).find((event) => event.id === eventId)?.agent_read_at;
+    assert.ok(readAt);
+
+    const again = await markFeedbackLearned(a, { ids: [eventId] });
+    assert.equal(again.marked, 0);
+    assert.equal(again.learned_at, null);
+    assert.equal((await a.listFeedbackEvents(null)).find((event) => event.id === eventId)?.agent_read_at, readAt);
+    assert.equal((await a.latestLearningBatch())?.event_count, 1);
+
+    const stolen = await markFeedbackLearned(b, { ids: [eventId] });
+    assert.equal(stolen.marked, 0);
+    assert.equal(await b.latestLearningBatch(), null);
+
+    const hidden = await listFeedback(a, { unreadOnly: true });
+    assert.equal(hidden.events.length, 0);
+    const all = await listFeedback(a);
+    assert.equal(all.events.length, 1);
+
+    await saveItem(a, { url: "https://shop.example/later", title: "Later tee" });
+    const until = new Date(Date.now() - 60_000).toISOString();
+    const skipped = await markFeedbackLearned(a, { until });
+    assert.equal(skipped.marked, 0);
+    const picked = await markFeedbackLearned(a, { until: new Date(Date.now() + 60_000).toISOString() });
+    assert.equal(picked.marked, 1);
+    assert.equal((await listFeedback(a, { unreadOnly: true })).events.length, 0);
+  });
+});

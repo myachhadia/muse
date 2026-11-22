@@ -6,6 +6,8 @@ import { PGlite } from "@electric-sql/pglite";
 const migration = readFileSync(new URL("../../supabase/migrations/20261120120000_init_user_state.sql", import.meta.url), "utf8");
 const recommendations = readFileSync(new URL("../../supabase/migrations/20261120143000_bot_recommendations.sql", import.meta.url), "utf8");
 const dailyCaps = readFileSync(new URL("../../supabase/migrations/20261122120000_daily_caps.sql", import.meta.url), "utf8");
+const feedbackReads = readFileSync(new URL("../../supabase/migrations/20261122200000_feedback_reads.sql", import.meta.url), "utf8");
+const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000_item_image_urls.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -31,6 +33,19 @@ describe("migration text", () => {
     assert.match(dailyCaps, /v_items \+ p_recommendation_items > 100/);
     assert.doesNotMatch(dailyCaps, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /using\s*\(\s*true\s*\)/i);
+    assert.match(feedbackReads, /agent_read_at timestamptz/);
+    assert.match(feedbackReads, /alter table public\.learning_batches enable row level security/);
+    assert.match(feedbackReads, /alter table public\.learning_batches force row level security/);
+    assert.match(feedbackReads, /create policy learning_batches_owner on public\.learning_batches[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.doesNotMatch(feedbackReads, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.match(imageUrls, /add column image_urls text\[\]/);
+    assert.match(imageUrls, /items_image_urls_https/);
+    assert.match(imageUrls, /create function public\.valid_image_urls\(urls text\[\]\)/);
+    assert.match(imageUrls, /language sql\s+immutable/i);
+    assert.match(imageUrls, /set search_path = ''/);
+    assert.match(imageUrls, /check \(public\.valid_image_urls\(image_urls\)\)/);
+    assert.doesNotMatch(imageUrls, /check \([\s\S]*\bselect\b/i);
+    assert.doesNotMatch(imageUrls, /enable row level security|service_role|SUPABASE_SERVICE_ROLE|payment_intent/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }

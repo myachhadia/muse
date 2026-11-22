@@ -12,6 +12,7 @@ import {
   dismissItemSchema,
   emptyInputSchema,
   listFeedbackSchema,
+  markFeedbackLearnedSchema,
   recordPurchaseSchema,
   saveItemSchema,
   storefrontSchema,
@@ -32,6 +33,7 @@ import {
   listBrands,
   listClosetItems,
   listFeedback,
+  markFeedbackLearned,
   listSaved,
   listStyles,
   recordPurchase,
@@ -55,11 +57,12 @@ export const WRITE_TOOLS = new Set([
   "add_closet_item",
   "add_recommendations",
   "clear_recommendations",
+  "mark_feedback_learned",
 ]);
 
 export const toolDescriptions = {
-  get_taste_summary: "Read the signed-in person's short taste summary and a learned-preferences signal. The summary is empty when they have not written one. learned groups recent reasons by brand, category, and price so the next recommendations can use them. Unknown prices stay unknown. This does not read anyone else's reactions.",
-  update_taste_summary: "Replace the signed-in person's short taste summary. Send an empty string to clear it. This does not invent a taste or read anyone else's notes.",
+  get_taste_summary: "Read the signed-in person's style summary and a learned-preferences signal. The summary is the Your style text on their Style tab. It is empty when they have not written one. Write it as one or two sentences they can read: their style, and at a high level what you consider when picking. learned groups recent reasons by brand, category, and price so the next recommendations can use them. Unknown prices stay unknown. This does not read anyone else's reactions.",
+  update_taste_summary: "Replace the signed-in person's style summary, the Your style text on their Style tab. Use one or two sentences: how they dress, and at a high level what you consider when picking. Send an empty string to clear it. This does not invent a taste or read anyone else's notes.",
   list_brands: "List brands the signed-in person has added.",
   add_brand: "Add a brand name for the signed-in person. This does not look up a catalog or download photos.",
   remove_brand: "Remove a brand name for the signed-in person.",
@@ -67,10 +70,11 @@ export const toolDescriptions = {
   add_style: "Add a style name for the signed-in person.",
   remove_style: "Remove a style name for the signed-in person.",
   get_storefront: "Return this person's storefront. It contains only recommendations their own bot wrote with add_recommendations. Dismissed and expired recommendations are left out. There is no shared catalog. When items is empty, they need to connect their bot. Price is null when unknown. Stock, reviews, and ratings are unknown. Nothing is buyable until size and stock are known. A link is the retailer page; opening it is not a purchase.",
-  add_recommendations: "Write a batch of recommendations for the signed-in person. Each item needs a retailer url, title, category, why_picked, and source. brand, price, image_url, and expires_at are optional. Omit price when it is unknown. The same url keeps the same item id, so a later dismissal maps back to this recommendation. When daily caps are enabled, each account can write 100 recommendation items and make 500 tool calls per UTC day. This does not place an order, take payment, or read another person's rack.",
+  add_recommendations: "Write a batch of recommendations for the signed-in person. Each item needs a retailer url, title, category, why_picked, and source. brand, price, image_url, image_urls, and expires_at are optional. image_url stays the primary photo. image_urls is every other https angle from the retailer page, at most 8, with duplicates removed. Send all of them. Do not download the files. Omit price when it is unknown. The same url keeps the same item id, so a later dismissal maps back to this recommendation. When daily caps are enabled, each account can write 100 recommendation items and make 500 tool calls per UTC day. This does not place an order, take payment, or read another person's rack.",
   clear_recommendations: "Take this person's bot-written recommendations off the storefront by setting them expired. Item ids stay so earlier feedback still matches. This does not delete their saves, dismissals, purchases, or closet.",
-  list_feedback: "Read this person's reactions since an optional cursor: save, unsave, dismiss (reason chips plus note), purchase, closet_add, like, and rating. Each event has item_id, action, reason, note, and created_at. Pass the previous cursor as since to fetch only newer reactions. A purchase event is an approval note. It does not mean an order was placed or payment was taken. Another person's reactions are not included.",
-  save_item: "Save an item the person is adding: url, title, and optional price, image URL, and brand name. Omit price when it is unknown. This does not look up a price, stock, or reviews, and it does not fetch the image. This is not a purchase.",
+  list_feedback: "Read this person's reactions since an optional cursor: save, unsave, dismiss (reason chips plus note), purchase, closet_add, like, and rating. Each event has item_id, action, reason, note, and created_at. unread_only defaults to true, so this returns only reactions you have not marked learned. Pass unread_only false to include ones already picked up. Pass the previous cursor as since to fetch only newer reactions. After you have incorporated these into the taste profile, call mark_feedback_learned. A purchase event is an approval note. It does not mean an order was placed or payment was taken. Another person's reactions are not included.",
+  mark_feedback_learned: "Mark this person's feedback as incorporated into their taste profile. Pass ids, or until to mark every unread reaction created at or before that timestamp. Only rows that are still unread are updated. A second call marks nothing and does not write an empty batch. This does not delete the reactions.",
+  save_item: "Save an item the person is adding: url, title, and optional price, image URL, image_urls, and brand name. image_url stays the primary photo. image_urls is every other https angle, at most 8. Send all of them and do not download the files. Omit price when it is unknown. This does not look up a price, stock, or reviews. This is not a purchase.",
   dismiss_item: "Dismiss an item with a reason. It leaves the storefront and stays in their history. This does not contact a retailer.",
   list_saved: "List items the signed-in person saved, including whether each one was also dismissed.",
   record_purchase: "Record that the signed-in person approved a purchase or noted one that already happened on the retailer site. This does not place an order, reserve stock, or take payment. Checkout stays on the retailer site. Stripe is not connected.",
@@ -125,7 +129,10 @@ function createServer(): McpServer {
     clearRecommendations(db),
   );
   register(server, "list_feedback", toolDescriptions.list_feedback, listFeedbackSchema, async (db, input) =>
-    listFeedback(db, input.since),
+    listFeedback(db, { since: input.since, unreadOnly: input.unread_only !== false }),
+  );
+  register(server, "mark_feedback_learned", toolDescriptions.mark_feedback_learned, markFeedbackLearnedSchema, async (db, input) =>
+    markFeedbackLearned(db, input),
   );
   register(server, "save_item", toolDescriptions.save_item, saveItemSchema, async (db, input) => saveItem(db, input));
   register(server, "dismiss_item", toolDescriptions.dismiss_item, dismissItemSchema, async (db, input) => dismissItem(db, input));

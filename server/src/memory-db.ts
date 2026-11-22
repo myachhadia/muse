@@ -20,7 +20,8 @@ interface MemoryData {
   dismissals: (Dismissal & { userId: string })[];
   purchases: (PurchaseRecordRow & { userId: string })[];
   closet: (ClosetItem & { userId: string })[];
-  feedback: (FeedbackEvent & { userId: string })[];
+  feedback: (FeedbackEvent & { userId: string; agent_read_at?: string | null })[];
+  batches: { userId: string; learned_at: string; event_count: number; event_ids: string[]; item_ids: string[] }[];
 }
 
 interface UsageRow {
@@ -40,6 +41,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
     purchases: [],
     closet: [],
     feedback: [],
+    batches: [],
   };
   const usage = new Map<string, UsageRow>();
 
@@ -100,6 +102,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           title: input.title,
           price: input.price,
           image_url: input.image_url,
+          image_urls: input.image_urls ?? [],
           brand_name: input.brand_name,
           category: null,
           why_picked: null,
@@ -145,23 +148,57 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           reasons: input.reasons,
           note: input.note,
           created_at: new Date().toISOString(),
+          agent_read_at: null,
         };
         data.feedback.push(row);
         return stripUser(row);
       },
-      async listFeedbackEvents(since) {
+      async listFeedbackEvents(since, unreadOnly = false) {
         const cutoff = since ? Date.parse(since) : null;
         return data.feedback
           .filter((row) => row.userId === userId)
+          .filter((row) => !unreadOnly || !row.agent_read_at)
           .filter((row) => cutoff === null || Number.isNaN(cutoff) || Date.parse(row.created_at) > cutoff)
           .map(stripUser)
           .sort((left, right) => left.created_at.localeCompare(right.created_at));
+      },
+      async markFeedbackLearned(input) {
+        const until = input.until ? Date.parse(input.until) : null;
+        const chosen = data.feedback.filter((row) => {
+          if (row.userId !== userId || row.agent_read_at) return false;
+          if (input.ids?.length && !input.ids.includes(row.id)) return false;
+          if (until !== null && !Number.isNaN(until) && Date.parse(row.created_at) > until) return false;
+          return Boolean(input.ids?.length || input.until);
+        });
+        if (!chosen.length) return { marked: 0, event_ids: [], item_ids: [], learned_at: null };
+        for (const row of chosen) row.agent_read_at = input.learnedAt;
+        const batch = {
+          userId,
+          learned_at: input.learnedAt,
+          event_count: chosen.length,
+          event_ids: chosen.map((row) => row.id),
+          item_ids: chosen.map((row) => row.item_id),
+        };
+        data.batches.push(batch);
+        return { marked: batch.event_count, event_ids: batch.event_ids, item_ids: batch.item_ids, learned_at: batch.learned_at };
+      },
+      async latestLearningBatch() {
+        const mine = data.batches.filter((row) => row.userId === userId);
+        const latest = mine[mine.length - 1];
+        if (!latest) return null;
+        return {
+          learned_at: latest.learned_at,
+          event_count: latest.event_count,
+          event_ids: latest.event_ids,
+          item_ids: latest.item_ids,
+        };
       },
       async updateItem(id, patch: ItemPatch) {
         const row = data.items.find((item) => item.userId === userId && item.id === id);
         if (!row) throw new NotFoundError("Item");
         if (patch.title !== undefined) row.title = patch.title;
         if (patch.image_url !== undefined) row.image_url = patch.image_url;
+        if (patch.image_urls !== undefined) row.image_urls = patch.image_urls;
         if (patch.brand_name !== undefined) row.brand_name = patch.brand_name;
         if (patch.price !== undefined) row.price = patch.price;
         return stripUser(row);
@@ -281,6 +318,7 @@ function recommendationRow(userId: string, id: string, input: RecommendationWrit
     title: input.title,
     price: input.price,
     image_url: input.image_url,
+    image_urls: input.image_urls,
     brand_name: input.brand_name,
     category: input.category,
     why_picked: input.why_picked,

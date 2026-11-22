@@ -29,11 +29,21 @@ export const emptyInputSchema = z.object({});
 export const brandNameSchema = z.object({ name: labelSchema });
 export const styleNameSchema = brandNameSchema;
 
+const httpsUrl = z.string().trim().max(2000).refine((value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, "Use an https URL");
+
 export const saveItemSchema = z.object({
   url: httpUrl,
   title: z.string().trim().min(1).max(200),
   price: moneySchema.nullable().optional(),
   image_url: httpUrl.nullable().optional(),
+  image_urls: z.array(httpsUrl).max(8).optional(),
   brand_name: labelSchema.nullable().optional(),
 });
 
@@ -63,6 +73,7 @@ export const recommendationItemSchema = z.object({
   brand: labelSchema.nullable().optional(),
   price: moneySchema.nullable().optional(),
   image_url: httpUrl.nullable().optional(),
+  image_urls: z.array(httpsUrl).max(8).optional(),
   category: labelSchema,
   why_picked: z.string().trim().min(1).max(500),
   source: z.string().trim().min(1).max(120),
@@ -77,7 +88,17 @@ export const clearRecommendationsSchema = z.object({});
 
 export const listFeedbackSchema = z.object({
   since: isoTimestamp.optional(),
+  unread_only: z.boolean().optional(),
 });
+
+export const markFeedbackLearnedSchema = z
+  .object({
+    ids: z.array(z.uuid()).min(1).max(100).optional(),
+    until: isoTimestamp.optional(),
+  })
+  .refine((value) => Boolean(value.ids?.length || value.until), {
+    message: "Provide ids or until",
+  });
 
 export const recordPurchaseSchema = z
   .object({
