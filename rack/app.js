@@ -41,6 +41,9 @@
   };
   var INSTANT = new URLSearchParams(location.search).get("selftest") === "1";
   var PUBLIC_RACK = false;
+  var MCP_URL = "https://muse-mcp.mya-chhadia.workers.dev/mcp";
+  var PRIVACY_TEXT = "Muse stores only what your own bot sends it: your brands and styles, a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. They're tied to your account and nobody else can see them. Muse doesn't keep photos (only links to retailer images), never sees your password, and has no shared catalog. Your AI chats stay in your own agent.";
+  var accountMode = "sign-in";
   var REASONS = [
     ["color", "Color"],
     ["fit", "Fit/silhouette"],
@@ -203,6 +206,7 @@
   }
 
   function persist() {
+    if (isHosted()) return;
     var data = JSON.stringify(state);
     if (memoryMode) {
       memoryCopy = data;
@@ -218,6 +222,7 @@
 
   function load() {
     var next = blankState();
+    if (isHosted()) return next;
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (err) { memoryMode = true; }
     if (memoryMode && memoryCopy) raw = memoryCopy;
@@ -427,6 +432,10 @@
   function updateSyncNote() {
     var node = document.getElementById("feedback-sync");
     if (!node) return;
+    if (!localConfig().sync) {
+      node.hidden = true;
+      return;
+    }
     var pending = !!(state && state.feedbackEvents && state.feedbackEvents.length && !feedbackWritable);
     node.hidden = !pending;
   }
@@ -458,7 +467,7 @@
   }
 
   function loadFeedbackHandle() {
-    if (INSTANT) return;
+    if (INSTANT || !localConfig().sync) return;
     feedbackDb().then(function (db) {
       return new Promise(function (resolve, reject) {
         var tx = db.transaction("handles", "readonly");
@@ -544,7 +553,7 @@
   }
 
   function scheduleFeedbackWrite() {
-    if (INSTANT) return;
+    if (INSTANT || !localConfig().sync) return;
     if (feedbackDir) {
       feedbackDir.queryPermission({ mode: "readwrite" }).then(function (perm) {
         if (perm !== "granted") {
@@ -708,10 +717,17 @@
 
   function localConfig() {
     var cfg = (typeof MUSE_LOCAL === "object" && MUSE_LOCAL) || {};
+    var hosted = cfg.hosted === true;
     return {
       present: cfg.present === true,
-      scan_url: cfg.scan_url === true
+      scan_url: cfg.scan_url === true && !hosted,
+      sync: cfg.sync !== false && !hosted,
+      hosted: hosted
     };
+  }
+
+  function isHosted() {
+    return localConfig().hosted;
   }
 
   function scanReady() {
@@ -902,6 +918,17 @@
   function scanRow() {
     var ready = scanReady();
     var row = h("div", { class: "scan-row" });
+    var refresh = h("button", {
+      type: "button",
+      class: "texty",
+      "data-action": catalogFeed ? "reload-catalog" : "refresh-recommendations",
+      text: catalogFeed ? "Check for new picks" : "Refresh"
+    });
+    var last = h("p", { id: "last-scan", class: "meta", text: state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "" });
+    if (isHosted()) {
+      row.append(refresh, last);
+      return row;
+    }
     var btn = h("button", {
       type: "button",
       class: "texty",
@@ -912,16 +939,7 @@
     });
     var trigger = h("span", { class: "scan-trigger", title: scanTip() });
     trigger.appendChild(btn);
-    row.append(
-      trigger,
-      h("button", {
-        type: "button",
-        class: "texty",
-        "data-action": catalogFeed ? "reload-catalog" : "refresh-recommendations",
-        text: catalogFeed ? "Check for new picks" : "Refresh"
-      }),
-      h("p", { id: "last-scan", class: "meta", text: state.lastScanAt ? ("Last scan requested at " + scanStamp(state.lastScanAt)) : "" })
-    );
+    row.append(trigger, refresh, last);
     return row;
   }
 
@@ -2116,6 +2134,7 @@
 
   function emptyCopy() {
     if (!catalogFeed && currentView === "discover" && !recommendationPieces.length && !ui.q.trim() && !activeChips().length && ui.category === "All" && !ui.inSize) {
+      if (isHosted() && !signedIn()) return "Sign in to see your rack.";
       return "Connect your bot to fill this rack. Muse shows only the pieces your bot writes for you.";
     }
     if (ui.inSize) {
@@ -2744,6 +2763,8 @@
     var outlet = root.querySelector("#outlet");
     var node = checkOutlet();
     outlet.replaceChildren(node);
+    var help = hostedHelp();
+    if (help && mode === "shop") outlet.appendChild(help);
     var bar = undoBar();
     if (bar) outlet.appendChild(bar);
     updateSyncNote();
@@ -3445,6 +3466,9 @@
       exportFeedback();
     } else if (action === "open-account") {
       openAccount(t);
+    } else if (action === "create-account") {
+      accountMode = accountMode === "sign-up" ? "sign-in" : "sign-up";
+      fillAccount();
     } else if (action === "close-account") {
       document.getElementById("account").close();
     } else if (action === "sign-out") {
@@ -4672,6 +4696,60 @@
     return api && api.session() ? "Account" : "Sign in";
   }
 
+  function signedIn() {
+    var api = accountApi();
+    return !!(api && api.session());
+  }
+
+  function hostedHelp() {
+    if (!isHosted()) return null;
+    var panel = h("section", { id: "connect-bot", class: "connect-bot" });
+    if (!signedIn()) {
+      panel.append(
+        h("h2", { text: "Sign in" }),
+        h("p", { text: "Sign in to see the pieces your bot wrote for you." }),
+        h("button", { type: "button", class: "btn-primary", "data-action": "open-account", text: "Sign in" })
+      );
+    }
+    panel.append(
+      h("h2", { text: "Connect your bot" }),
+      h("p", { text: "Add it as a custom connector in Grok Bot, then sign in with the same Muse account." }),
+      h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })])
+    );
+    return panel;
+  }
+
+  function wipeMuseStore(store) {
+    if (!store || typeof store.removeItem !== "function" || typeof store.key !== "function") return;
+    var keys = [];
+    try {
+      for (var i = 0; i < store.length; i += 1) {
+        var key = store.key(i);
+        if (key) keys.push(key);
+      }
+    } catch (err) {
+      return;
+    }
+    keys.forEach(function (key) {
+      if (String(key).toLowerCase().indexOf("muse") === 0) {
+        try { store.removeItem(key); } catch (ignore) {}
+      }
+    });
+  }
+
+  function clearMuseBrowserStorage() {
+    try { wipeMuseStore(window.localStorage); } catch (err) {}
+    try { wipeMuseStore(window.sessionStorage); } catch (err) {}
+  }
+
+  function applyHostedChrome() {
+    if (!isHosted()) return;
+    var note = document.getElementById("rack-note");
+    if (note) note.textContent = PRIVACY_TEXT;
+    var sync = document.getElementById("feedback-sync");
+    if (sync) sync.hidden = true;
+  }
+
   function withAccount(work) {
     var api = accountApi();
     if (INSTANT || applyingAccount || !api || !api.session()) return;
@@ -4937,6 +5015,7 @@
     var subscription = document.getElementById("account-subscription");
     var fixture = document.getElementById("account-fixture");
     var copy = document.getElementById("account-copy");
+    var create = document.getElementById("account-create");
     if (!fields) return;
     fields.hidden = !!signed;
     submit.hidden = !!signed;
@@ -4944,24 +5023,39 @@
     signedIn.hidden = !signed;
     subscription.hidden = !signed;
     if (fixture) fixture.hidden = !api || api.mode !== "fixture" || !!signed;
+    if (create) {
+      create.hidden = !!signed || !api || api.mode === "fixture";
+      create.textContent = accountMode === "sign-up" ? "Sign in" : "Create account";
+    }
     document.getElementById("account-error").textContent = "";
     document.getElementById("account-email").required = !signed;
-    document.getElementById("account-password").required = !signed;
+    var password = document.getElementById("account-password");
+    password.required = !signed;
+    password.autocomplete = !signed && accountMode === "sign-up" ? "new-password" : "current-password";
     if (signed) {
       document.getElementById("account-title").textContent = "Account";
+      if (submit) submit.textContent = "Continue";
       signedIn.textContent = "Signed in as " + signed.email + ".";
       copy.textContent = "Saves, dismissals, purchase notes, and the closet stay on this account. A purchase note does not place an order or take payment.";
     } else if (api && api.mode === "fixture") {
+      accountMode = "sign-in";
       document.getElementById("account-title").textContent = "Sign in";
+      if (submit) submit.textContent = "Continue";
       copy.textContent = "This machine is using a local fixture. The password is discarded. Muse does not store it, place orders, or take payment.";
+    } else if (accountMode === "sign-up") {
+      document.getElementById("account-title").textContent = "Create account";
+      if (submit) submit.textContent = "Create account";
+      copy.textContent = "Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.";
     } else {
       document.getElementById("account-title").textContent = "Sign in";
+      if (submit) submit.textContent = "Continue";
       copy.textContent = "Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.";
     }
   }
 
   function openAccount(opener) {
     ui.accountOpener = opener || null;
+    accountMode = "sign-in";
     fillAccount();
     var dialog = document.getElementById("account");
     if (!dialog.open) dialog.showModal();
@@ -4984,13 +5078,26 @@
     }
     var email = document.getElementById("account-email").value;
     var password = document.getElementById("account-password").value;
+    var creating = accountMode === "sign-up";
     document.getElementById("account-password").value = "";
-    api.signIn(email, password).then(function () {
+    var pending = creating ? api.signUp(email, password) : api.signIn(email, password);
+    pending.then(function (result) {
+      if (creating && result && result.confirmationRequired) {
+        accountMode = "sign-in";
+        fillAccount();
+        error.textContent = result.message;
+        return;
+      }
+      accountMode = "sign-in";
       fillAccount();
       render();
       say("Signed in.");
       return api.listState().then(applyAccountSnapshot);
     }).catch(function () {
+      if (creating) {
+        error.textContent = api.mode === "fixture" ? "That account did not start." : "Supabase refused that account.";
+        return;
+      }
       error.textContent = api.mode === "fixture" ? "That sign-in did not start." : "Supabase refused that sign-in.";
     });
   }
@@ -5003,11 +5110,36 @@
   function signOutAccount() {
     var api = accountApi();
     if (api) api.signOut();
-    if (!catalogFeed) clearRecommendationFeed();
+    clearMuseBrowserStorage();
+    state = blankState();
+    memoryCopy = null;
+    addedPieces = [];
+    recommendationPieces = [];
+    FACTS = {};
+    if (CATALOG && CATALOG.products) {
+      CATALOG.products.forEach(function (piece) { if (piece && piece.id) FACTS[piece.id] = piece; });
+    }
+    ORDER = catalogFeed ? listedIds(CATALOG) : [];
+    accountItemIds = {};
+    accountClosetIds = {};
+    ui = blankUi();
+    feedbackDir = null;
+    feedbackWritable = false;
+    feedbackAsked = false;
+    accountMode = "sign-in";
+    var email = document.getElementById("account-email");
+    var password = document.getElementById("account-password");
+    if (email) email.value = "";
+    if (password) password.value = "";
+    ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark"].forEach(function (id) {
+      var dialog = document.getElementById(id);
+      if (dialog && dialog.open) dialog.close();
+    });
+    var drawerBody = document.getElementById("drawer-body");
+    if (drawerBody) drawerBody.replaceChildren();
     fillAccount();
-    say("Signed out. This page still shows what you did in this window.");
+    say("Signed out.");
     render();
-    document.getElementById("account").close();
   }
 
   function submitAddPiece() {
@@ -5061,7 +5193,11 @@
       var api = window.MuseAccount.create(config);
       window.__museSessionApi = api;
       if (document.getElementById("account") && document.getElementById("account").open) fillAccount();
-      if (api.restore()) return api.listState().then(applyAccountSnapshot);
+      if (api.restore()) {
+        return api.listState().then(applyAccountSnapshot, function () {
+          if (!api.session()) signOutAccount();
+        });
+      }
       render();
     }).catch(function () {});
   }
@@ -5100,6 +5236,7 @@
       if ((location.hash || "") === renderedHash) return;
       render();
     });
+    applyHostedChrome();
     render();
     loadFeedbackHandle();
     loadAccount();
@@ -5108,6 +5245,9 @@
   }
 
   function boot() {
+    if (isHosted()) {
+      try { wipeMuseStore(window.localStorage); } catch (err) {}
+    }
     if (!INSTANT) {
       catalogFeed = false;
       CATALOG = { products: [] };

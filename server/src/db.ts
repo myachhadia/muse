@@ -69,6 +69,15 @@ export interface NewClosetItem {
   purchase_record_id: string | null;
 }
 
+export interface QuotaUse {
+  toolCalls: number;
+  recommendationItems: number;
+}
+
+export interface QuotaSnapshot extends QuotaUse {
+  allowed: boolean;
+}
+
 /** Per-user data access. Implementations must not bypass row level security. */
 export interface UserDb {
   getProfile(): Promise<{ taste_summary: string; updated_at: string } | null>;
@@ -97,4 +106,6 @@ export interface UserDb {
   findPurchase(id: string): Promise<{ id: string } | null>;
   listCloset(): Promise<ClosetItem[]>;
   insertCloset(input: NewClosetItem): Promise<ClosetItem>;
+  /** Reserve today's UTC cap for this account. Over the cap, the row is unchanged. */
+  consumeQuota(input: QuotaUse): Promise<QuotaSnapshot>;
 }

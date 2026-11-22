@@ -5,9 +5,11 @@ import {
   type NewClosetItem,
   type NewFeedback,
   type NewItem,
+  type QuotaSnapshot,
   type RecommendationWrite,
   type UserDb,
 } from "./db.ts";
+import { DAILY_RECOMMENDATION_ITEM_LIMIT, DAILY_TOOL_CALL_LIMIT } from "./quota.ts";
 
 interface MemoryData {
   profiles: Map<string, { taste_summary: string; updated_at: string }>;
@@ -19,6 +21,12 @@ interface MemoryData {
   purchases: (PurchaseRecordRow & { userId: string })[];
   closet: (ClosetItem & { userId: string })[];
   feedback: (FeedbackEvent & { userId: string })[];
+}
+
+interface UsageRow {
+  day: string;
+  toolCalls: number;
+  recommendationItems: number;
 }
 
 export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
@@ -33,6 +41,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
     closet: [],
     feedback: [],
   };
+  const usage = new Map<string, UsageRow>();
 
   function forUser(userId: string): UserDb {
     return {
@@ -235,6 +244,26 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         };
         data.closet.push(row);
         return stripUser(row);
+      },
+      async consumeQuota(input): Promise<QuotaSnapshot> {
+        const day = new Date().toISOString().slice(0, 10);
+        const saved = usage.get(userId);
+        const row = saved && saved.day === day ? saved : { day, toolCalls: 0, recommendationItems: 0 };
+        const calls = input.toolCalls;
+        const items = input.recommendationItems;
+        const inRange =
+          Number.isInteger(calls) &&
+          Number.isInteger(items) &&
+          calls >= 0 &&
+          items >= 0 &&
+          calls <= DAILY_TOOL_CALL_LIMIT &&
+          items <= DAILY_RECOMMENDATION_ITEM_LIMIT;
+        if (!inRange || row.toolCalls + calls > DAILY_TOOL_CALL_LIMIT || row.recommendationItems + items > DAILY_RECOMMENDATION_ITEM_LIMIT) {
+          return { allowed: false, toolCalls: row.toolCalls, recommendationItems: row.recommendationItems };
+        }
+        const next = { day, toolCalls: row.toolCalls + calls, recommendationItems: row.recommendationItems + items };
+        usage.set(userId, next);
+        return { allowed: true, toolCalls: next.toolCalls, recommendationItems: next.recommendationItems };
       },
     };
   }

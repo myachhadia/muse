@@ -33,10 +33,12 @@ Checked 2026-11-20.
    - Site URL: `https://muse-mcp.mya-chhadia.workers.dev`
    - Redirect URLs: `https://muse-mcp.mya-chhadia.workers.dev`
 
+   The public rack also needs its own redirect URLs. Add those in step 23 before Create account on the hosted rack can return from a confirmation email.
+
    A confirmation link does not include the OAuth `state` value, so it does not finish the client connection. After confirming, connect the client again and sign in.
 
 5. [x] Prefer asymmetric JWT signing (JWKS). Set `SUPABASE_JWT_SECRET` only if the project is still on HS256.
-6. [x] Apply `supabase/migrations/20261120120000_init_user_state.sql`, then `supabase/migrations/20261120143000_bot_recommendations.sql`, before any real sign-in. The storefront shows only that person's bot recommendations. An empty rack says to connect their bot.
+6. [x] Apply `supabase/migrations/20261120120000_init_user_state.sql`, then `supabase/migrations/20261120143000_bot_recommendations.sql`, before any real sign-in. The storefront shows only that person's bot recommendations. An empty rack says to connect their bot. Apply `supabase/migrations/20261122120000_daily_caps.sql` as well before deploying the capped Worker (step 22).
 7. [x] Do not create or store a service-role key.
 
 ## Cloudflare Worker
@@ -59,13 +61,42 @@ Checked 2026-11-20.
 
 18. Apply the migration in step 6 before a real sign-in.
 19. Export `SUPABASE_URL` and `SUPABASE_ANON_KEY` in the same shell as `python3 rack/serve.py`. Leave them unset to use the local fixture, which discards the password and stores none.
-20. Open http://127.0.0.1:8765. Do not deploy the rack from this checklist.
-21. A public host should request `/catalog.json?public=1` so remote image URLs are stripped. The local rack keeps the private catalog.
+20. Open http://127.0.0.1:8765. This process is the local rack. The public rack is the assets Worker in the next section.
+21. A public host should request `/catalog.json?public=1` so remote image URLs are stripped. The local rack keeps the private catalog. The hosted `muse-app` publish set does not include the catalog or the photos.
+
+## Public rack (`muse-app`)
+
+22. [ ] Apply `supabase/migrations/20261122120000_daily_caps.sql` in the Supabase SQL editor. It adds `public.usage_daily` with forced row level security and `public.consume_daily_quota`. The Worker calls that function with the person's own JWT. Each account can write 100 recommendation items and make 500 MCP tool calls per UTC day. Over the cap, the tool returns "Daily limit reached for this account; try again tomorrow" and writes nothing. Counters live in Postgres so they hold across Worker isolates. Do not count them in KV: the free tier allows 1,000 writes a day for the whole account. Do not create a service-role key.
+
+23. [ ] Authentication → URL Configuration → Redirect URLs, add both of these and leave the existing MCP URL in the list:
+
+    - `https://muse-app.mya-chhadia.workers.dev`
+    - `https://muse-app.mya-chhadia.workers.dev/**`
+
+    Site URL can stay `https://muse-mcp.mya-chhadia.workers.dev`. The rack signup asks Supabase to send the confirmation link back to the rack origin, and that origin has to be allowed.
+
+24. [ ] Build the publish directory from the repo root. Use the public anon key. The script refuses a value that contains `service_role`, including a service-role JWT. Nothing from that build is committed. `rack/publish/` is gitignored.
+
+    ```bash
+    SUPABASE_URL="https://YOUR_PROJECT.supabase.co" \
+    SUPABASE_ANON_KEY="YOUR_ANON_KEY" \
+    python3 rack/build_hosted.py
+    ```
+
+    The directory contains only `index.html`, `app.css`, `app.js`, `account-client.js`, `taxonomy.js`, `local-config.js`, `account-config.json`, and `_headers`. It does not contain `catalog.js`, `serve.py`, or local photos. `account-config.json` holds the public anon key for the browser. That file stays in the gitignored directory.
+
+25. [ ] Deploy the assets Worker yourself when the build looks right. Do not put an account id or a secret in the repo. `rack/wrangler.jsonc` names the Worker `muse-app` and points at `./publish`.
+
+    ```bash
+    npx wrangler deploy --config rack/wrangler.jsonc
+    ```
+
+    Wrangler uses the Cloudflare account you are logged in to. This checklist does not record that account id.
 
 ## Still open
 
 - Supabase Free pauses after a week idle.
-- Workers Free KV allows 100,000 reads and 1,000 writes a day, then fails rather than bills.
+- Workers Free KV allows 100,000 reads and 1,000 writes a day, then fails rather than bills. Daily tool caps use the Supabase table in step 22, not KV.
 - Durable Objects were skipped, so there is no duration charge.
 - Magic link, social login, Stripe, and affiliate feeds are not built. Stripe and affiliate feeds are seams only.
 - A purchase record is an approval note. It does not place an order or take payment.

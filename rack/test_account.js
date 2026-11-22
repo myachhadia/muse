@@ -7,6 +7,12 @@ const PASSWORD = "not-stored-by-muse";
 function memoryStorage() {
   const data = {};
   return {
+    get length() {
+      return Object.keys(data).length;
+    },
+    key(index) {
+      return Object.keys(data)[index] ?? null;
+    },
     getItem(key) {
       return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
     },
@@ -283,6 +289,132 @@ test("a recommendation keeps the bot item id and drops when it expires", () => {
 test("an empty dismissal still carries a reason string", () => {
   assert.equal(account.dismissalReason([], ""), "No reason given");
   assert.equal(account.dismissalReason(["Color"], "Too bright"), "Color. Too bright");
+});
+
+test("refresh sends a JSON body before expiry and signs out when refresh fails", async () => {
+  const storage = memoryStorage();
+  let refreshed = 0;
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      const target = new URL(url);
+      const grant = target.searchParams.get("grant_type");
+      if (target.pathname === "/auth/v1/token" && grant === "password") {
+        assert.equal(init.headers["content-type"], "application/x-www-form-urlencoded");
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 30,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      if (target.pathname === "/auth/v1/token" && grant === "refresh_token") {
+        refreshed += 1;
+        assert.equal(init.headers["content-type"], "application/json");
+        assert.equal(String(init.headers["content-type"]).includes("application/x-www-form-urlencoded"), false);
+        const body = JSON.parse(init.body);
+        assert.deepEqual(body, { refresh_token: "refresh-token-value" });
+        assert.equal(JSON.stringify(body).includes(PASSWORD), false);
+        return jsonResponse(200, {
+          access_token: "access-token-2",
+          refresh_token: "refresh-token-2",
+          expires_in: 3600,
+          user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+        });
+      }
+      assert.equal(init.headers.authorization, "Bearer access-token-2");
+      return jsonResponse(200, []);
+    },
+    storage,
+  });
+  await api.signIn("muse@example.com", PASSWORD);
+  await api.listState();
+  assert.equal(refreshed, 1);
+  const stored = storage.dump()[account.storageKey];
+  assert.equal(stored.includes(PASSWORD), false);
+  assert.equal(stored.includes("password"), false);
+  assert.equal(stored.includes("refresh-token-2"), true);
+
+  const failing = memoryStorage();
+  failing.setItem(account.storageKey, JSON.stringify({
+    accessToken: "access-token-value",
+    refreshToken: "refresh-token-value",
+    userId: "11111111-1111-4111-8111-111111111111",
+    email: "muse@example.com",
+    expiresAt: Date.now() - 1000,
+  }));
+  const expired = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      const target = new URL(url);
+      assert.equal(target.searchParams.get("grant_type"), "refresh_token");
+      assert.equal(init.headers["content-type"], "application/json");
+      assert.deepEqual(JSON.parse(init.body), { refresh_token: "refresh-token-value" });
+      return jsonResponse(400, { error: "invalid_grant" });
+    },
+    storage: failing,
+  });
+  assert.equal(expired.restore().email, "muse@example.com");
+  await assert.rejects(() => expired.listState());
+  assert.equal(expired.session(), null);
+  assert.equal(failing.getItem(account.storageKey), null);
+  assert.equal(JSON.stringify(failing.dump()).includes(PASSWORD), false);
+});
+
+test("signup posts JSON and asks the person to confirm before sign-in", async () => {
+  const storage = memoryStorage();
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      const target = new URL(url);
+      assert.equal(target.pathname, "/auth/v1/signup");
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers["content-type"], "application/json");
+      const body = JSON.parse(init.body);
+      assert.equal(body.email, "muse@example.com");
+      assert.equal(body.password, PASSWORD);
+      assert.equal(init.body.includes("grant_type"), false);
+      return jsonResponse(200, { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" });
+    },
+    storage,
+  });
+  const created = await api.signUp("muse@example.com", PASSWORD);
+  assert.equal(created.confirmationRequired, true);
+  assert.equal(created.message, "Check your email to confirm, then sign in here");
+  assert.equal(created.message, account.confirmEmailMessage);
+  assert.equal(api.session(), null);
+  assert.equal(storage.getItem(account.storageKey), null);
+  assert.equal(JSON.stringify(storage.dump()).includes(PASSWORD), false);
+});
+
+test("sign-out clears the session, muse storage, and any stored password", async () => {
+  const storage = memoryStorage();
+  const local = memoryStorage();
+  const backend = memoryApi();
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, { fetch: backend.fetchImpl, storage, localStorage: local });
+  await api.signIn("muse@example.com", PASSWORD);
+  local.setItem("muse.rack.local.v1", JSON.stringify({ saved: { "real-halo-tee": true } }));
+  local.setItem("muse.account.session.v1", storage.getItem(account.storageKey));
+  local.setItem("other-app", "keep");
+  assert.equal(api.session().email, "muse@example.com");
+  api.signOut();
+  assert.equal(api.session(), null);
+  assert.equal(storage.getItem(account.storageKey), null);
+  assert.equal(local.getItem("muse.rack.local.v1"), null);
+  assert.equal(local.getItem("muse.account.session.v1"), null);
+  assert.equal(local.getItem("other-app"), "keep");
+  assert.equal(JSON.stringify(storage.dump()).includes(PASSWORD), false);
+  assert.equal(JSON.stringify(local.dump()).includes(PASSWORD), false);
+  assert.equal(JSON.stringify(local.dump()).includes("access-token-value"), false);
 });
 
 test("restore drops a stored password", () => {
