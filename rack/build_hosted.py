@@ -66,22 +66,13 @@ def contains_service_role(value):
 
 
 def hosted_index(html):
-    marker = '<p id="rack-note">'
-    start = html.find(marker)
-    if start < 0:
-        raise HostedBuildError("rack note")
-    start += len(marker)
-    end = html.find("</p>", start)
-    if end < 0:
-        raise HostedBuildError("rack note")
-    html = html[:start] + PRIVACY + html[end:]
     sync = html.find('<p id="feedback-sync"')
     if sync >= 0:
         sync_end = html.find("</p>", sync)
         if sync_end < 0:
             raise HostedBuildError("sync controls")
         html = html[:sync] + html[sync_end + len("</p>") :]
-    if "Local rack" in html or "sync-feedback" in html or "export-feedback" in html:
+    if "Local rack" in html or "fuzzy vest" in html or "sync-feedback" in html or "export-feedback" in html:
         raise HostedBuildError("hosted footer")
     if "<script" in html.lower():
         for attrs in _script_attrs(html):

@@ -2105,9 +2105,6 @@
       list.forEach(function (p) { grid.appendChild(card(p)); });
     }
     wrap.appendChild(grid);
-    if (currentView === "discover") {
-      wrap.appendChild(h("p", { class: "meta", text: "Occasion tags are tentative use, not a dress code. The fuzzy vest is one piece." }));
-    }
     return wrap;
   }
 
@@ -2135,7 +2132,7 @@
   function emptyCopy() {
     if (!catalogFeed && currentView === "discover" && !recommendationPieces.length && !ui.q.trim() && !activeChips().length && ui.category === "All" && !ui.inSize) {
       if (isHosted() && !signedIn()) return "Sign in to see your rack.";
-      return "Connect your bot to fill this rack. Muse shows only the pieces your bot writes for you.";
+      return "Nothing from your bot yet.";
     }
     if (ui.inSize) {
       var reasons = [];
@@ -2152,6 +2149,7 @@
   }
 
   function shopOutlet() {
+    if (currentView === "about") return aboutView();
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       return gridView(visibleProducts(), emptyCopy());
     }
@@ -2663,6 +2661,7 @@
     );
     var utils = h("div", { class: "utilities" });
     utils.append(
+      h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", text: "About" }),
       h("button", { type: "button", class: "texty", "data-action": "add-piece", text: "Add a piece" }),
       h("button", { type: "button", class: "texty", "data-action": "open-account", text: accountLabel() }),
       h("button", {
@@ -2763,8 +2762,6 @@
     var outlet = root.querySelector("#outlet");
     var node = checkOutlet();
     outlet.replaceChildren(node);
-    var help = hostedHelp();
-    if (help && mode === "shop") outlet.appendChild(help);
     var bar = undoBar();
     if (bar) outlet.appendChild(bar);
     updateSyncNote();
@@ -3047,8 +3044,7 @@
     var wrap = h("div", { class: "sheet-pad" });
     wrap.append(
       h("button", { type: "button", class: "icon-btn", "data-action": "close-filters", "aria-label": "Close filters" }, [icon("close")]),
-      h("h2", { text: "Filter" }),
-      h("p", { class: "meta", text: "Occasion tags are tentative use, not a dress code." })
+      h("h2", { text: "Filter" })
     );
     wrap.appendChild(multiGroup("Color", "color", ["Blue", "Gray", "Cream", "Black"], ui.colors));
     wrap.appendChild(multiGroup("Tentative Use", "occasion", ["Work", "Athleisure", "Daytime", "Cold weather"], ui.occasions));
@@ -3878,6 +3874,14 @@
       go("#closet");
       check("closet-empty", text("#closet-empty") === "Nothing here yet. Items you purchase from your rack will show up here." && text("#closet-head").indexOf("My Closet") !== -1 && text("#closet-head").indexOf("0 pieces") !== -1);
       check("closet-nav", !!document.querySelector("#store-nav [data-view='closet']") && !!document.querySelector("#store-nav [data-view='discover']") && !!document.querySelector("#store-nav [data-view='saved']") && !document.querySelector("#store-nav [data-view='purchased']") && document.getElementById("store-nav").textContent.indexOf("Rack") !== -1 && document.getElementById("closet-count").textContent === "0");
+      check("about-link", !!document.querySelector(".utilities [data-view='about']") && document.querySelector(".utilities [data-view='about']").textContent === "About");
+      go("#about");
+      var aboutFlow = document.getElementById("about-flow");
+      var aboutText = text("#about");
+      var staleLine = ["fuzzy", "vest"].join(" ");
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.tagName.toLowerCase() === "svg" && aboutFlow.querySelectorAll("rect").length === 6 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1);
+      go("#discover");
+      check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("rack-note"));
       var savedLocalEarly = window.MUSE_LOCAL;
       var earlyFetch = window.fetch;
       var earlyCalls = 0;
@@ -4701,22 +4705,93 @@
     return !!(api && api.session());
   }
 
-  function hostedHelp() {
-    if (!isHosted()) return null;
-    var panel = h("section", { id: "connect-bot", class: "connect-bot" });
-    if (!signedIn()) {
-      panel.append(
-        h("h2", { text: "Sign in" }),
-        h("p", { text: "Sign in to see the pieces your bot wrote for you." }),
-        h("button", { type: "button", class: "btn-primary", "data-action": "open-account", text: "Sign in" })
-      );
-    }
-    panel.append(
-      h("h2", { text: "Connect your bot" }),
-      h("p", { text: "Add it as a custom connector in Grok Bot, then sign in with the same Muse account." }),
-      h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })])
-    );
-    return panel;
+  function flowBox(svg, x, y, title, body) {
+    var g = document.createElementNS(NS, "g");
+    var rect = document.createElementNS(NS, "rect");
+    rect.setAttribute("x", String(x));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", "430");
+    rect.setAttribute("height", "72");
+    rect.setAttribute("rx", "2");
+    rect.setAttribute("class", "flow-box");
+    var heading = document.createElementNS(NS, "text");
+    heading.setAttribute("x", String(x + 16));
+    heading.setAttribute("y", String(y + 28));
+    heading.setAttribute("class", "flow-title");
+    heading.textContent = title;
+    var line = document.createElementNS(NS, "text");
+    line.setAttribute("x", String(x + 16));
+    line.setAttribute("y", String(y + 50));
+    line.setAttribute("class", "flow-line");
+    line.textContent = body;
+    g.append(rect, heading, line);
+    svg.appendChild(g);
+  }
+
+  function aboutView() {
+    var page = h("article", { id: "about", class: "about" });
+    page.appendChild(h("h1", { text: "About Muse" }));
+    page.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks. You decide what stays." }));
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("id", "about-flow");
+    svg.setAttribute("class", "about-flow");
+    svg.setAttribute("viewBox", "0 0 640 560");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-labelledby", "about-flow-title");
+    var title = document.createElementNS(NS, "title");
+    title.setAttribute("id", "about-flow-title");
+    title.textContent = "How Muse works";
+    svg.appendChild(title);
+    var steps = [
+      ["Sign in", "You sign in to Muse."],
+      ["Your bot", "Your Grok Bot connects with the Muse connector and the same account."],
+      ["Private notes", "It writes brands, styles, taste, and picks: link, price, image link, reason."],
+      ["The rack", "The storefront shows those picks."],
+      ["Your feedback", "You save or dismiss with reasons, and log purchases and closet."],
+      ["Next picks", "The agent reads that feedback and writes better picks."]
+    ];
+    steps.forEach(function (step, index) {
+      flowBox(svg, 24, 16 + index * 88, step[0], step[1]);
+      if (index === steps.length - 1) return;
+      var arrow = document.createElementNS(NS, "path");
+      var top = 16 + index * 88 + 72;
+      arrow.setAttribute("d", "M239 " + top + " V" + (top + 16));
+      arrow.setAttribute("class", "flow-arrow");
+      svg.appendChild(arrow);
+    });
+    var loop = document.createElementNS(NS, "path");
+    loop.setAttribute("d", "M454 476 H560 V204 H454");
+    loop.setAttribute("class", "flow-loop");
+    svg.appendChild(loop);
+    var head = document.createElementNS(NS, "path");
+    head.setAttribute("d", "M454 204 l10 -6 v12 z");
+    head.setAttribute("class", "flow-head");
+    svg.appendChild(head);
+    var again = document.createElementNS(NS, "text");
+    again.setAttribute("x", "520");
+    again.setAttribute("y", "340");
+    again.setAttribute("class", "flow-again");
+    again.textContent = "again";
+    svg.appendChild(again);
+    page.appendChild(svg);
+    page.appendChild(h("p", { class: "about-caption", text: "Purchases happen on retailer sites, never in Muse." }));
+    page.appendChild(h("h2", { text: "Connect your bot" }));
+    page.appendChild(h("p", { text: "Add it as a custom connector in Grok Bot, then sign in with the same Muse account." }));
+    page.appendChild(h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })]));
+    page.appendChild(h("h2", { text: "Privacy" }));
+    page.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
+    page.appendChild(h("h2", { text: "Notes" }));
+    var notes = h("ul", { class: "about-notes" });
+    [
+      "Occasion tags are tentative use, not a dress code.",
+      "Photos on the rack are links to retailer images. Muse does not keep the photo files.",
+      "A purchase note is your record. It does not place an order or take payment.",
+      "Muse is free. There is no paid tier."
+    ].forEach(function (line) {
+      notes.appendChild(h("li", { text: line }));
+    });
+    page.appendChild(notes);
+    return page;
   }
 
   function wipeMuseStore(store) {
@@ -4744,8 +4819,6 @@
 
   function applyHostedChrome() {
     if (!isHosted()) return;
-    var note = document.getElementById("rack-note");
-    if (note) note.textContent = PRIVACY_TEXT;
     var sync = document.getElementById("feedback-sync");
     if (sync) sync.hidden = true;
   }
