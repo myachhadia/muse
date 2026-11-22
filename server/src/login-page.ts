@@ -22,6 +22,10 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
   if (!(await upstreamCookieMatches(request, state))) return expiredSignInLink();
   const nonce = crypto.randomUUID().replace(/-/g, "");
   const origin = new URL(env.SUPABASE_URL).origin;
+  // form-action must not be set. Chrome applies it to the redirect that follows
+  // a form submit, and that target is each OAuth client's registered redirect_uri,
+  // which is not known in advance. A directive such as form-action 'self'
+  // cancels POST /callback's 302 and leaves this page on screen.
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
@@ -31,7 +35,6 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
       `script-src 'nonce-${nonce}'`,
       "style-src 'unsafe-inline'",
       `connect-src ${origin}`,
-      "form-action 'self'",
       "base-uri 'none'",
       "frame-ancestors 'none'",
     ].join("; "),
@@ -94,6 +97,7 @@ function loginPage(nonce: string, state: string, env: Env): string {
       const passwordInput = document.getElementById("password");
       let mode = "signin";
       let pending = false;
+      let navigating = false;
 
       function setMode(next) {
         mode = next;
@@ -181,7 +185,9 @@ function loginPage(nonce: string, state: string, env: Env): string {
           const payload = await response.json().catch(() => ({}));
           const session = sessionFrom(payload);
           if (response.ok && session) {
+            submitButton.textContent = "Finishing sign-in\u2026";
             continueToCallback(session);
+            navigating = true;
             return;
           }
           if (response.ok && signup && hasUser(payload)) {
@@ -193,8 +199,10 @@ function loginPage(nonce: string, state: string, env: Env): string {
         } catch {
           error.textContent = "Could not reach Supabase.";
         } finally {
-          pending = false;
-          submitButton.disabled = false;
+          if (!navigating) {
+            pending = false;
+            submitButton.disabled = false;
+          }
         }
       });
     </script>

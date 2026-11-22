@@ -25,7 +25,8 @@ describe("login page", () => {
     assert.ok(nonce);
     assert.match(csp, /default-src 'none'/);
     assert.match(csp, /style-src 'unsafe-inline'/);
-    assert.match(csp, /form-action 'self'/);
+    assert.equal(csp.includes("form-action"), false);
+    assert.match(csp, new RegExp(`script-src 'nonce-${nonce}'`));
     assert.match(csp, /base-uri 'none'/);
     assert.match(csp, /frame-ancestors 'none'/);
     assert.equal(csp.split("connect-src ")[1]?.split(";")[0], new URL(SUPABASE_URL).origin);
@@ -89,6 +90,10 @@ describe("login page", () => {
     assert.equal(String(page.calls[0].init.body).includes("state"), false);
     assertCallback(page, state, session);
     assert.equal(page.error.textContent, "");
+    await page.submit();
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.submitted.length, 1);
+    assert.equal(page.submitButton.disabled, true);
   });
 
   it("shows supabase error_description, msg, or error as text", async () => {
@@ -249,7 +254,25 @@ describe("oauth sign-in handoff", () => {
     const { env: oauthEnv, oauth, state } = await allowSignIn();
     const response = await handleCallback(callbackRequest(state), oauthEnv, oauth);
     assert.equal(response.status, 400);
-    assert.equal(await response.text(), SIGN_IN_LINK_REJECTED);
+    assert.equal(await response.text(), "This sign-in was already used or expired. If Grok Bot shows Muse as connected, you're done; otherwise close this tab and start again from the Muse connect card.");
+    assert.equal(response.headers.get("location"), null);
+  });
+
+  it("redirects a verified callback to the stored client redirect_uri", async () => {
+    const { env: oauthEnv, oauth, state, cookie } = await allowSignIn();
+    const accessToken = await signAccessToken();
+    const response = await handleCallback(
+      callbackRequest(state, cookie, { access_token: accessToken, refresh_token: "r".repeat(16) }),
+      { ...oauthEnv, SUPABASE_JWT_SECRET: JWT_SECRET },
+      oauth,
+    );
+    assert.equal(response.status, 302);
+    const location = response.headers.get("location");
+    assert.ok(location);
+    const redirected = new URL(location);
+    assert.equal(`${redirected.origin}${redirected.pathname}`, REDIRECT_URI);
+    assert.equal(redirected.searchParams.get("state"), "client-state");
+    assert.ok(redirected.searchParams.get("code"));
   });
 
   it("clears the upstream cookie when a bound callback presents a fake token", async () => {
@@ -410,7 +433,14 @@ function cookieHeader(response: Response): string {
     .join("; ");
 }
 
-function callbackRequest(state: string, cookie?: string): Request {
+function callbackRequest(
+  state: string,
+  cookie?: string,
+  session: { access_token: string; refresh_token: string } = {
+    access_token: "a".repeat(24),
+    refresh_token: "r".repeat(16),
+  },
+): Request {
   const url = new URL("/callback", ORIGIN);
   url.searchParams.set("state", state);
   const headers = new Headers({ "content-type": "application/x-www-form-urlencoded" });
@@ -418,11 +448,31 @@ function callbackRequest(state: string, cookie?: string): Request {
   return new Request(url, {
     method: "POST",
     headers,
-    body: new URLSearchParams({
-      access_token: "a".repeat(24),
-      refresh_token: "r".repeat(16),
-    }),
+    body: new URLSearchParams(session),
   });
+}
+
+const JWT_SECRET = "test-only-hs256-secret-not-a-real-key";
+const USER_ID = "11111111-1111-4111-8111-111111111111";
+
+async function signAccessToken(): Promise<string> {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({
+    role: "authenticated",
+    sub: USER_ID,
+    iss: `${SUPABASE_URL}/auth/v1`,
+    aud: "authenticated",
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })).toString("base64url");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(JWT_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${header}.${payload}`));
+  return `${header}.${payload}.${Buffer.from(signature).toString("base64url")}`;
 }
 
 function readConfig(html: string): { state: string; tokenUrl: string; signupUrl: string; anonKey: string } {
@@ -542,7 +592,7 @@ function fakeElement(submitted?: FakeElement[]): FakeElement {
 }
 
 function assertCallback(
-  page: { submitted: FakeElement[] },
+  page: { submitted: FakeElement[]; submitButton: FakeElement },
   state: string,
   session: { access_token: string; refresh_token: string },
 ): void {
@@ -557,4 +607,6 @@ function assertCallback(
     ["access_token", session.access_token],
     ["refresh_token", session.refresh_token],
   ]);
+  assert.equal(page.submitButton.disabled, true);
+  assert.equal(page.submitButton.textContent, "Finishing sign-in\u2026");
 }

@@ -5,7 +5,6 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { html } from "hono/html";
 import { z } from "zod";
-import { SIGN_IN_LINK_REJECTED } from "./login-page.ts";
 import { assertSupabaseConfigured, verifySupabaseAccessToken, type AuthProps } from "./supabase-auth.ts";
 
 const callbackSchema = z.object({
@@ -172,7 +171,9 @@ function upstreamFailureMessage(description: string): string {
   if (description === "This authorization belongs to a different browser session; start again") {
     return "This sign-in belongs to a different browser session. Close this tab and start again from the Muse connect card.";
   }
-  if (description === "This authorization was not started in this browser; start again") return SIGN_IN_LINK_REJECTED;
+  if (description === "This authorization was not started in this browser; start again") {
+    return "This sign-in was already used or expired. If Grok Bot shows Muse as connected, you're done; otherwise close this tab and start again from the Muse connect card.";
+  }
   return description;
 }
 
