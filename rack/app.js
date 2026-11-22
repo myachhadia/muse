@@ -65,6 +65,8 @@
     "",
     "Never buy anything. I buy on the retailer site.",
     "",
+    "Pieces I add myself show up with source user and user_added true. Treat them as strong likes. Learn from them. Do not delete them, overwrite them, or recommend the same url again.",
+    "",
     "After you use my feedback, call mark_feedback_learned. You can fold what you learned into my summary with update_taste_summary.",
     "",
     "Save brands with add_brand and styles with add_style when I name them."
@@ -2057,11 +2059,12 @@
     }, [icon("heart")]);
     root.append(photoBtn, save);
     if (isProposal(p)) root.appendChild(h("p", { class: "retailer", text: proposalLabel(p) }));
-    root.appendChild(h("p", { class: "retailer", text: p.source_name }));
+    if (p.source_name) root.appendChild(h("p", { class: "retailer", text: p.source_name }));
     root.appendChild(h("h2", { class: "name", text: p.name }));
     if (isPurchased(p.id)) root.appendChild(purchasedBadge(p.id));
     root.appendChild(priceRow(p));
-    if (!isProposal(p)) root.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
+    if (p.relationship === "user_added") root.appendChild(h("p", { class: "added-tag", text: "Added by you" }));
+    else if (!isProposal(p)) root.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
     if (showsStoreLink(p)) root.appendChild(storeAnchor(p, "card", "Open at retailer"));
     var actions = h("div", { class: "card-actions" });
     if (!isPurchased(p.id)) actions.appendChild(h("button", { type: "button", "data-action": "ask-purchase", "data-id": p.id, text: "Purchased" }));
@@ -3390,9 +3393,10 @@
     photoCol.appendChild(detailGallery(p));
     var info = h("div", { class: "drawer-info" });
     info.appendChild(h("button", { type: "button", class: "icon-btn drawer-close", "data-action": "close-drawer", "aria-label": "Close details" }, [icon("close")]));
-    info.append(h("p", { class: "retailer", text: p.source_name }), h("h2", { text: p.name }));
+    if (p.source_name) info.appendChild(h("p", { class: "retailer", text: p.source_name }));
+    info.appendChild(h("h2", { text: p.name }));
     if (isPurchased(p.id)) info.appendChild(purchasedBadge(p.id));
-    info.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
+    info.appendChild(h("p", { class: p.relationship === "user_added" ? "added-tag" : "meta", text: relationMeta(p) }));
     info.appendChild(priceRow(p));
     var stockNote = oneLine(p.buyability_reason);
     if (stockNote && stockNote.indexOf("Opening the link is not a purchase") === -1 && stockNote.indexOf("Stock, reviews, and ratings are unknown") === -1) {
@@ -4210,7 +4214,9 @@
 
   function onChange(e) {
     var t = e.target;
-    if (t.id === "in-size") {
+    if (t.id === "piece-category") {
+      fillPieceSubcategories();
+    } else if (t.id === "in-size") {
       ui.inSize = t.checked;
       say(ui.inSize ? "Available in my size selected." : "Size filter cleared.");
       render();
@@ -4927,7 +4933,48 @@
       check("cat-filter-chip", ui.category === "All" && !ui.subcategory && text(".cat-filter-current") === "");
       var feedWas = catalogFeed;
       var orderWas = ORDER.slice();
+      var addedWas = addedPieces.slice();
       catalogFeed = false;
+      showRecommendationFeed(hostedFilterItems().concat([
+        {
+          id: "user-added-jean",
+          source: "user",
+          url: "https://shop.example/my-jean",
+          title: "My Bootcut Jean",
+          category: "Jeans",
+          subcategory: "Bootcut",
+          brand_name: "Mine",
+          price: { amount: "88.00", currency: "USD" },
+          image_url: null,
+          recommendation_source: null
+        },
+        {
+          id: "user-added-plain",
+          source: "user",
+          url: "https://shop.example/my-plain",
+          title: "My Uncategorized Scarf",
+          category: null,
+          subcategory: null,
+          brand_name: "Mine",
+          price: null,
+          image_url: null,
+          recommendation_source: null
+        }
+      ]));
+      go("#discover");
+      check("user-added-persists", !!document.querySelector("[data-product='user-added-jean'].card") && text("[data-product='user-added-jean']").indexOf("Added by you") !== -1 && !!document.querySelector("[data-product='user-added-plain']") && !!document.querySelector("[data-product='hosted-dress']"));
+      document.querySelector("[data-product='user-added-jean'] [data-action='open']").click();
+      check("user-added-popout", document.getElementById("drawer").open && text("#drawer").indexOf("Added by you") !== -1 && text("#drawer").indexOf("My Bootcut Jean") !== -1);
+      document.getElementById("drawer").close();
+      document.getElementById("q").value = "Scarf";
+      document.getElementById("q").dispatchEvent(new Event("input", { bubbles: true }));
+      check("user-added-search", !!document.querySelector("[data-product='user-added-plain']") && !document.querySelector("[data-product='user-added-jean']") && !document.querySelector("[data-product='hosted-dress']"));
+      clearFilters();
+      document.querySelector("#cat-nav [data-cat='Jeans']").click();
+      check("user-added-filter", ui.category === "Jeans" && !!document.querySelector("[data-product='user-added-jean']") && !document.querySelector("[data-product='user-added-plain']") && !document.querySelector("[data-product='hosted-dress']"));
+      document.querySelector("#subcats [data-sub='Bootcut']").click();
+      check("user-added-sub", ui.subcategory === "Bootcut" && !!document.querySelector("[data-product='user-added-jean']"));
+      clearFilters();
       showRecommendationFeed(hostedFilterItems());
       go("#discover");
       document.querySelector("[data-action='open-cat-filters']").click();
@@ -4936,6 +4983,9 @@
       clearRecommendationFeed();
       delete FACTS["hosted-dress"];
       delete FACTS["hosted-top"];
+      delete FACTS["user-added-jean"];
+      delete FACTS["user-added-plain"];
+      addedPieces = addedWas;
       catalogFeed = feedWas;
       ORDER = orderWas;
       go("#discover");
@@ -5949,7 +5999,8 @@
       "Search and the category filters narrow the rack. On a phone, Filters sits in the search row.",
       "Ask your bot to save brands with add_brand, styles with add_style, and a short summary written to you with update_taste_summary. That summary is the text at the top of Style.",
       "You can ask your bot to refresh on a schedule, such as once a week. Muse does not run that schedule.",
-      "If a retailer page only gives your bot one image link, that pick shows one photo."
+      "If a retailer page only gives your bot one image link, that pick shows one photo.",
+      "Add a piece saves a link you found. It stays on your rack, tagged Added by you, and your bot should treat it as something you like. It does not place an order."
     ].forEach(function (line) {
       tipList.appendChild(h("li", { text: line }));
     });
@@ -5966,7 +6017,8 @@
       ["How do I connect my bot?", "Add the Muse connector in your bot and sign in with the same account. The address is in Set up my agent."],
       ["Can I delete my data or my account?", "This page does not delete your account or the data stored for it. Sign out only clears the session in this browser."],
       ["Why might prices, stock, and reviews be out of date?", "Muse keeps what your bot last sent. It does not check the retailer again, so price, stock, reviews, and ratings can be out of date. A purchase note records that you bought the piece. It does not place an order."],
-      ["What do Save, Dismiss, and Purchased do?", "Save keeps a piece and can record a reason. Dismiss takes it off the rack and records why. Purchased records that you bought it. None of them place an order or take payment."]
+      ["What do Save, Dismiss, and Purchased do?", "Save keeps a piece and can record a reason. Dismiss takes it off the rack and records why. Purchased records that you bought it. None of them place an order or take payment."],
+      ["What does Add a piece do?", "You save a link, a title, and an optional price, image, category, and subcategory. It shows on your rack right away, tagged Added by you, and it is still there after you reload. Leave the category blank and it stays under All. Your bot can see it and should learn from it. The bot should not replace it or recommend that same link again. It is not a purchase."]
     ].forEach(function (pair) {
       var block = h("div", { class: "about-q" });
       block.appendChild(h("h3", { text: pair[0] }));
@@ -6252,7 +6304,8 @@
     if (FACTS[piece.id]) return FACTS[piece.id];
     addedPieces.unshift(piece);
     FACTS[piece.id] = piece;
-    ORDER = addedPieces.map(function (row) { return row.id; }).concat(listedIds(CATALOG));
+    var rest = catalogFeed ? listedIds(CATALOG) : recommendationPieces.map(function (row) { return row.id; });
+    ORDER = addedPieces.map(function (row) { return row.id; }).concat(rest);
     return piece;
   }
 
@@ -6297,15 +6350,34 @@
 
   function showRecommendationFeed(items) {
     if (!window.MuseAccount || catalogFeed) return;
-    var active = window.MuseAccount.activeRecommendations(items || [], Date.now());
+    var list = items || [];
+    var active = window.MuseAccount.activeRecommendations(list, Date.now());
+    var added = list.filter(function (item) { return item && item.source === "user"; });
     var nextIds = {};
     active.forEach(function (item) { nextIds[item.id] = true; });
+    added.forEach(function (item) { nextIds[item.id] = true; });
     recommendationPieces.forEach(function (piece) {
       if (!nextIds[piece.id]) delete FACTS[piece.id];
     });
+    addedPieces.forEach(function (piece) {
+      if (!nextIds[piece.id]) delete FACTS[piece.id];
+    });
     recommendationPieces = active.map(window.MuseAccount.recommendationPiece);
+    addedPieces = added.map(function (item) {
+      return window.MuseAccount.userPiece({
+        id: item.id,
+        url: item.url,
+        title: item.title,
+        price: item.price,
+        image_url: item.image_url,
+        brand_name: item.brand_name,
+        category: item.category,
+        subcategory: item.subcategory
+      });
+    });
     recommendationPieces.forEach(function (piece) { FACTS[piece.id] = piece; });
-    ORDER = recommendationPieces.map(function (piece) { return piece.id; });
+    addedPieces.forEach(function (piece) { FACTS[piece.id] = piece; });
+    ORDER = addedPieces.map(function (piece) { return piece.id; }).concat(recommendationPieces.map(function (piece) { return piece.id; }));
   }
 
   function productForItem(item) {
@@ -6337,7 +6409,6 @@
       });
       (snapshot.items || []).forEach(function (item) {
         if (!catalogFeed) {
-          if (item.source !== "bot") return;
           accountItemIds[item.id] = item.id;
           byItem[item.id] = item.id;
           return;
@@ -6449,9 +6520,35 @@
     if (!dialog.open) dialog.showModal();
   }
 
+  function fillPieceCategories() {
+    var category = document.getElementById("piece-category");
+    var sub = document.getElementById("piece-subcategory");
+    if (!category || !sub) return;
+    var selected = category.value;
+    category.replaceChildren(h("option", { value: "", text: "Uncategorized" }));
+    (taxonomy().categories || []).forEach(function (entry) {
+      category.appendChild(h("option", { value: entry.name, text: entry.name }));
+    });
+    if (selected) category.value = selected;
+    fillPieceSubcategories();
+  }
+
+  function fillPieceSubcategories() {
+    var category = document.getElementById("piece-category");
+    var sub = document.getElementById("piece-subcategory");
+    if (!category || !sub) return;
+    var entry = categoryByName(category.value);
+    sub.replaceChildren(h("option", { value: "", text: "None" }));
+    ((entry && entry.subcategories) || []).forEach(function (item) {
+      sub.appendChild(h("option", { value: item.name, text: item.name }));
+    });
+    sub.disabled = !entry;
+  }
+
   function openAddPiece(opener) {
     ui.addOpener = opener || null;
     document.getElementById("add-piece-error").textContent = "";
+    fillPieceCategories();
     var dialog = document.getElementById("add-piece");
     if (!dialog.open) dialog.showModal();
     document.getElementById("piece-url").focus();
@@ -6569,11 +6666,15 @@
     var price = document.getElementById("piece-price").value;
     var image = document.getElementById("piece-image").value;
     try {
+      var pieceCategory = document.getElementById("piece-category").value;
+      var pieceSubcategory = document.getElementById("piece-subcategory").value;
       var piece = window.MuseAccount.userPiece({
         url: document.getElementById("piece-url").value,
         title: document.getElementById("piece-title").value,
         price: price,
-        image_url: image
+        image_url: image,
+        category: pieceCategory,
+        subcategory: pieceCategory ? pieceSubcategory : ""
       });
       if (byId(piece.id)) {
         error.textContent = "That link is already on the rack.";
@@ -6587,7 +6688,9 @@
           url: piece.product_url,
           title: piece.name,
           price: piece.price == null ? null : { amount: piece.price, currency: piece.currency },
-          image_url: piece.remote_image ? piece.remote_image.url : null
+          image_url: piece.remote_image ? piece.remote_image.url : null,
+          category: piece.category,
+          subcategory: piece.subcategory
         }).then(function (item) {
           accountItemIds[piece.id] = item.id;
         });

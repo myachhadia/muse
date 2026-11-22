@@ -120,6 +120,8 @@ export interface ClosetItem {
 
 export interface StorefrontItem extends UserItem {
   saved: boolean;
+  /** True when the person added this piece themselves. A strong like. Do not overwrite it. */
+  user_added: boolean;
   stock: null;
   reviews: null;
   rating: null;

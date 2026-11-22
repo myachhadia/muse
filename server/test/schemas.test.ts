@@ -127,6 +127,10 @@ describe("tool input schemas", () => {
       }],
     }).success, false);
     assert.match(toolDescriptions.get_storefront, /no shared catalog/i);
+    assert.match(toolDescriptions.get_storefront, /user_added true/);
+    assert.match(toolDescriptions.get_storefront, /strong like/);
+    assert.match(toolDescriptions.add_recommendations, /Do not set source to bot/);
+    assert.match(toolDescriptions.list_feedback, /user_added true/);
     assert.match(toolDescriptions.get_storefront, /no lifetime cap/i);
     assert.match(toolDescriptions.add_recommendations, /1 to 25/);
     assert.match(toolDescriptions.add_recommendations, /no lifetime cap/i);

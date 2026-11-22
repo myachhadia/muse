@@ -104,12 +104,18 @@ describe("items, storefront, purchases, and closet", () => {
     const storefront = await getStorefront(db);
     assert.equal(storefront.feed, "recommendations");
     assert.equal(storefront.empty, false);
-    assert.deepEqual(storefront.items.map((entry) => entry.id), [written.items[0]?.id]);
-    assert.equal(storefront.items[0]?.price, null);
-    assert.equal(storefront.items[0]?.stock, null);
-    assert.equal(storefront.items[0]?.reviews, null);
-    assert.equal(storefront.items[0]?.rating, null);
-    assert.deepEqual(storefront.items[0]?.buyable, { ok: false, reason: "availability_unknown" });
+    assert.deepEqual(storefront.items.map((entry) => entry.id), [saved.item.id, written.items[0]?.id]);
+    const hand = storefront.items.find((entry) => entry.id === saved.item.id);
+    const rec = storefront.items.find((entry) => entry.id === written.items[0]?.id);
+    assert.equal(hand?.source, "user");
+    assert.equal(hand?.user_added, true);
+    assert.equal(hand?.price, null);
+    assert.equal(rec?.user_added, false);
+    assert.equal(rec?.price, null);
+    assert.equal(rec?.stock, null);
+    assert.equal(rec?.reviews, null);
+    assert.equal(rec?.rating, null);
+    assert.deepEqual(rec?.buyable, { ok: false, reason: "availability_unknown" });
     assert.equal(storefront.notes.retailer_page, "opening the link is not a purchase");
   });
 
@@ -219,6 +225,43 @@ describe("recommendations and feedback", () => {
     });
     assert.equal(retag.items[0]?.id, denim.items[0]?.id);
     assert.equal(retag.items[0]?.subcategory, "Bootcut");
+  });
+
+  it("shows a piece the person added and does not let a recommendation overwrite it", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const added = await db.insertItem({
+      url: "https://shop.example/mine",
+      title: "My jean",
+      price: null,
+      image_url: null,
+      brand_name: "Mine",
+      category: "Jeans",
+      subcategory: "Bootcut",
+    });
+    const store = await getStorefront(db);
+    const mine = store.items.find((item) => item.id === added.id);
+    assert.equal(mine?.source, "user");
+    assert.equal(mine?.user_added, true);
+    assert.equal(mine?.title, "My jean");
+    assert.equal(mine?.category, "Jeans");
+    const again = await addRecommendations(db, {
+      items: [{
+        ...recommendation({ url: "https://shop.example/mine", title: "Bot jean" }),
+        category: "Jeans",
+        subcategory: "Skinny",
+      }],
+    });
+    assert.equal(again.items[0]?.id, added.id);
+    assert.equal(again.items[0]?.source, "user");
+    assert.equal(again.items[0]?.title, "My jean");
+    assert.equal(again.items[0]?.subcategory, "Bootcut");
+    assert.equal(again.items[0]?.why_picked, null);
+    const after = await getStorefront(db);
+    const still = after.items.find((item) => item.url === "https://shop.example/mine");
+    assert.equal(still?.source, "user");
+    assert.equal(still?.user_added, true);
+    assert.equal(still?.title, "My jean");
+    assert.equal(still?.subcategory, "Bootcut");
   });
 
   it("keeps the same item id when the bot writes the url again and hides cleared rows", async () => {

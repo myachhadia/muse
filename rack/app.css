@@ -813,6 +813,21 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
 .btn-primary:disabled { background: var(--rule); color: var(--ink); }
 .btn-secondary { border: 1px solid var(--ink); background: transparent; color: var(--ink); }
 a.btn-secondary { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.added-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin: 8px 0 0;
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
 .approval-note { flex: 1 0 100%; margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 .texty { padding: 0 8px; color: var(--ink); }
 .stack { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
