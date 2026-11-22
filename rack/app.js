@@ -43,6 +43,32 @@
   var PUBLIC_RACK = false;
   var MCP_URL = "https://muse-mcp.mya-chhadia.workers.dev/mcp";
   var PRIVACY_TEXT = "Muse stores only what your own bot sends it: your brands and styles, a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. They're tied to your account and nobody else can see them. Muse doesn't keep photos (only links to retailer images), never sees your password, and has no shared catalog. Your AI chats stay in your own agent.";
+  var PASSWORD_TEXT = "Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.";
+  var SAMPLE_PROMPT = [
+    "Replace each [bracket] with your own answer.",
+    "",
+    "You are my shopping bot for Muse.",
+    "",
+    "Stores I shop at: [Store 1, Store 2, Store 3]",
+    "My sizes: [tops / bottoms / shoes]",
+    "Budget per item: [$__]",
+    "Refresh my storefront every [X] days with about [N] new picks.",
+    "Style words: [e.g. minimal, sporty]",
+    "Things to avoid: [e.g. asymmetric tops]",
+    "Occasions coming up: [optional]",
+    "",
+    "Before you pick, read get_taste_summary and list_feedback. list_feedback includes context notes that are not about one piece. Use what you read.",
+    "",
+    "Add picks with add_recommendations, in batches of up to 25. category must be exactly one of: Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories. For Accessories, subcategory is Hats, Bags, Belts, or Other.",
+    "",
+    "Each pick needs a short why this piece. Include the price only when you know it. Send image URLs only, up to 8 https links. Do not download the photos.",
+    "",
+    "Never buy anything. I buy on the retailer site.",
+    "",
+    "After you use my feedback, call mark_feedback_learned. You can fold what you learned into my summary with update_taste_summary.",
+    "",
+    "Save brands with add_brand and styles with add_style when I name them."
+  ].join("\n");
   var accountMode = "sign-in";
   var REASONS = [
     ["color", "Color"],
@@ -2427,29 +2453,6 @@
       text: styleCaption()
     }));
     notes.appendChild(styleContextForm());
-    if (styleReadsOn() && state.learningBatch && state.learningBatch.learned_at) {
-      var batch = state.learningBatch;
-      var count = batch.event_count || (batch.event_ids || []).length;
-      var details = h("details", { id: "style-callout", class: "style-callout" });
-      details.appendChild(h("summary", {
-        text: "Your bot picked up " + count + (count === 1 ? " reason" : " reasons") + " on " + learnedWhen(batch.learned_at) + "."
-      }));
-      var picked = h("ul", { class: "style-batch" });
-      (batch.event_ids || []).forEach(function (eventId) {
-        var ev = null;
-        styleSignalPool().concat(state.feedbackEvents || []).forEach(function (row) {
-          if (row && (row.event_id === eventId || row.id === eventId)) ev = row;
-        });
-        if (!ev) return;
-        var kind = ev.action === "context" ? "Context" : (ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Dismissed" : "Saved"));
-        var title = ev.action === "context" ? "Context" : (ev.title || (ev.product_snapshot && ev.product_snapshot.name) || "Piece");
-        var reasonBits = (ev.reasons || []).slice();
-        if (ev.note) reasonBits.push(ev.note);
-        picked.appendChild(h("li", { text: title + " · " + kind + " · " + (reasonBits.filter(Boolean).join(". ") || "No reason given") }));
-      });
-      details.appendChild(picked);
-      notes.appendChild(details);
-    }
     var rows = styleRows();
     if (!rows.length) {
       notes.appendChild(h("p", {
@@ -2481,7 +2484,34 @@
       line.appendChild(copy);
       wrap.appendChild(line);
     });
+    var learned = styleLearned();
+    if (learned) wrap.appendChild(learned);
     return wrap;
+  }
+
+  function styleLearned() {
+    if (!styleReadsOn() || !state.learningBatch || !state.learningBatch.learned_at) return null;
+    var batch = state.learningBatch;
+    var count = batch.event_count || (batch.event_ids || []).length;
+    var details = h("details", { id: "style-callout", class: "style-callout" });
+    details.appendChild(h("summary", {
+      text: "Your bot picked up " + count + (count === 1 ? " reason" : " reasons") + " on " + learnedWhen(batch.learned_at) + "."
+    }));
+    var picked = h("ul", { class: "style-batch" });
+    (batch.event_ids || []).forEach(function (eventId) {
+      var ev = null;
+      styleSignalPool().concat(state.feedbackEvents || []).forEach(function (row) {
+        if (row && (row.event_id === eventId || row.id === eventId)) ev = row;
+      });
+      if (!ev) return;
+      var kind = ev.action === "context" ? "Context" : (ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Dismissed" : "Saved"));
+      var title = ev.action === "context" ? "Context" : (ev.title || (ev.product_snapshot && ev.product_snapshot.name) || "Piece");
+      var reasonBits = (ev.reasons || []).slice();
+      if (ev.note) reasonBits.push(ev.note);
+      picked.appendChild(h("li", { text: title + " · " + kind + " · " + (reasonBits.filter(Boolean).join(". ") || "No reason given") }));
+    });
+    details.appendChild(picked);
+    return details;
   }
 
   function styleNameForm() {
@@ -4040,6 +4070,13 @@
       document.getElementById("account").close();
     } else if (action === "sign-out") {
       signOutAccount();
+    } else if (action === "about-jump") {
+      var section = document.getElementById(t.getAttribute("data-target") || "");
+      if (!section) return;
+      if (section.tagName === "DETAILS") section.open = true;
+      section.scrollIntoView({ block: "start" });
+    } else if (action === "copy-prompt") {
+      copyAboutPrompt(t);
     } else if (action === "add-piece") {
       openAddPiece(t);
     } else if (action === "close-add-piece") {
@@ -4645,10 +4682,10 @@
       });
       state.learningBatch = { learned_at: "2026-11-21T18:00:00Z", event_count: 2, event_ids: ["style-save", "style-dismiss"] };
       go("#style");
-      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("picked up 2 reasons") !== -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Dismissed") !== -1);
+      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("picked up 2 reasons") !== -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Dismissed") !== -1 && document.getElementById("style").lastElementChild === document.getElementById("style-callout"));
       state.feedbackEvents.forEach(function (ev) { ev.agent_read_at = "2026-11-21T18:00:00Z"; });
       go("#style");
-      check("style-caught-up", text("#style-empty") === "Nothing new since your bot last checked." && !!document.getElementById("style-callout") && !document.querySelector(".style-row"));
+      check("style-caught-up", text("#style-empty") === "Nothing new since your bot last checked." && !!document.getElementById("style-callout") && !document.querySelector(".style-row") && document.getElementById("style").lastElementChild === document.getElementById("style-callout"));
       state.styleReadsAvailable = false;
       go("#style");
       check("style-before-sql", !document.getElementById("style-callout") && document.querySelectorAll(".style-kind").length === 3);
@@ -4762,12 +4799,21 @@
       var aboutFlow = document.getElementById("about-flow");
       var aboutText = text("#about");
       var staleLine = ["fuzzy", "vest"].join(" ");
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.tagName.toLowerCase() === "svg" && aboutFlow.querySelectorAll("rect").length === 6 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1);
-      var setupList = document.getElementById("about-setup");
-      var setupStyle = setupList ? getComputedStyle(setupList) : null;
-      check("about-setup", !!setupList && setupList.tagName === "OL" && setupList.children.length === 8 && aboutText.indexOf("Connect your bot") < aboutText.indexOf("Set up your bot") && aboutText.indexOf("Set up your bot") < aboutText.indexOf("Privacy") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("add_recommendations") !== -1 && aboutText.indexOf("list_feedback") !== -1 && aboutText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("up to 8") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && !!setupStyle && setupStyle.borderTopWidth === "1px" && parseFloat(setupStyle.borderRadius) >= 2);
+      var promptNode = document.getElementById("about-prompt");
+      var promptText = promptNode ? promptNode.textContent : "";
+      var copyBtn = document.getElementById("about-copy");
+      var sectionIds = ["about-what", "about-setup", "about-tips", "about-faq", "about-privacy-section"];
+      var sectionOrder = sectionIds.every(function (id, index) {
+        var node = document.getElementById(id);
+        var heading = node && node.querySelector("h2");
+        if (!node || !heading) return false;
+        if (index === 0) return true;
+        return (document.getElementById(sectionIds[index - 1]).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      });
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.tagName.toLowerCase() === "svg" && aboutFlow.querySelectorAll("rect").length === 6 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy"));
+      check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       go("#discover");
-      check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
+      check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
       var savedLocalEarly = window.MUSE_LOCAL;
       var earlyFetch = window.fetch;
       var earlyCalls = 0;
@@ -5447,7 +5493,7 @@
         var p = byId(pid);
         return { price: p.price, rating: p.reviews.rating, buyable: p.buyable_for_user, rel: p.relationship };
       })) === JSON.stringify(JSON.parse(factSnap).map(function (row) { return { price: row.price, rating: row.rating, buyable: row.buyable, rel: row.rel }; })));
-      check("signin-does-not-pay", !!document.getElementById("account-password") && document.getElementById("account-copy").textContent.indexOf("does not store it") !== -1 && document.getElementById("account-copy").textContent.indexOf("take payment") !== -1 && !document.querySelector("input[autocomplete='cc-number'], iframe[src*='stripe']"));
+      check("signin-does-not-pay", !!document.getElementById("account-password") && !document.getElementById("account-copy") && PASSWORD_TEXT.indexOf("does not store it") !== -1 && PASSWORD_TEXT.indexOf("take payment") !== -1 && !document.querySelector("input[autocomplete='cc-number'], iframe[src*='stripe']"));
       var css = "";
       Array.prototype.forEach.call(document.styleSheets, function (sheet) {
         try { Array.prototype.forEach.call(sheet.cssRules, function (rule) { css += rule.cssText; }); } catch (err) {}
@@ -5853,7 +5899,6 @@
   function aboutView() {
     var page = h("article", { id: "about", class: "about" });
     page.appendChild(h("h1", { text: "About Muse" }));
-    page.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks. You decide what stays." }));
     var svg = document.createElementNS(NS, "svg");
     svg.setAttribute("id", "about-flow");
     svg.setAttribute("class", "about-flow");
@@ -5895,40 +5940,108 @@
     again.setAttribute("class", "flow-again");
     again.textContent = "again";
     svg.appendChild(again);
-    page.appendChild(svg);
-    page.appendChild(h("p", { class: "about-caption", text: "Purchases happen on retailer sites, never in Muse." }));
-    page.appendChild(h("h2", { text: "Connect your bot" }));
-    page.appendChild(h("p", { text: "Add it as a custom connector in Grok Bot, then sign in with the same Muse account." }));
-    page.appendChild(h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })]));
-    page.appendChild(h("h2", { text: "Set up your bot" }));
-    var setup = h("ol", { id: "about-setup", class: "about-setup" });
+    var nav = h("nav", { class: "about-nav", "aria-label": "On this page" });
     [
-      "Use a Grok Bot for shopping and style. Tell it your sizes, budget, brands you wear, and what you never wear.",
-      "Add the Muse connector at the URL above and sign in with the same account you use on this rack. If the bot does not list the Muse tools after an update, reconnect the connector.",
-      "Ask it to save your brands with add_brand, your styles with add_style, and a one- or two-sentence summary written to you with update_taste_summary. That summary is the text at the top of the Style tab.",
-      "Ask it to add picks with add_recommendations: the retailer link, title, category, why it fits, and a short source. Include the price only when it knows it. Send every https photo from the retailer page, up to 8 links. Muse stores the links and does not download the files.",
-      "Leave a reason when you save or dismiss. “Too boxy in the shoulders” teaches more than “no.”",
-      "Ask the bot to read unread feedback with list_feedback, fold it into your summary with update_taste_summary, then mark it learned with mark_feedback_learned. The Style tab shows what it picked up.",
-      "Optional. In your bot, set a routine, such as once a week, to refresh picks and read new feedback. Muse does not run that schedule.",
-      "If a retailer page only gives the bot one image link, that pick shows one photo."
-    ].forEach(function (line) {
-      setup.appendChild(h("li", { text: line }));
+      ["about-what", "What Muse is"],
+      ["about-setup", "Set up my agent"],
+      ["about-tips", "Tips and tricks"],
+      ["about-faq", "FAQ"],
+      ["about-privacy-section", "Privacy and data"]
+    ].forEach(function (item) {
+      nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": item[0], text: item[1] }));
     });
+    page.appendChild(nav);
+    var what = aboutSection("about-what", "What Muse is", true);
+    what.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks. You decide what stays." }));
+    what.appendChild(svg);
+    what.appendChild(h("p", { class: "about-caption", text: "Purchases happen on retailer sites, never in Muse." }));
+    what.appendChild(h("p", { text: "Occasion tags are tentative use, not a dress code. Photos on the rack are links to retailer images. Muse does not keep the photo files." }));
+    page.appendChild(what);
+    var setup = aboutSection("about-setup", "Set up my agent", false);
+    setup.appendChild(h("p", { text: "Connect your bot to the Muse connector, then sign in with the same account you use here. If your bot does not list the Muse tools after an update, reconnect the connector." }));
+    setup.appendChild(h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })]));
+    setup.appendChild(h("p", { text: "Paste this into your bot. Replace each [bracket] with your own answer." }));
+    setup.appendChild(h("pre", { id: "about-prompt", class: "about-prompt", text: SAMPLE_PROMPT }));
+    setup.appendChild(h("div", { class: "about-copy-row" }, [
+      h("button", { type: "button", class: "btn-secondary", id: "about-copy", "data-action": "copy-prompt", text: "Copy" })
+    ]));
+    setup.appendChild(h("p", { class: "about-caption", id: "about-prompt-note", text: "Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like." }));
     page.appendChild(setup);
-    page.appendChild(h("h2", { text: "Privacy" }));
-    page.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
-    page.appendChild(h("h2", { text: "Notes" }));
-    var notes = h("ul", { class: "about-notes" });
+    var tips = aboutSection("about-tips", "Tips and tricks", false);
+    var tipList = h("ul", { class: "about-notes" });
     [
-      "Occasion tags are tentative use, not a dress code.",
-      "Photos on the rack are links to retailer images. Muse does not keep the photo files.",
-      "A purchase note is your record. It does not place an order or take payment.",
-      "Muse is free. There is no paid tier."
+      "Leave a specific reason when you save or dismiss. “Too cropped for work” teaches more than “no.” Mention fit, fabric, color, price, or the occasion.",
+      "Use the Context box for something that is not about one piece: a trip, a new job, or a size change.",
+      "Edit reason corrects a reason you already left.",
+      "Mark Purchased so your bot learns what you actually buy. That note does not place an order.",
+      "Search and the category filters narrow the rack. On a phone, Filters sits in the search row.",
+      "Ask your bot to save brands with add_brand, styles with add_style, and a short summary written to you with update_taste_summary. That summary is the text at the top of Style.",
+      "You can ask your bot to refresh on a schedule, such as once a week. Muse does not run that schedule.",
+      "If a retailer page only gives your bot one image link, that pick shows one photo."
     ].forEach(function (line) {
-      notes.appendChild(h("li", { text: line }));
+      tipList.appendChild(h("li", { text: line }));
     });
-    page.appendChild(notes);
+    tips.appendChild(tipList);
+    page.appendChild(tips);
+    var faq = aboutSection("about-faq", "FAQ", false);
+    [
+      ["Does Muse buy things?", "No. You buy on the retailer’s site. Opening a link is not a purchase."],
+      ["Is Muse free?", "Yes. Muse is free. There is no paid tier."],
+      ["Where is my data stored, and who can see it?", "Your bot writes it to your account. Only that account can read it. Nobody else can see it."],
+      ["Is my password stored?", PASSWORD_TEXT],
+      ["How does my bot learn?", "It reads what you leave with list_feedback, including context notes, then marks those events learned with mark_feedback_learned. It can write a short summary with update_taste_summary. Style shows what it picked up."],
+      ["Why don’t I see new picks?", "The rack shows only what your bot writes with add_recommendations. There is no shared catalog. If it is empty, your bot has not written picks yet, or you dismissed them."],
+      ["How do I connect my bot?", "Add the Muse connector in your bot and sign in with the same account. The address is in Set up my agent."],
+      ["Can I delete my data or my account?", "This page does not delete your account or the data stored for it. Sign out only clears the session in this browser."],
+      ["Why might prices, stock, and reviews be out of date?", "Muse keeps what your bot last sent. It does not check the retailer again, so price, stock, reviews, and ratings can be out of date. A purchase note records that you bought the piece. It does not place an order."],
+      ["What do Save, Dismiss, and Purchased do?", "Save keeps a piece and can record a reason. Dismiss takes it off the rack and records why. Purchased records that you bought it. None of them place an order or take payment."]
+    ].forEach(function (pair) {
+      var block = h("div", { class: "about-q" });
+      block.appendChild(h("h3", { text: pair[0] }));
+      block.appendChild(h("p", { text: pair[1] }));
+      faq.appendChild(block);
+    });
+    page.appendChild(faq);
+    var privacy = aboutSection("about-privacy-section", "Privacy and data", false);
+    privacy.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
+    privacy.appendChild(h("p", { id: "about-password", text: PASSWORD_TEXT }));
+    page.appendChild(privacy);
     return page;
+  }
+
+  function aboutSection(id, title, open) {
+    var details = h("details", { id: id, class: "about-section", open: open });
+    var summary = h("summary");
+    summary.appendChild(h("h2", { text: title }));
+    details.appendChild(summary);
+    return details;
+  }
+
+  function copyAboutPrompt(button) {
+    var node = document.getElementById("about-prompt");
+    var value = node ? node.textContent : "";
+    function done(ok) {
+      if (button) button.textContent = ok ? "Copied" : "Copy";
+      say(ok ? "Prompt copied." : "Select the prompt and copy it.");
+    }
+    function fallback() {
+      var area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+      area.remove();
+      done(ok);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(value).then(function () { done(true); }, fallback);
+      return;
+    }
+    fallback();
   }
 
   function wipeMuseStore(store) {
@@ -6303,7 +6416,6 @@
     var signedIn = document.getElementById("account-signed-in");
     var subscription = document.getElementById("account-subscription");
     var fixture = document.getElementById("account-fixture");
-    var copy = document.getElementById("account-copy");
     var create = document.getElementById("account-create");
     if (!fields) return;
     fields.hidden = !!signed;
@@ -6330,20 +6442,16 @@
       document.getElementById("account-title").textContent = "Account";
       if (submit) submit.textContent = "Continue";
       signedIn.textContent = "Signed in as " + signed.email + ".";
-      copy.textContent = "Saves, dismissals, purchase notes, and the closet stay on this account. A purchase note does not place an order or take payment.";
     } else if (api && api.mode === "fixture") {
       accountMode = "sign-in";
       document.getElementById("account-title").textContent = "Sign in";
       if (submit) submit.textContent = "Continue";
-      copy.textContent = "This machine is using a local fixture. The password is discarded. Muse does not store it, place orders, or take payment.";
     } else if (accountMode === "sign-up") {
       document.getElementById("account-title").textContent = "Create account";
       if (submit) submit.textContent = "Create account";
-      copy.textContent = "Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.";
     } else {
       document.getElementById("account-title").textContent = "Sign in";
       if (submit) submit.textContent = "Continue";
-      copy.textContent = "Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.";
     }
   }
 
