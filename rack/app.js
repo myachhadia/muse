@@ -5092,14 +5092,32 @@
       fillAccount();
       render();
       say("Signed in.");
-      return api.listState().then(applyAccountSnapshot);
-    }).catch(function () {
-      if (creating) {
-        error.textContent = api.mode === "fixture" ? "That account did not start." : "Supabase refused that account.";
-        return;
-      }
-      error.textContent = api.mode === "fixture" ? "That sign-in did not start." : "Supabase refused that sign-in.";
+      return api.listState().then(function (snapshot) {
+        applyAccountSnapshot(snapshot);
+      }, function () {
+        error.textContent = "Signed in, but couldn't load your rack.";
+      });
+    }).catch(function (err) {
+      error.textContent = accountFailureText(err, creating);
     });
+  }
+
+  function accountFailureText(err, creating) {
+    var api = accountApi();
+    var known = err && (
+      err.code === "invalid_credentials" ||
+      err.code === "email_not_confirmed" ||
+      err.code === "over_email_send_rate_limit" ||
+      err.code === "user_already_exists" ||
+      err.code === "email_exists" ||
+      err.code === "weak_password" ||
+      err.status === 429 ||
+      err.msg
+    );
+    if (known && window.MuseAccount && window.MuseAccount.authMessage) return window.MuseAccount.authMessage(err);
+    if (api && api.mode === "fixture") return creating ? "That account did not start." : "That sign-in did not start.";
+    if (window.MuseAccount && window.MuseAccount.authMessage) return window.MuseAccount.authMessage(err);
+    return creating ? "Supabase refused that account." : "Supabase refused that sign-in.";
   }
 
   function reasonSlug(label) {

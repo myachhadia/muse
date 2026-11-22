@@ -37,6 +37,30 @@ DROPPED = {
 }
 
 
+def _token_fields(raw):
+    """Password grant fields. GoTrue wants JSON; the older form body still works here."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise ValueError("body") from exc
+    if text.lstrip().startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError("body") from exc
+        if not isinstance(data, dict):
+            raise ValueError("body")
+        email = data.get("email") if isinstance(data.get("email"), str) else ""
+        password = data.get("password")
+        if not isinstance(password, str):
+            password = "" if password is None else str(password)
+        return email.strip().lower(), password
+    form = parse_qs(text)
+    email = (form.get("email") or [""])[0].strip().lower()
+    password = (form.get("password") or [""])[0]
+    return email, password
+
+
 class FixtureBackend:
     def __init__(self):
         self._lock = threading.Lock()
@@ -60,11 +84,9 @@ class FixtureBackend:
         if grant != "password":
             return 400, {"message": "unsupported_grant"}
         try:
-            form = parse_qs(raw.decode("utf-8"))
-        except UnicodeError:
+            email, password = _token_fields(raw)
+        except ValueError:
             return 400, {"message": "body"}
-        email = (form.get("email") or [""])[0].strip().lower()
-        password = (form.get("password") or [""])[0]
         if "@" not in email or not password:
             return 400, {"message": "invalid_grant"}
         with self._lock:

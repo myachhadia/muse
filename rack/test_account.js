@@ -49,12 +49,13 @@ function memoryApi() {
     const method = (init && init.method) || "GET";
     calls.push({ url: target.toString(), method, init });
     if (target.pathname === "/auth/v1/token") {
-      const body = init.body;
-      const text = typeof body === "string" ? body : body.toString();
-      const form = new URLSearchParams(text);
-      assert.equal(form.get("password"), PASSWORD);
+      const text = typeof init.body === "string" ? init.body : init.body.toString();
+      assert.equal(init.headers["content-type"], "application/json");
       assert.equal(target.searchParams.get("grant_type"), "password");
-      user = { id: "11111111-1111-4111-8111-111111111111", email: form.get("email") };
+      const body = JSON.parse(text);
+      assert.equal(body.password, PASSWORD);
+      assert.equal(Object.hasOwn(body, "grant_type"), false);
+      user = { id: "11111111-1111-4111-8111-111111111111", email: body.email };
       return jsonResponse(200, {
         access_token: "access-token-value",
         refresh_token: "refresh-token-value",
@@ -153,7 +154,10 @@ test("sign-in sends the password only to the auth endpoint and does not store it
   assert.equal(call.url, "http://fixture.test/auth/v1/token?grant_type=password");
   assert.equal(call.method, "POST");
   assert.equal(call.init.headers.apikey, "anon-test");
-  assert.equal(String(call.init.body).includes("password=" + encodeURIComponent(PASSWORD)), true);
+  assert.equal(call.init.headers["content-type"], "application/json");
+  const sent = JSON.parse(call.init.body);
+  assert.deepEqual(sent, { email: "muse@example.com", password: PASSWORD });
+  assert.equal(stored.includes(PASSWORD), false);
 });
 
 test("a refused sign-in leaves no session", async () => {
@@ -302,7 +306,8 @@ test("refresh sends a JSON body before expiry and signs out when refresh fails",
       const target = new URL(url);
       const grant = target.searchParams.get("grant_type");
       if (target.pathname === "/auth/v1/token" && grant === "password") {
-        assert.equal(init.headers["content-type"], "application/x-www-form-urlencoded");
+        assert.equal(init.headers["content-type"], "application/json");
+        assert.deepEqual(JSON.parse(init.body), { email: "muse@example.com", password: PASSWORD });
         return jsonResponse(200, {
           access_token: "access-token-value",
           refresh_token: "refresh-token-value",
@@ -415,6 +420,40 @@ test("sign-out clears the session, muse storage, and any stored password", async
   assert.equal(JSON.stringify(storage.dump()).includes(PASSWORD), false);
   assert.equal(JSON.stringify(local.dump()).includes(PASSWORD), false);
   assert.equal(JSON.stringify(local.dump()).includes("access-token-value"), false);
+});
+
+test("GoTrue errors keep a code and a plain message", async () => {
+  const cases = [
+    [{ error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400, "Wrong email or password."],
+    [{ error_code: "email_not_confirmed", msg: "Email not confirmed" }, 400, "Confirm your email first, then sign in."],
+    [{ error_code: "over_email_send_rate_limit", msg: "rate" }, 429, "Too many sign-up emails right now; try again in an hour."],
+    [{ error_code: "user_already_exists", msg: "already" }, 422, "That email already has an account; sign in instead."],
+    [{ error_code: "weak_password", msg: "Password should be at least 6 characters." }, 422, "Password should be at least 6 characters."],
+    [{ error_code: "bad_json", msg: "Could not parse request body as JSON" }, 400, "Supabase refused that. Could not parse request body as JSON"],
+  ];
+  for (const [payload, status, message] of cases) {
+    const storage = memoryStorage();
+    const api = account.create({
+      supabaseUrl: "http://fixture.test",
+      anonKey: "anon-test",
+    }, {
+      fetch() {
+        return jsonResponse(status, payload);
+      },
+      storage,
+    });
+    const error = await api.signIn("muse@example.com", PASSWORD).then(() => {
+      throw new Error("expected rejection");
+    }, (err) => err);
+    assert.equal(error.code, payload.error_code);
+    assert.equal(error.msg, payload.msg);
+    assert.equal(error.status, status);
+    assert.equal(error.message.includes(PASSWORD), false);
+    assert.equal(account.authMessage(error), message);
+    assert.equal(api.session(), null);
+  }
+  assert.equal(account.authMessage({ code: "", msg: "", status: 429 }), "Too many sign-up emails right now; try again in an hour.");
+  assert.equal(account.authMessage({ code: "weak_password", msg: "" }), "That password is too weak.");
 });
 
 test("restore drops a stored password", () => {

@@ -262,6 +262,16 @@ class AccountRouteTest(unittest.TestCase):
             self.assertNotIn(secret, stderr.getvalue())
             self.assertTrue(session["access_token"].startswith("fixture."))
             self.assertNotIn("password", session)
+            json_signed, json_body, _json_headers = request(
+                port,
+                "POST",
+                "/auth/v1/token?grant_type=password",
+                body=json.dumps({"email": "json@example.com", "password": secret}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            self.assertEqual(json_signed, 200)
+            self.assertTrue(json.loads(json_body.decode("utf-8"))["access_token"].startswith("fixture."))
+            self.assertNotIn(secret.encode(), json_body)
             token = session["access_token"]
             user_headers = {
                 "Content-Type": "application/json",

@@ -169,6 +169,42 @@
     };
   }
 
+  function clip(value) {
+    var text = String(value || "").replace(/\s+/g, " ").trim();
+    if (text.length > 180) return text.slice(0, 177) + "...";
+    return text;
+  }
+
+  function authFailure(payload, status) {
+    var code = "";
+    var msg = "";
+    if (payload && typeof payload === "object") {
+      if (typeof payload.error_code === "string") code = payload.error_code;
+      else if (typeof payload.error === "string") code = payload.error;
+      if (typeof payload.msg === "string") msg = payload.msg;
+      else if (typeof payload.error_description === "string") msg = payload.error_description;
+      else if (typeof payload.message === "string") msg = payload.message;
+    }
+    var error = new Error(code || "auth");
+    error.code = code;
+    error.msg = clip(msg);
+    error.status = status || 0;
+    return error;
+  }
+
+  function authMessage(error) {
+    var code = error && typeof error.code === "string" ? error.code : "";
+    var msg = error && typeof error.msg === "string" ? error.msg : "";
+    var status = error && error.status;
+    if (code === "invalid_credentials") return "Wrong email or password.";
+    if (code === "email_not_confirmed") return "Confirm your email first, then sign in.";
+    if (code === "over_email_send_rate_limit" || status === 429) return "Too many sign-up emails right now; try again in an hour.";
+    if (code === "user_already_exists" || code === "email_exists") return "That email already has an account; sign in instead.";
+    if (code === "weak_password") return msg || "That password is too weak.";
+    if (msg) return "Supabase refused that. " + msg;
+    return "Supabase refused that.";
+  }
+
   function hashUrl(url) {
     var n = 0;
     for (var i = 0; i < url.length; i += 1) n = (n * 33 + url.charCodeAt(i)) >>> 0;
@@ -281,6 +317,18 @@
       else storage.setItem(STORAGE_KEY, JSON.stringify(next));
     }
 
+    function readPayload(response) {
+      var read = typeof response.text === "function"
+        ? response.text()
+        : response.json().then(function (payload) { return JSON.stringify(payload); });
+      return read.then(function (text) {
+        if (!text) return null;
+        try { return JSON.parse(text); } catch (err) { return null; }
+      }, function () {
+        return null;
+      });
+    }
+
     function doRefresh() {
       if (!session || !session.refreshToken) return Promise.reject(new Error("signed_out"));
       var token = session.refreshToken;
@@ -292,9 +340,9 @@
         headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
         body: JSON.stringify({ refresh_token: token })
       }).then(function (response) {
-        return response.json().then(function (payload) {
-          if (!response.ok || !payload || !payload.access_token || !payload.refresh_token) throw new Error("refresh");
-          if (payload.user && payload.user.id && payload.user.id !== userId) throw new Error("refresh");
+        return readPayload(response).then(function (payload) {
+          if (!response.ok || !payload || !payload.access_token || !payload.refresh_token) throw authFailure(payload, response.status);
+          if (payload.user && payload.user.id && payload.user.id !== userId) throw authFailure(payload, response.status);
           if (started !== epoch) return;
           remember({
             accessToken: payload.access_token,
@@ -303,8 +351,6 @@
             userId: userId,
             email: (payload.user && payload.user.email) || email
           });
-        }, function () {
-          throw new Error("refresh");
         });
       });
     }
@@ -425,20 +471,17 @@
       affiliateFeed: "not_configured",
       signIn: function (email, password) {
         var address = String(email || "").trim();
-        if (!address || password == null || String(password) === "") return Promise.reject(new Error("sign_in"));
-        var form = new URLSearchParams();
-        form.set("grant_type", "password");
-        form.set("email", address);
-        form.set("password", String(password));
+        var secret = password == null ? "" : String(password);
+        if (!address || !secret) return Promise.reject(authFailure(null, 0));
         return fetchImpl(new URL("/auth/v1/token?grant_type=password", origin()), {
           method: "POST",
-          headers: { apikey: anonKey, "content-type": "application/x-www-form-urlencoded" },
-          body: form
+          headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+          body: JSON.stringify({ email: address, password: secret })
         }).then(function (response) {
-          return response.json().then(function (payload) {
+          return readPayload(response).then(function (payload) {
             if (!response.ok || !payload || !payload.access_token || !payload.user || !payload.user.id) {
               remember(null);
-              throw new Error("sign_in");
+              throw authFailure(payload, response.status);
             }
             var next = {
               accessToken: payload.access_token,
@@ -466,8 +509,8 @@
           headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
           body: JSON.stringify({ email: address, password: secret })
         }).then(function (response) {
-          return response.json().then(function (payload) {
-            if (!response.ok || !payload || typeof payload !== "object") throw new Error("sign_up");
+          return readPayload(response).then(function (payload) {
+            if (!response.ok || !payload || typeof payload !== "object") throw authFailure(payload, response.status);
             var user = payload.user && payload.user.id ? payload.user : null;
             if (payload.access_token && user) {
               var next = {
@@ -482,8 +525,6 @@
             }
             remember(null);
             return { confirmationRequired: true, message: CONFIRM_EMAIL };
-          }, function () {
-            throw new Error("sign_up");
           });
         });
       },
@@ -704,6 +745,7 @@
     dismissalReason: dismissalReason,
     formatAmount: formatAmount,
     storageKey: STORAGE_KEY,
-    confirmEmailMessage: CONFIRM_EMAIL
+    confirmEmailMessage: CONFIRM_EMAIL,
+    authMessage: authMessage
   };
 });
