@@ -56,7 +56,9 @@ class HostedPublishTest(unittest.TestCase):
             self.assertNotIn("serve.py", names)
             index = (out / "index.html").read_text(encoding="utf-8")
             self.assertNotIn("Local rack", index)
-            self.assertIn(build_hosted.PRIVACY, index)
+            self.assertNotIn("fuzzy vest", index)
+            self.assertNotIn("Connect your bot", index)
+            self.assertNotIn(build_hosted.PRIVACY, index)
             self.assertNotIn("sync-feedback", index)
             self.assertNotIn("export-feedback", index)
             self.assertNotIn("Scan for more", index)
@@ -87,7 +89,9 @@ class HostedPublishTest(unittest.TestCase):
             self.assertNotIn("__SUPABASE_ORIGIN__", headers)
             script = (out / "app.js").read_text(encoding="utf-8")
             self.assertIn("https://muse-mcp.mya-chhadia.workers.dev/mcp", script)
+            self.assertIn("About Muse", script)
             self.assertIn(build_hosted.PRIVACY, script)
+            self.assertNotIn("fuzzy vest", script)
 
     def test_account_config_rejects_service_role(self):
         os.environ["SUPABASE_URL"] = "https://abc-project.supabase.co"
