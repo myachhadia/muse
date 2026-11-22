@@ -45,6 +45,8 @@ export const saveItemSchema = z.object({
   image_url: httpUrl.nullable().optional(),
   image_urls: z.array(httpsUrl).max(8).optional(),
   brand_name: labelSchema.nullable().optional(),
+  category: labelSchema.nullable().optional(),
+  subcategory: labelSchema.nullable().optional(),
 });
 
 const reasonChip = z.string().trim().min(1).max(80);
@@ -75,6 +77,7 @@ export const recommendationItemSchema = z.object({
   image_url: httpUrl.nullable().optional(),
   image_urls: z.array(httpsUrl).max(8).optional(),
   category: labelSchema,
+  subcategory: labelSchema.nullable().optional(),
   why_picked: z.string().trim().min(1).max(500),
   source: z.string().trim().min(1).max(120),
   expires_at: isoTimestamp.nullable().optional(),

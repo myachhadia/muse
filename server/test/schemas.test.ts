@@ -75,6 +75,25 @@ describe("tool input schemas", () => {
     assert.equal(listFeedbackSchema.safeParse({ since: "2026-11-20T00:00:00Z" }).success, true);
     assert.equal(listFeedbackSchema.safeParse({ since: "yesterday" }).success, false);
     assert.match(toolDescriptions.add_recommendations, /same item id/);
+    assert.match(toolDescriptions.add_recommendations, /Accessories/);
+    assert.match(toolDescriptions.add_recommendations, /Hats, Bags, Belts, or Other/);
+    assert.match(toolDescriptions.save_item, /Hats, Bags, Belts, or Other/);
+    assert.equal(addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/hat",
+        title: "Hat",
+        category: "Accessories",
+        subcategory: "Hats",
+        why_picked: "The brim.",
+        source: "nightly",
+      }],
+    }).success, true);
+    assert.equal(saveItemSchema.safeParse({
+      url: "https://shop.example/belt",
+      title: "Belt",
+      category: "Accessories",
+      subcategory: "Belts",
+    }).success, true);
     assert.match(toolDescriptions.add_recommendations, /image_urls/);
     assert.match(toolDescriptions.save_item, /image_urls/);
     assert.match(toolDescriptions.list_feedback, /since/);
@@ -107,6 +126,9 @@ describe("tool input schemas", () => {
     assert.match(toolDescriptions.get_storefront, /no shared catalog/i);
     assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);
     assert.match(toolDescriptions.get_taste_summary, /one or two sentences/);
+    assert.match(toolDescriptions.get_taste_summary, /first_name/);
+    assert.match(toolDescriptions.list_feedback, /kind is context/);
+    assert.match(toolDescriptions.list_feedback, /item is null/);
     assert.match(toolDescriptions.update_taste_summary, /what you consider when picking/);
     assert.match(toolDescriptions.clear_recommendations, /expired/);
   });

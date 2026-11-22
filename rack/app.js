@@ -2070,9 +2070,12 @@
       "aria-pressed": ui.subcategory ? "false" : "true",
       text: "All " + pool.length
     }));
+    var known = {};
+    var entry = categoryByName(ui.category);
+    if (entry) (entry.subcategories || []).forEach(function (sub) { known[sub.name] = true; });
     subcategoryNames(pool).forEach(function (name) {
       var count = pool.filter(function (p) { return inSub(p, name); }).length;
-      if (!count) return;
+      if (!count && !known[name]) return;
       pills.appendChild(h("button", {
         type: "button",
         class: "subcat",
@@ -2087,7 +2090,7 @@
   }
 
   function gridView(list, emptyText) {
-    var wrap = h("div");
+    var wrap = h("div", { class: "rack-stack" });
     if (memoryMode) wrap.appendChild(h("p", { class: "memory-note", id: "memory-note", text: "Demo state is staying in this tab. Browser storage did not accept it." }));
     if (currentView !== "discover") wrap.appendChild(h("h1", { class: "store-title", text: viewTitle(currentView) }));
     var crumb = breadcrumbNode();
@@ -2211,6 +2214,44 @@
     return found;
   }
 
+  function styleImageUrl(piece) {
+    if (!piece || !retailerImagesVisible()) return "";
+    var primary = piece.remote_image && piece.remote_image.url;
+    if (!primary && typeof piece.image_url === "string") primary = piece.image_url;
+    if (remoteUrlIsHttps(primary) && !(ui.deadPhotos && ui.deadPhotos[primary])) return primary;
+    var rows = Array.isArray(piece.remote_images) ? piece.remote_images : [];
+    var i;
+    for (i = 0; i < rows.length; i += 1) {
+      var rowUrl = rows[i] && rows[i].url;
+      if (remoteUrlIsHttps(rowUrl) && !(ui.deadPhotos && ui.deadPhotos[rowUrl])) return rowUrl;
+    }
+    var extras = Array.isArray(piece.image_urls) ? piece.image_urls : [];
+    for (i = 0; i < extras.length; i += 1) {
+      if (remoteUrlIsHttps(extras[i]) && !(ui.deadPhotos && ui.deadPhotos[extras[i]])) return extras[i];
+    }
+    return "";
+  }
+
+  function styleThumb(piece) {
+    var url = styleImageUrl(piece);
+    if (!url) return null;
+    var img = document.createElement("img");
+    img.className = "style-thumb";
+    img.alt = "";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.width = 48;
+    img.height = 48;
+    img.addEventListener("error", function () {
+      if (!img.isConnected) return;
+      if (!ui.deadPhotos) ui.deadPhotos = {};
+      ui.deadPhotos[url] = true;
+      img.remove();
+    });
+    img.src = url;
+    return img;
+  }
+
   function styleLink(parent, title, url) {
     if (url && safeStoreUrl(url)) {
       parent.appendChild(h("a", {
@@ -2285,6 +2326,19 @@
         });
         return;
       }
+      if (ev.action === "context" && (ev.note || ev.reason)) {
+        if (signalRead(ev)) return;
+        rows.push({
+          id: "",
+          kind: "Context",
+          title: "Context",
+          url: "",
+          reason: ev.note || ev.reason || "",
+          at: ev.at || ev.created_at || "",
+          restore: false
+        });
+        return;
+      }
       if (ev.action === "save" && ((ev.reasons && ev.reasons.length) || (ev.reason_chips && ev.reason_chips.length) || ev.note)) {
         if (signalRead(ev)) return;
         var saved = byId(productId);
@@ -2311,7 +2365,8 @@
 
   function styleView() {
     var wrap = h("div", { id: "style" });
-    wrap.appendChild(h("h1", { class: "store-title", text: "Your style" }));
+    wrap.appendChild(h("h1", { id: "style-heading", class: "store-title", text: styleHeading() }));
+    if (signedIn() && !shownFirstName()) wrap.appendChild(styleNameForm());
     var summary = String(state.styleSummary || "").trim();
     wrap.appendChild(h("p", {
       id: "style-summary",
@@ -2322,8 +2377,9 @@
     notes.appendChild(h("p", {
       id: "style-caption",
       class: "style-callout",
-      text: "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time."
+      text: styleCaption()
     }));
+    notes.appendChild(styleContextForm());
     if (styleReadsOn() && state.learningBatch && state.learningBatch.learned_at) {
       var batch = state.learningBatch;
       var count = batch.event_count || (batch.event_ids || []).length;
@@ -2338,8 +2394,8 @@
           if (row && (row.event_id === eventId || row.id === eventId)) ev = row;
         });
         if (!ev) return;
-        var kind = ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Dismissed" : "Saved");
-        var title = ev.title || (ev.product_snapshot && ev.product_snapshot.name) || "Piece";
+        var kind = ev.action === "context" ? "Context" : (ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Dismissed" : "Saved"));
+        var title = ev.action === "context" ? "Context" : (ev.title || (ev.product_snapshot && ev.product_snapshot.name) || "Piece");
         var reasonBits = (ev.reasons || []).slice();
         if (ev.note) reasonBits.push(ev.note);
         picked.appendChild(h("li", { text: title + " · " + kind + " · " + (reasonBits.filter(Boolean).join(". ") || "No reason given") }));
@@ -2358,17 +2414,94 @@
     wrap.appendChild(notes);
     rows.forEach(function (row) {
       var line = h("div", { class: "style-row" });
-      line.appendChild(h("p", { class: "style-kind", text: row.kind }));
-      styleLink(line, row.title, row.url);
-      line.appendChild(h("p", { class: "style-reason", text: row.reason }));
-      if (row.at) line.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
-      if (row.restore) {
-        line.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": row.id, text: "Edit reason" }));
-        line.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": row.id, text: "Restore" }));
+      if (row.kind !== "Context") {
+        var thumb = styleThumb(byId(row.id));
+        if (thumb) line.appendChild(thumb);
       }
+      var copy = h("div", { class: "style-row-copy" });
+      copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
+      styleLink(copy, row.title, row.url);
+      copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
+      if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
+      if (row.restore) {
+        copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": row.id, text: "Edit reason" }));
+        copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": row.id, text: "Restore" }));
+      }
+      line.appendChild(copy);
       wrap.appendChild(line);
     });
     return wrap;
+  }
+
+  function styleNameForm() {
+    var form = h("form", { id: "style-name-form", class: "style-context" });
+    form.appendChild(h("label", { for: "style-name", text: "What should Muse call you?" }));
+    var row = h("div", { class: "style-context-row" });
+    row.appendChild(h("input", { id: "style-name", type: "text", maxlength: "40", autocomplete: "given-name" }));
+    row.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
+    form.appendChild(row);
+    form.appendChild(h("p", { id: "style-name-error", class: "meta", text: "" }));
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      saveStyleName(document.getElementById("style-name").value);
+    });
+    return form;
+  }
+
+  function styleContextForm() {
+    var form = h("form", { id: "style-context-form", class: "style-context" });
+    form.appendChild(h("label", { for: "style-context", text: "Anything your bot should know?" }));
+    form.appendChild(h("textarea", { id: "style-context", maxlength: "500", rows: "3" }));
+    form.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Add context" }));
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      saveStyleContext(document.getElementById("style-context").value);
+    });
+    return form;
+  }
+
+  function saveStyleName(raw) {
+    var name = window.MuseAccount && window.MuseAccount.cleanFirstName ? window.MuseAccount.cleanFirstName(raw) : "";
+    var error = document.getElementById("style-name-error");
+    if (!name) {
+      if (error) error.textContent = "Use a first name, up to 40 characters, with no HTML.";
+      return;
+    }
+    var api = accountApi();
+    if (!api || !api.updateFirstName) {
+      if (error) error.textContent = "Sign in to save your name.";
+      return;
+    }
+    personName = name;
+    render();
+    api.updateFirstName(name).catch(function () {
+      personName = "";
+      render();
+      say("That name did not save.");
+    });
+  }
+
+  function saveStyleContext(raw) {
+    var text = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 500 || /[<>]/.test(text)) return;
+    if (!state.feedbackEvents) state.feedbackEvents = [];
+    state.feedbackEvents.push({
+      event_id: eventId(),
+      action: "context",
+      reasons: [],
+      note: text,
+      at: isoPacific()
+    });
+    persist();
+    scheduleFeedbackWrite();
+    updateSyncNote();
+    var api = accountApi();
+    if (api && api.session() && api.addContext) {
+      api.addContext(text).catch(function () {
+        say("That note stayed on this page. The account needs the context update.");
+      });
+    }
+    render();
   }
 
   function appendClosetAdd(parent, productId, origin, purchaseId, label) {
@@ -3661,15 +3794,7 @@
     } else if (action === "toggle-reason") {
       t.setAttribute("aria-pressed", t.getAttribute("aria-pressed") === "true" ? "false" : "true");
     } else if (action === "skip-feedback") {
-      var skipMode = ui.feedbackMode;
-      var skipId = ui.dismissId;
-      document.getElementById("modal").close();
-      if (skipMode === "purchase" || skipMode === "mark" || skipMode === "own") {
-        if (skipMode === "own") finishOwned(skipId, [], "", "");
-        else finishPurchase(skipMode, skipId, [], "", "");
-        render();
-        if (ui.drawerId) fillDrawer();
-      }
+      dismissSkip();
     } else if (action === "edit-purchase") {
       openFeedbackSheet("edit-purchase", id, t);
     } else if (action === "sync-feedback") {
@@ -4015,10 +4140,42 @@
     }
   }
 
+  function dismissSkip() {
+    var skipMode = ui.feedbackMode;
+    var skipId = ui.dismissId;
+    var dialog = document.getElementById("modal");
+    if (dialog) dialog.close();
+    if (skipMode === "purchase" || skipMode === "mark" || skipMode === "own") {
+      if (skipMode === "own") finishOwned(skipId, [], "", "");
+      else finishPurchase(skipMode, skipId, [], "", "");
+      render();
+      if (ui.drawerId) fillDrawer();
+    }
+  }
+
   function bindDialog(dialog, openerKey) {
+    var downOnBackdrop = false;
+    dialog.addEventListener("pointerdown", function (e) {
+      downOnBackdrop = e.target === dialog;
+    });
+    dialog.addEventListener("mousedown", function (e) {
+      downOnBackdrop = e.target === dialog;
+    });
+    function shut(saveSkip) {
+      var opener = ui[openerKey];
+      if (saveSkip) dismissSkip();
+      else dialog.close();
+      if (opener && document.contains(opener)) opener.focus();
+    }
+    dialog.addEventListener("click", function (e) {
+      var onBackdrop = downOnBackdrop && e.target === dialog;
+      downOnBackdrop = false;
+      if (!onBackdrop) return;
+      shut(dialog.id === "modal");
+    });
     dialog.addEventListener("cancel", function (e) {
       e.preventDefault();
-      dialog.close();
+      shut(dialog.id === "modal" && ui.feedbackMode === "save");
     });
     dialog.addEventListener("close", function () {
       var el = ui[openerKey];
@@ -4028,15 +4185,11 @@
       } else {
         ui.focusKey = "";
       }
+      if (el && document.contains(el)) el.focus();
       focusSoon(el);
       if (dialog.id === "drawer") ui.focusKey = "";
       armUndo();
     });
-    if (dialog.id === "drawer") {
-      dialog.addEventListener("click", function (e) {
-        if (e.target === dialog) dialog.close();
-      });
-    }
   }
 
   function contrast(a, b) {
@@ -4145,6 +4298,29 @@
       var styleTitles = Array.prototype.map.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent; });
       var boughtLink = document.querySelector(".style-row a.style-title");
       check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Dismissed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !!document.querySelector(".style-row [data-action='restore']") && !!boughtLink && boughtLink.getAttribute("href").indexOf("https://") === 0 && boughtLink.getAttribute("target") === "_blank");
+      var alpinePiece = byId("real-alpine-vest");
+      var alpineRemote = alpinePiece.remote_image;
+      var alpineShots = alpinePiece.remote_images;
+      alpinePiece.remote_image = { url: "https://cdn.example/alpine.jpg", alt: "Alpine" };
+      alpinePiece.remote_images = [{ url: "https://cdn.example/alpine-side.jpg", alt: "Side" }];
+      go("#style");
+      var alpineRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Alpine Vest") !== -1;
+      })[0];
+      var alpineThumb = alpineRow && alpineRow.querySelector(".style-thumb");
+      check("style-thumb", !!alpineThumb && alpineThumb.getAttribute("src") === "https://cdn.example/alpine.jpg" && alpineThumb.getAttribute("loading") === "lazy" && alpineThumb.referrerPolicy === "no-referrer" && getComputedStyle(alpineThumb).objectFit === "cover");
+      alpinePiece.remote_image = { url: "http://cdn.example/nope.jpg", alt: "Nope" };
+      go("#style");
+      alpineRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Alpine Vest") !== -1;
+      })[0];
+      check("style-thumb-fallback", alpineRow.querySelector(".style-thumb").getAttribute("src") === "https://cdn.example/alpine-side.jpg");
+      alpineRow.querySelector(".style-thumb").dispatchEvent(new Event("error"));
+      check("style-thumb-error", !alpineRow.querySelector(".style-thumb"));
+      alpinePiece.remote_image = alpineRemote;
+      alpinePiece.remote_images = alpineShots;
+      if (ui.deadPhotos) delete ui.deadPhotos["https://cdn.example/alpine-side.jpg"];
+      go("#style");
       state.styleReadsAvailable = true;
       state.feedbackEvents.forEach(function (ev) {
         if (ev.event_id === "style-save" || ev.event_id === "style-dismiss") ev.agent_read_at = "2026-11-21T18:00:00Z";
@@ -4158,6 +4334,66 @@
       state.styleReadsAvailable = false;
       go("#style");
       check("style-before-sql", !document.getElementById("style-callout") && document.querySelectorAll(".style-kind").length === 3);
+      personName = "Mya";
+      go("#style");
+      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Mya, your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-heading").children.length === 0);
+      personName = "<script>alert(1)</script>";
+      go("#style");
+      check("style-name-safe", text("#style-heading") === "Your style" && text("#style-caption").indexOf("<script>") === -1 && !document.querySelector("#style script"));
+      personName = "";
+      go("#style");
+      document.getElementById("style-context").value = "No more crop tops";
+      document.getElementById("style-context-form").requestSubmit();
+      var contextEvent = state.feedbackEvents.filter(function (ev) { return ev.action === "context"; }).pop();
+      var contextRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.querySelector(".style-title") && row.querySelector(".style-title").textContent === "Context";
+      })[0];
+      check("style-context", !!contextEvent && contextEvent.note === "No more crop tops" && !contextEvent.product_id && !contextEvent.item_id && !!contextRow && contextRow.querySelector(".style-reason").textContent === "No more crop tops" && !contextRow.querySelector("img") && !document.querySelector("#style script"));
+      state.styleReadsAvailable = true;
+      contextEvent.agent_read_at = "2026-11-22T18:00:00Z";
+      state.learningBatch = { learned_at: "2026-11-22T18:00:00Z", event_count: 1, event_ids: [contextEvent.event_id] };
+      go("#style");
+      check("style-context-learned", text("#style-callout").indexOf("picked up 1 reason") !== -1 && text("#style-callout").indexOf("Context") !== -1 && !Array.prototype.some.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent === "Context"; }));
+      state.styleReadsAvailable = false;
+      state.learningBatch = null;
+      var previousApi = window.__museSessionApi;
+      var signedUp = null;
+      window.__museSessionApi = {
+        mode: "supabase",
+        session: function () { return null; },
+        signUp: function (email, password, firstName) {
+          signedUp = { email: email, firstName: firstName };
+          return Promise.resolve({ confirmationRequired: true, message: "Check your email to confirm, then sign in here" });
+        },
+        updateFirstName: function (firstName) {
+          personName = firstName;
+          return Promise.resolve({ firstName: firstName });
+        }
+      };
+      accountMode = "sign-up";
+      fillAccount();
+      document.getElementById("account-name").value = "<b>Mya</b>";
+      document.getElementById("account-email").value = "muse@example.com";
+      document.getElementById("account-password").value = "long-enough-password";
+      submitAccount();
+      check("signup-name-safe", document.getElementById("account-name-row").hidden === false && document.getElementById("account-error").textContent.indexOf("no HTML") !== -1 && !signedUp);
+      document.getElementById("account-name").value = "Mya";
+      document.getElementById("account-password").value = "long-enough-password";
+      submitAccount();
+      check("signup-name", !!signedUp && signedUp.firstName === "Mya" && signedUp.email === "muse@example.com");
+      window.__museSessionApi.session = function () {
+        return { userId: "11111111-1111-4111-8111-111111111111", email: "muse@example.com", firstName: "" };
+      };
+      personName = "";
+      go("#style");
+      check("style-name-prompt", !!document.getElementById("style-name-form") && text("#style-name-form").indexOf("What should Muse call you?") !== -1);
+      document.getElementById("style-name").value = "Mya";
+      document.getElementById("style-name-form").requestSubmit();
+      check("style-name-saved", text("#style-heading") === "Mya's style" && !document.getElementById("style-name-form"));
+      personName = "";
+      window.__museSessionApi = previousApi;
+      accountMode = "sign-in";
+      if (document.getElementById("account").open) document.getElementById("account").close();
       state.styleSummary = styleBefore.summary;
       state.styleReadsAvailable = false;
       state.learningBatch = null;
@@ -4291,7 +4527,7 @@
       q.dispatchEvent(new Event("input", { bubbles: true }));
       check("empty-search", document.getElementById("empty").textContent.indexOf("Nothing matches") !== -1);
       clearFilters();
-      check("taxonomy-nav", document.querySelectorAll("#cat-nav > .cat-item").length === 9 && !!document.querySelector("#cat-nav > .cat-item > [data-cat='Sweaters & Knits']") && !document.querySelector("[data-cat='Layers']") && !document.querySelector("[data-cat='Knits']") && !document.querySelector("[data-cat='Denim']"));
+      check("taxonomy-nav", document.querySelectorAll("#cat-nav > .cat-item").length === 10 && !!document.querySelector("#cat-nav > .cat-item > [data-cat='Sweaters & Knits']") && !!document.querySelector("#cat-nav > .cat-item > [data-cat='Accessories']") && !document.querySelector("[data-cat='Layers']") && !document.querySelector("[data-cat='Knits']") && !document.querySelector("[data-cat='Denim']"));
       var jeansToggle = document.querySelector("#cat-nav > .cat-item > [data-cat='Jeans']").parentElement.querySelector("[data-action='toggle-cat']");
       jeansToggle.click();
       check("cat-menu-open", jeansToggle.getAttribute("aria-expanded") === "true" && jeansToggle.closest(".cat-item").classList.contains("open") && jeansToggle.closest(".cat-item").textContent.indexOf("Shop all Jeans") !== -1);
@@ -4304,13 +4540,32 @@
       check("category-url", (location.hash || "").indexOf("outerwear") !== -1 && text("#breadcrumb").indexOf("All Clothing") !== -1 && text("#breadcrumb").indexOf("Outerwear") !== -1);
       clearFilters();
       check("category-cleared", (location.hash || "").indexOf("outerwear") === -1);
+      document.querySelector("#cat-nav [data-cat='Dresses']").click();
+      var filterChip = document.querySelector("#chips .chip");
+      var filterPill = document.querySelector("#subcats .subcat");
+      var filterClear = document.querySelector("#chips [data-action='clear-filters']");
+      var chipBox = filterChip.getBoundingClientRect();
+      var pillBox = filterPill.getBoundingClientRect();
+      var clearBox = filterClear.getBoundingClientRect();
+      var chipsBox = document.getElementById("chips").getBoundingClientRect();
+      var pillsBox = document.getElementById("subcats").getBoundingClientRect();
+      var toolsBox = document.querySelector(".toolbar").getBoundingClientRect();
+      var gridBox = document.getElementById("grid").getBoundingClientRect();
+      check("filter-spacing", Math.abs(chipBox.height - pillBox.height) <= 1 && getComputedStyle(filterChip).borderTopLeftRadius === getComputedStyle(filterPill).borderTopLeftRadius && Math.abs(parseFloat(getComputedStyle(filterChip).paddingLeft) - parseFloat(getComputedStyle(filterPill).paddingLeft)) <= 1 && Math.abs(pillsBox.top - chipsBox.bottom - 12) <= 2 && Math.abs(chipsBox.top - toolsBox.bottom - 12) <= 2 && Math.abs(gridBox.top - pillsBox.bottom - 12) <= 2 && Math.abs((clearBox.top + clearBox.height / 2) - (chipBox.top + chipBox.height / 2)) <= 2);
+      clearFilters();
+      document.querySelector("#cat-nav [data-cat='Accessories']").click();
+      var accessoryPills = Array.prototype.map.call(document.querySelectorAll("#subcats .subcat"), function (btn) { return btn.textContent.replace(/\s+\d+$/, ""); });
+      check("accessories-pills", text("#breadcrumb").indexOf("Accessories") !== -1 && accessoryPills.join("|") === "All|Hats|Bags|Belts|Other");
+      document.querySelector("#subcats [data-sub='Hats']").click();
+      check("accessories-hats", ui.category === "Accessories" && ui.subcategory === "Hats" && (location.hash || "").indexOf("accessories/hats") !== -1);
+      clearFilters();
       document.querySelector("#cat-nav > .cat-item > [data-cat='Tops']").click();
       document.querySelector("#subcats [data-sub='Long Sleeve']").click();
       var keptHash = location.hash || "";
       ui.category = "All";
       ui.subcategory = "";
       render();
-      check("subcategory-filter", keptHash.indexOf("long-sleeve") !== -1 && (location.hash || "") === keptHash && ui.category === "Tops" && ui.subcategory === "Long Sleeve" && !!document.querySelector("[data-product='real-cottonon-blue-top']") && !document.querySelector("[data-product='real-halo-tee']") && text("#breadcrumb").indexOf("Long Sleeve") !== -1 && !!document.querySelector("#subcats [data-sub='Long Sleeve']") && !document.querySelector("#subcats [data-sub='Going Out']"));
+      check("subcategory-filter", keptHash.indexOf("long-sleeve") !== -1 && (location.hash || "") === keptHash && ui.category === "Tops" && ui.subcategory === "Long Sleeve" && !!document.querySelector("[data-product='real-cottonon-blue-top']") && !document.querySelector("[data-product='real-halo-tee']") && text("#breadcrumb").indexOf("Long Sleeve") !== -1 && !!document.querySelector("#subcats [data-sub='Long Sleeve']") && !!document.querySelector("#subcats [data-sub='Going Out']"));
       clearFilters();
       document.querySelector("[data-action='open-filters']").click();
       document.querySelector("[data-action='color'][data-value='Cream']").click();
@@ -4940,6 +5195,46 @@
         Storage.prototype.setItem = orig;
         memoryMode = false;
       }
+      var addBtn = document.querySelector("[data-action='add-piece']");
+      addBtn.click();
+      var addDialog = document.getElementById("add-piece");
+      var pieceUrl = document.getElementById("piece-url");
+      pieceUrl.value = "https://shop.example/keep";
+      pieceUrl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      addDialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("backdrop-drag", addDialog.open && pieceUrl.value === "https://shop.example/keep");
+      pieceUrl.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      pieceUrl.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("backdrop-inside", addDialog.open && pieceUrl.value === "https://shop.example/keep");
+    addDialog.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    addDialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    check("backdrop-outside", !addDialog.open && document.activeElement === addBtn);
+    var accountBtn = document.querySelector("[data-action='open-account']");
+    accountBtn.click();
+    var accountDialog = document.getElementById("account");
+    accountDialog.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    accountDialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    check("account-backdrop", !accountDialog.open && document.activeElement === accountBtn);
+      clearFilters();
+      go("#store/discover");
+      var backdropPiece = document.querySelector("[data-product='real-sander-trouser'] [data-action='save']");
+      if (state.saved["real-sander-trouser"] && backdropPiece) backdropPiece.click();
+      backdropPiece = document.querySelector("[data-product='real-sander-trouser'] [data-action='save']");
+      if (backdropPiece) backdropPiece.click();
+      var saveNote = document.getElementById("dismiss-note");
+      var saveDialog = document.getElementById("modal");
+      if (saveNote && saveDialog && saveDialog.open) {
+        saveNote.value = "The shoulders";
+        saveNote.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        saveDialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        check("save-backdrop-drag", saveDialog.open && saveNote.value === "The shoulders");
+        saveDialog.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        saveDialog.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        var skippedSave = latestSaveEvent("real-sander-trouser");
+        check("save-backdrop-skip", !saveDialog.open && !!state.saved["real-sander-trouser"] && !!skippedSave && skippedSave.note !== "The shoulders");
+      } else {
+        check("save-backdrop-skip", false, "save sheet did not open");
+      }
       var savedLocal = window.MUSE_LOCAL;
       var secret = "scan-key-should-not-leak";
       var origFetch = window.fetch;
@@ -5033,8 +5328,10 @@
           focusOpener.focus();
           focusOpener.click();
           check("drawer-open", document.getElementById("drawer").open);
+          document.querySelector("#drawer h2").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
           document.querySelector("#drawer h2").dispatchEvent(new MouseEvent("click", { bubbles: true }));
           check("drawer-inside", document.getElementById("drawer").open);
+          document.getElementById("drawer").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
           document.getElementById("drawer").dispatchEvent(new MouseEvent("click", { bubbles: true }));
           check("drawer-backdrop", !document.getElementById("drawer").open);
           focusOpener.click();
@@ -5066,6 +5363,23 @@
   var accountItemIds = {};
   var accountClosetIds = {};
   var applyingAccount = false;
+  var personName = "";
+
+  function shownFirstName() {
+    var clean = window.MuseAccount && window.MuseAccount.cleanFirstName;
+    return clean ? clean(personName) : "";
+  }
+
+  function styleHeading() {
+    var name = shownFirstName();
+    return name ? name + "'s style" : "Your style";
+  }
+
+  function styleCaption() {
+    var name = shownFirstName();
+    var sentence = "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time.";
+    return name ? name + ", " + sentence.charAt(0).toLowerCase() + sentence.slice(1) : sentence;
+  }
 
   function accountApi() {
     return window.__museSessionApi || null;
@@ -5538,6 +5852,11 @@
       create.textContent = accountMode === "sign-up" ? "Sign in" : "Create account";
     }
     document.getElementById("account-error").textContent = "";
+    var nameRow = document.getElementById("account-name-row");
+    var nameInput = document.getElementById("account-name");
+    var showName = !signed && accountMode === "sign-up" && api && api.mode !== "fixture";
+    if (nameRow) nameRow.hidden = !showName;
+    if (nameInput) nameInput.required = !!showName;
     document.getElementById("account-email").required = !signed;
     var password = document.getElementById("account-password");
     password.required = !signed;
@@ -5589,8 +5908,17 @@
     var email = document.getElementById("account-email").value;
     var password = document.getElementById("account-password").value;
     var creating = accountMode === "sign-up";
+    var name = document.getElementById("account-name") ? document.getElementById("account-name").value : "";
+    if (creating) {
+      var cleaned = window.MuseAccount && window.MuseAccount.cleanFirstName ? window.MuseAccount.cleanFirstName(name) : "";
+      if (!cleaned) {
+        error.textContent = "Enter a first name, up to 40 characters, with no HTML.";
+        return;
+      }
+      name = cleaned;
+    }
     document.getElementById("account-password").value = "";
-    var pending = creating ? api.signUp(email, password) : api.signIn(email, password);
+    var pending = creating ? api.signUp(email, password, name) : api.signIn(email, password);
     pending.then(function (result) {
       if (creating && result && result.confirmationRequired) {
         accountMode = "sign-in";
@@ -5599,6 +5927,7 @@
         return;
       }
       accountMode = "sign-in";
+      personName = (api.session() && api.session().firstName) || "";
       fillAccount();
       render();
       say("Signed in.");
@@ -5650,6 +5979,7 @@
     ORDER = catalogFeed ? listedIds(CATALOG) : [];
     accountItemIds = {};
     accountClosetIds = {};
+    personName = "";
     ui = blankUi();
     feedbackDir = null;
     feedbackWritable = false;
@@ -5722,6 +6052,7 @@
       window.__museSessionApi = api;
       if (document.getElementById("account") && document.getElementById("account").open) fillAccount();
       if (api.restore()) {
+        personName = (api.session() && api.session().firstName) || "";
         return api.listState().then(applyAccountSnapshot, function () {
           if (!api.session()) signOutAccount();
         });
@@ -5757,9 +6088,6 @@
     document.addEventListener("keydown", onKey);
     bindDialog(document.getElementById("drawer"), "drawerOpener");
     bindDialog(document.getElementById("zoom"), "zoomOpener");
-    document.getElementById("zoom").addEventListener("click", function (e) {
-      if (e.target === e.currentTarget) e.currentTarget.close();
-    });
     bindDialog(document.getElementById("filters"), "filterOpener");
     bindDialog(document.getElementById("modal"), "modalOpener");
     bindDialog(document.getElementById("mark"), "markOpener");

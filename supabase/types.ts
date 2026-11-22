@@ -25,6 +25,8 @@ export interface UserItem {
   image_urls?: string[];
   brand_name: string | null;
   category: string | null;
+  /** Storefront pill under category. Null when unknown. */
+  subcategory: string | null;
   why_picked: string | null;
   recommendation_source: string | null;
   /** When this is in the past, the recommendation is off the storefront. */
@@ -47,15 +49,18 @@ export interface LearnedPreferences {
 export interface TasteSummary {
   summary: string;
   updated_at: string | null;
+  /** The person's first name when they set one. Null when they have not. */
+  first_name: string | null;
   learned: LearnedPreferences;
 }
 
-export type FeedbackAction = "save" | "unsave" | "dismiss" | "purchase" | "closet_add" | "like" | "rating";
+export type FeedbackAction = "save" | "unsave" | "dismiss" | "purchase" | "closet_add" | "like" | "rating" | "context";
 
 /** One reaction. `purchase` is an approval note, not an order. */
 export interface FeedbackEvent {
   id: string;
-  item_id: string;
+  /** Null for a context note, which is not about one piece. */
+  item_id: string | null;
   action: FeedbackAction;
   reason: string;
   /** Reason chips. Empty when the person did not pick any. */

@@ -30,6 +30,8 @@ export interface ItemPatch {
   image_url?: string | null;
   image_urls?: string[];
   brand_name?: string | null;
+  category?: string | null;
+  subcategory?: string | null;
   /** Undefined leaves the stored price alone. Null clears it. */
   price?: Money | null;
 }
@@ -41,6 +43,8 @@ export interface NewItem {
   image_url: string | null;
   image_urls?: string[];
   brand_name: string | null;
+  category?: string | null;
+  subcategory?: string | null;
 }
 
 export interface RecommendationWrite {
@@ -51,13 +55,14 @@ export interface RecommendationWrite {
   image_urls: string[];
   brand_name: string | null;
   category: string;
+  subcategory: string | null;
   why_picked: string;
   recommendation_source: string;
   expires_at: string | null;
 }
 
 export interface NewFeedback {
-  item_id: string;
+  item_id: string | null;
   action: FeedbackAction;
   reason: string;
   note: string;

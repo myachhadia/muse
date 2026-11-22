@@ -76,4 +76,25 @@ describe("feedback reads", () => {
     assert.equal(picked.marked, 1);
     assert.equal((await listFeedback(a, { unreadOnly: true })).events.length, 0);
   });
+
+  it("returns a context note with no item and counts it when marked learned", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const event = await db.insertFeedback({
+      item_id: null,
+      action: "context",
+      reason: "",
+      note: "No more crop tops",
+      reasons: [],
+    });
+    const unread = await listFeedback(db, { unreadOnly: true });
+    assert.equal(unread.events.length, 1);
+    assert.equal(unread.events[0]?.kind, "context");
+    assert.equal(unread.events[0]?.item, null);
+    assert.equal(unread.events[0]?.item_id, null);
+    assert.equal(unread.events[0]?.note, "No more crop tops");
+    const learned = await markFeedbackLearned(db, { ids: [event.id] });
+    assert.equal(learned.marked, 1);
+    assert.deepEqual(learned.item_ids, []);
+    assert.equal((await listFeedback(db, { unreadOnly: true })).events.length, 0);
+  });
 });

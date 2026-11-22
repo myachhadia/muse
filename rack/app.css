@@ -417,8 +417,44 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   line-height: 22px;
 }
 .style-callout summary { cursor: pointer; }
+.style-context {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.style-context label { display: block; margin: 0 0 8px; }
+.style-context textarea, .style-context input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--surface);
+  padding: 8px 12px;
+}
+.style-context textarea { min-height: 72px; resize: vertical; }
+.style-context-row { display: flex; gap: 8px; align-items: center; }
+.style-context-row input { flex: 1; }
+.style-context .btn-primary { margin-top: 8px; }
 .style-batch { margin: 8px 0 0; padding-left: 18px; }
-.style-row { padding: 16px 0; border-top: 1px solid var(--rule); }
+.style-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--rule);
+}
+.style-row-copy { min-width: 0; flex: 1; }
+.style-thumb {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--well);
+  display: block;
+}
 .style-kind { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: uppercase; }
 .style-title { display: inline-block; margin: 2px 0; font-size: 18px; line-height: 26px; color: inherit; }
 .style-reason { margin: 0; }
@@ -523,12 +559,24 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   line-height: 20px;
 }
 .cat-menu button:hover { background: var(--well); }
+.rack-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rack-stack > .breadcrumb,
+.rack-stack > .toolbar,
+.rack-stack > .chips,
+.rack-stack > .subcats,
+.rack-stack > .grid {
+  margin: 0;
+}
 .breadcrumb {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
+  gap: 12px;
+  margin: 0;
   font-size: 14px;
   line-height: 20px;
 }
@@ -537,12 +585,16 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
 .breadcrumb .crumb-current { color: var(--ink); }
 .subcats {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   overflow-x: auto;
-  margin: 0 0 16px;
+  margin: 0;
 }
-.subcat {
+.subcat, .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
+  height: 44px;
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--rule);
@@ -585,7 +637,7 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   align-items: center;
   gap: 12px;
   min-height: 44px;
-  margin-top: 16px;
+  margin: 0;
 }
 .toolbar .count { margin: 0; flex: 1; font-size: 14px; line-height: 20px; }
 .toolbar select, .choice select, .bag-size, .demo-tools select, #dismiss-reason {
@@ -640,22 +692,15 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   outline-offset: 2px;
 }
 .toolbar .sort-box select:focus-visible { outline: none; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; min-height: 0; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 0; margin: 0; }
 .chips:empty { display: none; }
-.chip {
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 14px;
-}
+.chips .texty { display: inline-flex; align-items: center; height: 44px; margin: 0; }
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   column-gap: 24px;
   row-gap: 48px;
-  margin-top: 16px;
+  margin: 0;
   scroll-margin-top: 160px;
 }
 .card { min-width: 0; position: relative; }
