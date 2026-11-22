@@ -51,8 +51,7 @@
 <dialog id="account" aria-labelledby="account-title">
   <form id="account-form">
     <h2 id="account-title">Sign in</h2>
-    <p id="account-copy">Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.</p>
-    <p id="account-fixture" class="meta" hidden>Local fixture on this machine. The password is discarded and nothing is stored. This is not Supabase.</p>
+    <p id="account-fixture" class="meta account-status" hidden>Local fixture on this machine. The password is discarded and nothing is stored. This is not Supabase.</p>
     <div id="account-fields">
       <div class="form-row" id="account-name-row" hidden>
         <label for="account-name">First name</label>
@@ -67,9 +66,9 @@
         <input id="account-password" type="password" autocomplete="current-password" required>
       </div>
     </div>
-    <p id="account-signed-in" class="meta" hidden></p>
-    <p id="account-subscription" class="meta" hidden>Muse is free. There is no paid tier.</p>
-    <p id="account-error" class="meta" role="alert"></p>
+    <p id="account-signed-in" class="meta account-status" hidden></p>
+    <p id="account-subscription" class="meta account-status" hidden>Muse is free. There is no paid tier.</p>
+    <p id="account-error" class="meta account-status" role="alert"></p>
     <div class="stack">
       <button type="submit" class="btn-primary" id="account-submit">Continue</button>
       <button type="button" class="texty" id="account-create" data-action="create-account">Create account</button>
