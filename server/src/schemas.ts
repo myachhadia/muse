@@ -108,8 +108,7 @@ export const addRecommendationsSchema = z.object({
 function storedSubcategory(category: string | null, subcategory: string | null | undefined): string | null | undefined {
   if (subcategory === undefined) return undefined;
   if (subcategory == null || subcategory === "") return null;
-  if (!category) return subcategory;
-  return canonicalSubcategory(category, subcategory) ?? subcategory;
+  return canonicalSubcategory(category, subcategory);
 }
 
 export const clearRecommendationsSchema = z.object({});

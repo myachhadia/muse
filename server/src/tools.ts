@@ -179,7 +179,7 @@ export async function getStorefront(db: UserDb, limit?: number): Promise<Storefr
     db.listDismissals(),
   ]);
   const now = Date.now();
-  const recommendations = items.filter((item) => item.source === "bot" && !isExpired(item, now));
+  const recommendations = items.filter((item) => item.source === "user" || (item.source === "bot" && !isExpired(item, now)));
   const ranked = rankStorefront({
     items: recommendations,
     savedIds: new Set(saves.map((row) => row.item_id)),
@@ -206,6 +206,10 @@ export async function addRecommendations(
   const items: UserItem[] = [];
   for (const entry of input.items) {
     const existing = await db.findItemByUrl(entry.url);
+    if (existing?.source === "user") {
+      items.push(existing);
+      continue;
+    }
     const write = recommendationWrite(entry, existing);
     const row = existing ? await db.updateRecommendation(existing.id, write) : await db.insertRecommendation(write);
     items.push(row);
@@ -290,6 +294,7 @@ export function rankStorefront(input: {
       if (brands.some((name) => name === brand || title.includes(name))) score += 2;
       if (styles.some((name) => title.includes(name))) score += 1;
       if (input.savedIds.has(item.id)) score += 1;
+      if (item.source === "user") score += 5;
       return { item, score };
     })
     .sort((left, right) => right.score - left.score || right.item.created_at.localeCompare(left.item.created_at))
@@ -297,6 +302,7 @@ export function rankStorefront(input: {
     .map(({ item }) => ({
       ...item,
       saved: input.savedIds.has(item.id),
+      user_added: item.source === "user",
       stock: null,
       reviews: null,
       rating: null,

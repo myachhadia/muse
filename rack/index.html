@@ -50,6 +50,9 @@
 <dialog id="scan" aria-labelledby="scan-title"><div id="scan-body"></div></dialog>
 <dialog id="account" aria-labelledby="account-title">
   <form id="account-form">
+    <button type="button" class="icon-btn account-close" data-action="close-account" aria-label="Close" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+    </button>
     <h2 id="account-title">Sign in</h2>
     <p id="account-fixture" class="meta account-status" hidden>Local fixture on this machine. The password is discarded and nothing is stored. This is not Supabase.</p>
     <div id="account-fields">
@@ -66,14 +69,19 @@
         <input id="account-password" type="password" autocomplete="current-password" required>
       </div>
     </div>
-    <p id="account-signed-in" class="meta account-status" hidden></p>
-    <p id="account-subscription" class="meta account-status" hidden>Muse is free. There is no paid tier.</p>
+    <div id="account-person" class="account-person" hidden>
+      <span id="account-initial" class="account-initial" aria-hidden="true"></span>
+      <div class="account-person-copy">
+        <p class="account-kicker">Email</p>
+        <p id="account-signed-in"></p>
+      </div>
+    </div>
     <p id="account-error" class="meta account-status" role="alert"></p>
     <div class="stack">
       <button type="submit" class="btn-primary" id="account-submit">Continue</button>
       <button type="button" class="texty" id="account-create" data-action="create-account">Create account</button>
-      <button type="button" class="texty" id="account-signout" data-action="sign-out" hidden>Sign out</button>
-      <button type="button" class="texty" data-action="close-account">Close</button>
+      <button type="button" class="btn-secondary" id="account-signout" data-action="sign-out" hidden>Sign out</button>
+      <button type="button" class="texty account-text-close" data-action="close-account">Close</button>
     </div>
   </form>
 </dialog>
@@ -96,6 +104,18 @@
     <div class="form-row">
       <label for="piece-image">Image URL</label>
       <input id="piece-image" type="url" maxlength="2000" autocomplete="off">
+    </div>
+    <div class="form-row">
+      <label for="piece-category">Category</label>
+      <select id="piece-category">
+        <option value="">Uncategorized</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="piece-subcategory">Subcategory</label>
+      <select id="piece-subcategory">
+        <option value="">None</option>
+      </select>
     </div>
     <p id="add-piece-error" class="meta" role="alert"></p>
     <div class="stack">

@@ -77,8 +77,10 @@ describe("tool input schemas", () => {
     assert.equal(listFeedbackSchema.safeParse({ since: "yesterday" }).success, false);
     assert.match(toolDescriptions.add_recommendations, /same item id/);
     assert.match(toolDescriptions.add_recommendations, /Accessories/);
-    assert.match(toolDescriptions.add_recommendations, /Hats, Bags, Belts, or Other/);
-    assert.match(toolDescriptions.save_item, /Hats, Bags, Belts, or Other/);
+    assert.match(toolDescriptions.add_recommendations, /Jeans: Skinny, Straight, Bootcut, Flare, Wide Leg, Mom, Baggy, Other/);
+    assert.match(toolDescriptions.add_recommendations, /Accessories: Hats, Bags, Belts, Other/);
+    assert.match(toolDescriptions.add_recommendations, /stored as Other/);
+    assert.match(toolDescriptions.save_item, /Accessories: Hats, Bags, Belts, Other/);
     assert.equal(addRecommendationsSchema.safeParse({
       items: [{
         url: "https://shop.example/hat",
@@ -125,6 +127,10 @@ describe("tool input schemas", () => {
       }],
     }).success, false);
     assert.match(toolDescriptions.get_storefront, /no shared catalog/i);
+    assert.match(toolDescriptions.get_storefront, /user_added true/);
+    assert.match(toolDescriptions.get_storefront, /strong like/);
+    assert.match(toolDescriptions.add_recommendations, /Do not set source to bot/);
+    assert.match(toolDescriptions.list_feedback, /user_added true/);
     assert.match(toolDescriptions.get_storefront, /no lifetime cap/i);
     assert.match(toolDescriptions.add_recommendations, /1 to 25/);
     assert.match(toolDescriptions.add_recommendations, /no lifetime cap/i);
@@ -142,6 +148,49 @@ describe("tool input schemas", () => {
     assert.equal(denim.success, true);
     assert.equal(denim.success && denim.data.items[0]?.category, "Jeans");
     assert.equal(denim.success && denim.data.items[0]?.subcategory, "Straight");
+    const bootcut = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/boot",
+        title: "Boot jean",
+        category: "Jeans",
+        subcategory: "boot cut",
+        why_picked: "The hem.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(bootcut.success && bootcut.data.items[0]?.subcategory, "Bootcut");
+    const flared = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/flare",
+        title: "Flare jean",
+        category: "Jeans",
+        subcategory: "flared",
+        why_picked: "The leg.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(flared.success && flared.data.items[0]?.subcategory, "Flare");
+    const unknownCut = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/odd",
+        title: "Odd jean",
+        category: "Jeans",
+        subcategory: "barrel",
+        why_picked: "The shape.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(unknownCut.success && unknownCut.data.items[0]?.subcategory, "Other");
+    const omitted = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/plain",
+        title: "Plain jean",
+        category: "Jeans",
+        why_picked: "The wash.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(omitted.success && omitted.data.items[0]?.subcategory, undefined);
     const knits = addRecommendationsSchema.safeParse({
       items: [{
         url: "https://shop.example/knit",

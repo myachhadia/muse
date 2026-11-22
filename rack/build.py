@@ -221,26 +221,28 @@ def _has(text, *phrases):
 
 
 def _dresses_sub(text):
-    if _has(text, "sweater", "turtleneck", "mockneck", "mock neck", "mock-neck"):
-        return "Sweater Dresses"
     if "mini" in text:
         return "Mini"
     if "maxi" in text:
         return "Maxi"
     if "midi" in text:
         return "Midi"
-    if "going out" in text:
-        return "Going Out"
+    if _has(text, "sweater", "turtleneck", "mockneck", "mock neck", "mock-neck"):
+        return "Maxi"
     return "Other"
 
 
 def _jeans_sub(text):
     if "wide" in text:
         return "Wide Leg"
-    if _has(text, "flare", "bootcut", "boot cut"):
-        return "Flare & Bootcut"
+    if _has(text, "bootcut", "boot cut"):
+        return "Bootcut"
+    if "flare" in text:
+        return "Flare"
     if "skinny" in text:
         return "Skinny"
+    if "mom" in text:
+        return "Mom"
     if "baggy" in text:
         return "Baggy"
     if _has(text, "straight", "stovepipe"):
@@ -252,7 +254,7 @@ def _pants_sub(text):
     if "legging" in text:
         return "Leggings"
     if _has(text, "jogger", "sweatpant", "lounge", "track pant"):
-        return "Joggers & Lounge"
+        return "Joggers & Sweatpants"
     if _has(text, "wide", "wideleg"):
         return "Wide Leg"
     if _has(text, "trouser", "pant"):
@@ -262,7 +264,7 @@ def _pants_sub(text):
 
 def _skirts_sub(text):
     if "skort" in text:
-        return "Skorts"
+        return "Shorts"
     if "short" in text and "skirt" not in text:
         return "Shorts"
     if "mini" in text:
@@ -278,9 +280,9 @@ def _outerwear_sub(text):
     if "blazer" in text:
         return "Blazers"
     if _has(text, "trench", "coat", "long down"):
-        return "Coats & Trenches"
+        return "Coats"
     if _has(text, "bomber", "leather"):
-        return "Bombers & Leather"
+        return "Jackets"
     if "vest" in text:
         return "Vests"
     if _has(text, "jacket", "puffer"):
@@ -291,27 +293,21 @@ def _outerwear_sub(text):
 def _active_sub(text):
     if "legging" in text:
         return "Leggings"
-    if "hoodie" in text:
-        return "Hoodies & Zips"
-    if "jacket" in text:
-        return "Jackets"
-    if "zip" in text:
-        return "Hoodies & Zips"
-    return "Tops & Bras"
+    if "short" in text:
+        return "Shorts"
+    if _has(text, "bra", "sports bra"):
+        return "Sports Bras"
+    if "set" in text:
+        return "Sets"
+    return "Tops"
 
 
 def _knits_sub(text):
     if "cardigan" in text:
         return "Cardigans"
-    if _has(text, "quarter", "1/4", "half zip", "half-zip", "zip"):
-        return "Quarter & Half Zips"
-    if _has(text, "turtleneck", "mock"):
-        return "Turtlenecks & Mock Necks"
-    if _has(text, "v-neck", "v neck"):
-        return "V-Necks"
-    if "crew" in text:
-        return "Crewnecks"
-    return "Knit Tops"
+    if _has(text, "hoodie", "sweatshirt", "quarter", "1/4", "half zip", "half-zip", "zip"):
+        return "Sweatshirts & Hoodies"
+    return "Pullovers"
 
 
 def _tops_sub(text):
@@ -322,7 +318,7 @@ def _tops_sub(text):
     if _has(text, "long sleeve", "long-sleeve", "longsleeve", "3/4", "three-quarter", "henley"):
         return "Long Sleeve"
     if _has(text, "short sleeve", "short-sleeve", "t-shirt", "t shirt", "tee"):
-        return "Short Sleeve"
+        return "T-Shirts"
     if _has(text, "blouse", "shirt", "button-down", "button down"):
         return "Blouses & Shirts"
     if "going out" in text:
@@ -343,7 +339,7 @@ def map_taxonomy(product, taxonomy=None):
     subcategory = ""
 
     if _has(text, "matching set", "co-ord", "two-piece", "two piece"):
-        category, subcategory = "Sets & Matching", "Sets & Matching"
+        category, subcategory = "Sets & Matching", "Two-Piece Sets"
     elif "dress" in text or old == "Dresses":
         category, subcategory = "Dresses", _dresses_sub(text)
     elif "skort" in text or ("skirt" in text and "shirt" not in text):
@@ -358,7 +354,7 @@ def map_taxonomy(product, taxonomy=None):
         category, subcategory = "Outerwear", "Vests"
     elif old in ("Layers", "Outerwear", "Athleisure layers"):
         if "hoodie" in text or (old == "Athleisure layers" and _has(text, "zip", "pullover")):
-            category, subcategory = "Activewear", "Hoodies & Zips"
+            category, subcategory = "Activewear", "Tops"
         else:
             category, subcategory = "Outerwear", _outerwear_sub(text)
     elif old in ("Athleisure", "Activewear"):
@@ -371,7 +367,7 @@ def map_taxonomy(product, taxonomy=None):
     elif old == "Tops":
         guessed = _tops_sub(text)
         if guessed is None:
-            category, subcategory = "Sweaters & Knits", "Knit Tops"
+            category, subcategory = "Sweaters & Knits", "Pullovers"
         else:
             category, subcategory = "Tops", guessed
     elif old:

@@ -92,7 +92,9 @@
       title: title,
       price: normalizePrice(input.price),
       image_url: image,
-      brand_name: labelOrNull(input.brand_name)
+      brand_name: labelOrNull(input.brand_name),
+      category: labelOrNull(input.category),
+      subcategory: labelOrNull(input.subcategory)
     };
   }
 
@@ -104,6 +106,8 @@
       title: input.title,
       image_url: input.image_url,
       brand_name: input.brand_name,
+      category: input.category,
+      subcategory: input.subcategory,
       price_amount: input.price ? input.price.amount : null,
       price_currency: input.price ? input.price.currency : null
     };
@@ -265,7 +269,7 @@
       id: id,
       name: fields.title,
       brand: fields.brand_name || "",
-      source_name: fields.brand_name || "Added",
+      source_name: fields.brand_name || "",
       product_url: fields.url,
       price: fields.price ? Number(fields.price.amount) : null,
       currency: fields.price ? fields.price.currency : "USD",
@@ -276,8 +280,8 @@
       external_id: null,
       reference_only: false,
       reviews: { rating: null, count: null, note: "No rating on file." },
-      category: "",
-      subcategory: "",
+      category: fields.category || "",
+      subcategory: fields.subcategory || "",
       color: {},
       buyability_reason: "You added this piece. Stock, reviews, and ratings are unknown.",
       currently_buyable: false,
@@ -506,6 +510,8 @@
         title: input.title,
         image_url: input.image_url,
         brand_name: input.brand_name,
+        category: input.category,
+        subcategory: input.subcategory,
         price_amount: input.price ? input.price.amount : null,
         price_currency: input.price ? input.price.currency : null
       };
