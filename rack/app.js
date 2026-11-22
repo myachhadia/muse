@@ -1327,8 +1327,13 @@
     return !!(parsed.hostname || "");
   }
 
+  function retailerImagesVisible() {
+    if (localPrivateRack()) return true;
+    return isHosted() && signedIn();
+  }
+
   function shownRemote(p) {
-    if (!localPrivateRack() || !p || !p.remote_image) return null;
+    if (!retailerImagesVisible() || !p || !p.remote_image) return null;
     if (!remoteUrlIsHttps(p.remote_image.url)) return null;
     return p.remote_image;
   }
@@ -1344,7 +1349,7 @@
       push(imageSrc(p.id), (p.image && p.image.alt) || p.name || "", false);
       return shots;
     }
-    if (!localPrivateRack()) return [];
+    if (!retailerImagesVisible()) return [];
     var rows = Array.isArray(p.remote_images) ? p.remote_images : [];
     rows.forEach(function (row) {
       if (row && remoteUrlIsHttps(row.url)) push(row.url, row.alt || p.name || "", true);
@@ -2997,7 +3002,7 @@
       sourceKids.push(h("p", { text: "Attribution: " + (p.image.attribution || "Not recorded") + "." }));
       sourceKids.push(h("p", { text: p.image.rights || "" }));
     } else if (shownRemote(p)) {
-      sourceKids.push(h("p", { text: p.remote_image.rights || "" }));
+      sourceKids.push(h("p", { text: isHosted() ? "Photo from retailer" : (p.remote_image.rights || "") }));
     } else {
       sourceKids.push(h("p", { text: "Photo hidden until image rights are cleared." }));
     }
@@ -4458,6 +4463,41 @@
       try { hostedNode = photo("beyondyoga-two-way-zip-cardigan-ultra-blue", "Two-Way Zip Cardigan — Ultra Blue"); }
       finally { PUBLIC_RACK = wasPublic; }
       check("hosted-hides-remote", !!hostedNode && !hostedNode.querySelector("img") && hostedNode.classList.contains("type-card") && hostedNode.textContent.indexOf("https://") === -1);
+      var savedHostedLocal = window.MUSE_LOCAL;
+      var savedHostedApi = window.__museSessionApi;
+      var hostedPieceId = "beyondyoga-two-way-zip-cardigan-ultra-blue";
+      var hostedShot = byId(hostedPieceId).remote_image;
+      try {
+        PUBLIC_RACK = true;
+        window.MUSE_LOCAL = { present: false, scan_url: false, sync: false, hosted: true };
+        window.__museSessionApi = null;
+        var signedOutCard = photo(hostedPieceId, hostedShot.alt);
+        var signedOutThumb = thumb(hostedPieceId, hostedShot.alt);
+        var signedOutOpener = document.querySelector("[data-product='" + hostedPieceId + "'] [data-action='open']");
+        if (signedOutOpener) signedOutOpener.click();
+        check("hosted-signed-out-hides", !!signedOutCard && !signedOutCard.querySelector("img") && signedOutCard.classList.contains("type-card") && !!signedOutThumb && !signedOutThumb.querySelector("img") && document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("private local viewing only") === -1 && text("#drawer").indexOf(hostedShot.url) === -1);
+        document.getElementById("drawer").close();
+        window.__museSessionApi = { mode: "supabase", session: function () { return { userId: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" }; } };
+        var signedInCard = photo(hostedPieceId, hostedShot.alt);
+        var signedInImg = signedInCard.querySelector("img");
+        var signedInThumb = thumb(hostedPieceId, hostedShot.alt);
+        var signedInOpener = document.querySelector("[data-product='" + hostedPieceId + "'] [data-action='open']");
+        if (signedInOpener) signedInOpener.click();
+        var hostedDrawerImg = document.querySelector("#drawer .pdp-main");
+        check("hosted-signed-in-photo", !!signedInImg && signedInImg.getAttribute("src") === hostedShot.url && signedInImg.getAttribute("loading") === "lazy" && signedInImg.referrerPolicy === "no-referrer" && !!signedInThumb.querySelector("img") && signedInThumb.querySelector("img").getAttribute("src") === hostedShot.url && document.getElementById("drawer").open && !!hostedDrawerImg && hostedDrawerImg.getAttribute("src") === hostedShot.url && hostedDrawerImg.getAttribute("loading") === "lazy" && hostedDrawerImg.referrerPolicy === "no-referrer" && text("#drawer").indexOf("private local viewing only") === -1 && text("#drawer").indexOf("Photo from retailer") !== -1);
+        var zoomOpener = document.querySelector("#drawer .pdp-zoom");
+        if (zoomOpener) zoomOpener.click();
+        var hostedZoom = document.getElementById("zoom-img");
+        check("hosted-signed-in-zoom", document.getElementById("zoom").open && !!hostedZoom && hostedZoom.getAttribute("src") === hostedShot.url && hostedZoom.referrerPolicy === "no-referrer");
+      } finally {
+        var zoomDialog = document.getElementById("zoom");
+        var drawerDialog = document.getElementById("drawer");
+        if (zoomDialog && zoomDialog.open) zoomDialog.close();
+        if (drawerDialog && drawerDialog.open) drawerDialog.close();
+        PUBLIC_RACK = wasPublic;
+        window.MUSE_LOCAL = savedHostedLocal;
+        window.__museSessionApi = savedHostedApi;
+      }
       var failHolder = document.createElement("div");
       failHolder.style.cssText = "width:240px;position:absolute;left:0;top:0;visibility:hidden;";
       var failFrame = h("div", { class: "frame" });
