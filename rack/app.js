@@ -4724,6 +4724,9 @@
       document.getElementById("account-password").value = "long-enough-password";
       submitAccount();
       check("signup-name-safe", document.getElementById("account-name-row").hidden === false && document.getElementById("account-error").textContent.indexOf("no HTML") !== -1 && !signedUp);
+      var authError = document.getElementById("account-error");
+      var authStyle = getComputedStyle(authError);
+      check("account-error-centered", authError.getAttribute("role") === "alert" && authStyle.textAlign === "center" && Math.abs(parseFloat(authStyle.marginTop) - 16) <= 1 && Math.abs(parseFloat(authStyle.marginBottom) - 16) <= 1 && getComputedStyle(document.getElementById("account-signed-in")).textAlign === "center" && getComputedStyle(document.getElementById("account-fixture")).textAlign === "center");
       document.getElementById("account-name").value = "Mya";
       document.getElementById("account-password").value = "long-enough-password";
       submitAccount();
