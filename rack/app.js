@@ -59,7 +59,7 @@
     "",
     "Before you pick, read get_taste_summary and list_feedback. list_feedback includes context notes that are not about one piece. Use what you read.",
     "",
-    "Add picks with add_recommendations, in batches of up to 25. category must be exactly one of: Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories. For Accessories, subcategory is Hats, Bags, Belts, or Other.",
+    "Add picks with add_recommendations, in batches of up to 25. category must be exactly one of: Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories. Pick a subcategory for that category. Jeans: Skinny, Straight, Bootcut, Flare, Wide Leg, Mom, Baggy, or Other. Accessories: Hats, Bags, Belts, or Other. If none of the labels fit, use Other.",
     "",
     "Each pick needs a short why this piece. Include the price only when you know it. Send image URLs only, up to 8 https links. Do not download the photos.",
     "",
@@ -1816,21 +1816,6 @@
     }];
   }
 
-  function blankNote() {
-    return { fit: "", look: "", feel: "", note: "" };
-  }
-
-  function notesFor(id) {
-    var row = state.feedback && state.feedback[id];
-    if (!row || typeof row !== "object") return blankNote();
-    return {
-      fit: row.fit || "",
-      look: row.look || "",
-      feel: row.feel || "",
-      note: row.note || ""
-    };
-  }
-
   function taxonomy() {
     return (typeof MUSE_TAXONOMY === "object" && MUSE_TAXONOMY) || { categories: [], fallbackSubcategory: "Other", tag: "Going Out" };
   }
@@ -1859,12 +1844,19 @@
   function canonicalSubcategory(category, value) {
     var key = categoryKey(value);
     if (!key) return "";
-    var entry = categoryByName(category);
+    var canon = canonicalCategory(category) || category;
+    var entry = categoryByName(canon);
     var subs = entry && entry.subcategories || [];
-    for (var i = 0; i < subs.length; i++) {
+    var i;
+    for (i = 0; i < subs.length; i++) {
       if (categoryKey(subs[i].name) === key) return subs[i].name;
     }
-    return "";
+    var table = (taxonomy().aliases || {})[canon] || {};
+    var names = Object.keys(table);
+    for (i = 0; i < names.length; i++) {
+      if (categoryKey(names[i]) === key) return table[names[i]];
+    }
+    return taxonomy().fallbackSubcategory || "Other";
   }
 
   function categoryBySlug(slug) {
@@ -1924,10 +1916,19 @@
     return categoryHash(loc.category, loc.subcategory);
   }
 
+  function resolvedSubcategory(p) {
+    var raw = p && p.subcategory;
+    if (!raw || !String(raw).trim()) return "";
+    return canonicalSubcategory(canonicalCategory(p.category) || ui.category, raw);
+  }
+
   function inSub(p, sub) {
-    if (categoryKey(p && p.subcategory) && categoryKey(p.subcategory) === categoryKey(sub)) return true;
-    var tag = taxonomy().tag || "Going Out";
-    return sub === tag && Array.isArray(p.tags) && p.tags.indexOf(tag) !== -1;
+    var resolved = resolvedSubcategory(p);
+    var fallback = taxonomy().fallbackSubcategory || "Other";
+    if (!resolved) return categoryKey(sub) === categoryKey(fallback);
+    if (categoryKey(resolved) === categoryKey(sub)) return true;
+    var tag = taxonomy().tag;
+    return !!(tag && sub === tag && Array.isArray(p.tags) && p.tags.indexOf(tag) !== -1);
   }
 
   function categoryPool() {
@@ -3192,13 +3193,13 @@
           class: "cat-filter-expand",
           "data-action": "toggle-cat-filter",
           "data-cat": entry.name,
-          "aria-expanded": "false",
+          "aria-expanded": ui.category === entry.name ? "true" : "false",
           "aria-label": entry.name + " subcategories"
         }, [icon("chevron")]));
       }
       group.appendChild(row);
       if (subs.length) {
-        var list = h("div", { class: "cat-filter-subs", hidden: true });
+        var list = h("div", { class: "cat-filter-subs", hidden: ui.category !== entry.name });
         subs.forEach(function (sub) {
           var subBtn = h("button", { type: "button", role: "menuitem", "data-action": "cat", "data-cat": entry.name, "data-sub": sub.name, text: sub.name });
           if (ui.category === entry.name && ui.subcategory === sub.name) subBtn.setAttribute("aria-current", "page");
@@ -3224,6 +3225,15 @@
       else btn.removeAttribute("aria-current");
     });
     closeCatMenus();
+    if (currentView === "discover" && ui.category && ui.category !== "All") {
+      document.querySelectorAll("#cat-nav > .cat-item").forEach(function (item) {
+        var main = item.querySelector(":scope > [data-action='cat']");
+        if (!main || main.getAttribute("data-cat") !== ui.category) return;
+        item.classList.add("open");
+        var tog = item.querySelector("[data-action='toggle-cat']");
+        if (tog) tog.setAttribute("aria-expanded", "true");
+      });
+    }
     document.querySelectorAll("#store-nav [data-action='nav'], .utilities [data-action='nav']").forEach(function (btn) {
       if (btn.getAttribute("data-view") === currentView) btn.setAttribute("aria-current", "page");
       else btn.removeAttribute("aria-current");
@@ -3336,45 +3346,6 @@
 
   function focusables(box) {
     return Array.prototype.filter.call(box.querySelectorAll("a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex='-1'])"), isShown);
-  }
-
-  function noteGroup(id, field, legend, options) {
-    var current = notesFor(id)[field];
-    var set = h("fieldset", { class: "filter-group" });
-    set.appendChild(h("legend", { text: legend }));
-    var row = h("div", { class: "note-row" });
-    options.forEach(function (opt) {
-      row.appendChild(h("button", {
-        type: "button",
-        "data-action": "note-choice",
-        "data-id": id,
-        "data-field": field,
-        "data-value": opt[0],
-        "aria-pressed": current === opt[0] ? "true" : "false",
-        text: opt[1]
-      }));
-    });
-    set.appendChild(row);
-    return set;
-  }
-
-  function yourNotes(p) {
-    var area = h("textarea", { id: "piece-note", class: "piece-note" });
-    area.value = notesFor(p.id).note;
-    area.addEventListener("input", function () {
-      var row = notesFor(p.id);
-      row.note = area.value;
-      if (!state.feedback) state.feedback = {};
-      state.feedback[p.id] = row;
-      persist();
-    });
-    return section("Your notes", [
-      noteGroup(p.id, "fit", "Fit", [["too-small", "Too small"], ["right", "Right"], ["too-big", "Too big"]]),
-      noteGroup(p.id, "look", "Look", [["want", "Want it"], ["unsure", "Unsure"], ["not-for-me", "Not for me"]]),
-      noteGroup(p.id, "feel", "Feel", [["like-fabric", "Like the fabric"], ["unsure", "Unsure"], ["not-fabric", "Not the fabric"]]),
-      h("label", { for: "piece-note", text: "Note" }),
-      area
-    ]);
   }
 
   function purchaseBecause(p) {
@@ -3494,7 +3465,6 @@
     });
     if (isProposal(p) || liveLoved(p)) fitKids.splice(2, 0, h("p", { text: "Size availability when Muse checked: " + (p.size_availability || "unknown") + "." }));
     info.appendChild(section("Fit and sizing", fitKids));
-    info.appendChild(yourNotes(p));
     if (oneLine(p.attribute_evidence) && oneLine(p.attribute_evidence) !== "Not recorded") {
       info.appendChild(section("Fabric and care", [
         h("p", { text: "Attribute evidence: " + oneLine(p.attribute_evidence) + "." })
@@ -4074,9 +4044,18 @@
       var section = document.getElementById(t.getAttribute("data-target") || "");
       if (!section) return;
       if (section.tagName === "DETAILS") section.open = true;
-      section.scrollIntoView({ block: "start" });
+      var sticky = document.querySelector(".retail-sticky");
+      var headerH = sticky ? sticky.getBoundingClientRect().height : 0;
+      var top = section.getBoundingClientRect().top + window.scrollY - headerH - 8;
+      var root = document.documentElement;
+      var previous = root.style.scrollBehavior;
+      root.style.scrollBehavior = "auto";
+      window.scrollTo(0, Math.max(0, top));
+      root.style.scrollBehavior = previous;
     } else if (action === "copy-prompt") {
       copyAboutPrompt(t);
+    } else if (action === "copy-connector") {
+      copyText(t, MCP_URL, "Copied");
     } else if (action === "add-piece") {
       openAddPiece(t);
     } else if (action === "close-add-piece") {
@@ -4090,20 +4069,6 @@
       syncRestore(id);
       say("Restored " + byId(id).name + ".");
       render();
-    } else if (action === "note-choice") {
-      if (e && e.stopPropagation) e.stopPropagation();
-      var field = t.getAttribute("data-field");
-      var value = t.getAttribute("data-value");
-      if (!id || (field !== "fit" && field !== "look" && field !== "feel")) return;
-      var row = notesFor(id);
-      row[field] = row[field] === value ? "" : value;
-      if (!state.feedback) state.feedback = {};
-      state.feedback[id] = row;
-      persist();
-      say("Note saved on this machine.");
-      fillDrawer();
-      var again = document.querySelector("#drawer [data-action='note-choice'][data-field='" + field + "'][data-value='" + value + "']");
-      if (again) again.focus();
     } else if (action === "ask-purchase") {
       if (!isPurchased(id)) openFeedbackSheet("purchase", id, t);
     } else if (action === "offer-undo-purchase") {
@@ -4763,7 +4728,7 @@
       check("signup-name-safe", document.getElementById("account-name-row").hidden === false && document.getElementById("account-error").textContent.indexOf("no HTML") !== -1 && !signedUp);
       var authError = document.getElementById("account-error");
       var authStyle = getComputedStyle(authError);
-      check("account-error-centered", authError.getAttribute("role") === "alert" && authStyle.textAlign === "center" && Math.abs(parseFloat(authStyle.marginTop) - 16) <= 1 && Math.abs(parseFloat(authStyle.marginBottom) - 16) <= 1 && getComputedStyle(document.getElementById("account-signed-in")).textAlign === "center" && getComputedStyle(document.getElementById("account-fixture")).textAlign === "center");
+      check("account-error-centered", authError.getAttribute("role") === "alert" && authStyle.textAlign === "center" && Math.abs(parseFloat(authStyle.marginTop) - 16) <= 1 && Math.abs(parseFloat(authStyle.marginBottom) - 16) <= 1 && getComputedStyle(document.getElementById("account-fixture")).textAlign === "center" && getComputedStyle(document.getElementById("account-signed-in")).textAlign === "left" && !document.getElementById("account-subscription") && document.getElementById("account-signout").classList.contains("btn-secondary") && document.querySelector("#account .account-close").getAttribute("aria-label") === "Close");
       document.getElementById("account-name").value = "Mya";
       document.getElementById("account-password").value = "long-enough-password";
       submitAccount();
@@ -4810,7 +4775,14 @@
         if (index === 0) return true;
         return (document.getElementById(sectionIds[index - 1]).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       });
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.tagName.toLowerCase() === "svg" && aboutFlow.querySelectorAll("rect").length === 6 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy"));
+      var collapsed = sectionIds.every(function (id) { return !document.getElementById(id).open; });
+      var chevrons = sectionIds.every(function (id) { return !!document.getElementById(id).querySelector("summary .about-chevron"); });
+      var connector = document.getElementById("about-connector");
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-step").length === 4 && collapsed && chevrons && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      document.getElementById("about-what").open = true;
+      var stepTops = Array.prototype.map.call(aboutFlow.querySelectorAll(".about-step"), function (node) { return node.getBoundingClientRect().top; });
+      var stepLefts = Array.prototype.map.call(aboutFlow.querySelectorAll(".about-step"), function (node) { return node.getBoundingClientRect().left; });
+      check("about-flow-horizontal", stepTops.length === 4 && Math.max.apply(null, stepTops) - Math.min.apply(null, stepTops) <= 4 && stepLefts[0] < stepLefts[stepLefts.length - 1]);
       check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       go("#discover");
       check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
@@ -5022,6 +4994,53 @@
       check("category-alias", !!document.querySelector("#grid [data-product='alias-denim-jean']") && !document.querySelector("#grid [data-product='real-halo-tee']"));
       document.querySelector("#subcats [data-sub='Straight']").click();
       check("category-alias-sub", ui.subcategory === "Straight" && !!document.querySelector("#grid [data-product='alias-denim-jean']"));
+      var bareId = "bare-jean";
+      FACTS[bareId] = {
+        id: bareId,
+        name: "Unlabeled Jean",
+        brand: "Alias",
+        source_name: "Alias",
+        product_url: "https://shop.example/bare-jean",
+        relationship: "muse_proposal",
+        category: "Jeans",
+        subcategory: "",
+        price: 90,
+        currency: "USD",
+        image: null,
+        color: {},
+        reviews: { rating: null, count: null, note: "" },
+        buyable_for_user: false,
+        reference_only: true
+      };
+      var bootId = "boot-jean";
+      FACTS[bootId] = {
+        id: bootId,
+        name: "Bootcut Jean",
+        brand: "Alias",
+        source_name: "Alias",
+        product_url: "https://shop.example/boot-jean",
+        relationship: "muse_proposal",
+        category: "Jeans",
+        subcategory: "boot cut",
+        price: 98,
+        currency: "USD",
+        image: null,
+        color: {},
+        reviews: { rating: null, count: null, note: "" },
+        buyable_for_user: false,
+        reference_only: true
+      };
+      ORDER.push(bareId, bootId);
+      document.querySelector("#cat-nav [data-cat='Jeans']").click();
+      check("jeans-parent", !!document.querySelector("#grid [data-product='bare-jean']") && !!document.querySelector("#grid [data-product='boot-jean']") && !!document.querySelector("#subcats [data-sub='Bootcut']") && !!document.querySelector("#subcats [data-sub='Flare']") && !!document.querySelector("#subcats [data-sub='Other']"));
+      document.querySelector("#subcats [data-sub='Other']").click();
+      check("jeans-other", ui.subcategory === "Other" && !!document.querySelector("#grid [data-product='bare-jean']") && !document.querySelector("#grid [data-product='boot-jean']"));
+      document.querySelector("#subcats [data-sub='Bootcut']").click();
+      check("jeans-bootcut", ui.subcategory === "Bootcut" && !!document.querySelector("#grid [data-product='boot-jean']") && !document.querySelector("#grid [data-product='bare-jean']"));
+      ORDER.splice(ORDER.indexOf(bareId), 1);
+      ORDER.splice(ORDER.indexOf(bootId), 1);
+      delete FACTS[bareId];
+      delete FACTS[bootId];
       ORDER.splice(ORDER.indexOf(aliasId), 1);
       delete FACTS[aliasId];
       clearFilters();
@@ -5031,7 +5050,7 @@
       ui.category = "All";
       ui.subcategory = "";
       render();
-      check("subcategory-filter", keptHash.indexOf("long-sleeve") !== -1 && (location.hash || "") === keptHash && ui.category === "Tops" && ui.subcategory === "Long Sleeve" && !!document.querySelector("[data-product='real-cottonon-blue-top']") && !document.querySelector("[data-product='real-halo-tee']") && text("#breadcrumb").indexOf("Long Sleeve") !== -1 && !!document.querySelector("#subcats [data-sub='Long Sleeve']") && !!document.querySelector("#subcats [data-sub='Going Out']"));
+      check("subcategory-filter", keptHash.indexOf("long-sleeve") !== -1 && (location.hash || "") === keptHash && ui.category === "Tops" && ui.subcategory === "Long Sleeve" && !!document.querySelector("[data-product='real-cottonon-blue-top']") && !document.querySelector("[data-product='real-halo-tee']") && text("#breadcrumb").indexOf("Long Sleeve") !== -1 && !!document.querySelector("#subcats [data-sub='Long Sleeve']") && !!document.querySelector("#subcats [data-sub='Other']") && !!document.querySelector("#cat-nav .cat-item.open [data-sub='Long Sleeve']"));
       clearFilters();
       document.querySelector("[data-action='open-filters']").click();
       document.querySelector("[data-action='color'][data-value='Cream']").click();
@@ -5215,26 +5234,8 @@
       check("available-gate", sizeGate({ size_availability: "available", buyable_for_user: true }).pass === true);
       var matrix = variantFacts({ variants: [{ label: "XS", price: null, size_availability: "unknown" }, { label: "S", price: 12, currency: "USD", size_availability: "stale" }] });
       check("variant-matrix", matrix.length === 2 && matrix[0].label === "XS" && matrix[1].size_availability === "stale" && variantFacts(byId("real-cottonon-blue-top"))[0].key === "2061411-12" && variantFacts(byId("real-cottonon-blue-top"))[0].price === 22.49);
-      var notesSection = Array.prototype.filter.call(document.querySelectorAll("#drawer details"), function (node) {
-        return node.querySelector("summary h3") && node.querySelector("summary h3").textContent === "Your notes";
-      })[0];
-      notesSection.open = true;
-      document.querySelector("#drawer [data-action='note-choice'][data-field='fit'][data-value='right']").click();
-      notesSection = Array.prototype.filter.call(document.querySelectorAll("#drawer details"), function (node) {
-        return node.querySelector("summary h3") && node.querySelector("summary h3").textContent === "Your notes";
-      })[0];
-      check("notes-stay-open", !!notesSection && notesSection.open && !!notesSection.querySelector("[data-value='want']"));
-      notesSection.querySelector("[data-action='note-choice'][data-field='look'][data-value='want']").click();
-      notesSection = Array.prototype.filter.call(document.querySelectorAll("#drawer details"), function (node) {
-        return node.querySelector("summary h3") && node.querySelector("summary h3").textContent === "Your notes";
-      })[0];
-      check("notes-stay-open-2", !!notesSection && notesSection.open && notesSection.querySelector("[data-value='right']").getAttribute("aria-pressed") === "true" && notesSection.querySelector("[data-value='want']").getAttribute("aria-pressed") === "true");
+      check("popout-no-notes", text("#drawer").indexOf("Your notes") === -1 && !document.getElementById("piece-note") && !document.querySelector("[data-action='note-choice']") && !!document.querySelector("#drawer [data-action='save']") && !!document.querySelector("#drawer [data-action='ask-dismiss']"));
       check("popout-clean", text("#drawer").indexOf("Opening the link is not a purchase") === -1 && text("#drawer").indexOf("Swatch is a rough guide") === -1 && text("#drawer").indexOf("Purchased records that you bought") === -1 && text("#drawer").indexOf("Tentative use: .") === -1);
-      var pieceNote = document.getElementById("piece-note");
-      pieceNote.value = "Soft in the photo. Not a fabric test.";
-      pieceNote.dispatchEvent(new Event("input", { bubbles: true }));
-      var kept = load();
-      check("feedback-reload", state.feedback["real-halo-tee"].fit === "right" && kept.feedback["real-halo-tee"].note.indexOf("Soft") === 0 && byId("real-halo-tee").price === 51 && String(byId("real-halo-tee").user_feedback || "").indexOf("Soft") === -1);
       document.getElementById("drawer").close();
       document.querySelector("[data-product='real-halo-tee'] [data-action='save']").click();
       document.querySelector("#modal [data-action='skip-feedback']").click();
@@ -5873,73 +5874,40 @@
     return !!(api && api.session());
   }
 
-  function flowBox(svg, x, y, title, body) {
-    var g = document.createElementNS(NS, "g");
-    var rect = document.createElementNS(NS, "rect");
-    rect.setAttribute("x", String(x));
-    rect.setAttribute("y", String(y));
-    rect.setAttribute("width", "430");
-    rect.setAttribute("height", "72");
-    rect.setAttribute("rx", "2");
-    rect.setAttribute("class", "flow-box");
-    var heading = document.createElementNS(NS, "text");
-    heading.setAttribute("x", String(x + 16));
-    heading.setAttribute("y", String(y + 28));
-    heading.setAttribute("class", "flow-title");
-    heading.textContent = title;
-    var line = document.createElementNS(NS, "text");
-    line.setAttribute("x", String(x + 16));
-    line.setAttribute("y", String(y + 50));
-    line.setAttribute("class", "flow-line");
-    line.textContent = body;
-    g.append(rect, heading, line);
-    svg.appendChild(g);
+  function aboutFlow() {
+    var flow = h("div", {
+      id: "about-flow",
+      class: "about-flow",
+      role: "img",
+      "aria-label": "How Muse works. Sign in, then your bot, then private notes, then the rack. Feedback goes back to your bot."
+    });
+    var row = h("div", { class: "about-flow-row" });
+    var steps = [
+      ["Sign in", "You sign in to Muse."],
+      ["Your bot", "Your bot connects with the same account."],
+      ["Private notes", "It writes brands, styles, taste, and picks."],
+      ["The rack", "The storefront shows those picks."]
+    ];
+    steps.forEach(function (step, index) {
+      if (index) row.appendChild(h("span", { class: "about-flow-arrow", "aria-hidden": "true", text: "\u2192" }));
+      var card = h("div", { class: "about-step" });
+      card.appendChild(h("p", { class: "about-step-title", text: step[0] }));
+      card.appendChild(h("p", { class: "about-step-body", text: step[1] }));
+      row.appendChild(card);
+    });
+    flow.appendChild(row);
+    var loop = h("div", { class: "about-flow-loop" });
+    loop.appendChild(h("span", { class: "about-flow-arrow", "aria-hidden": "true", text: "\u2190" }));
+    loop.appendChild(h("p", { class: "about-step-body", text: "Your feedback goes back to your bot, and the next picks follow." }));
+    flow.appendChild(loop);
+    return flow;
   }
 
   function aboutView() {
     var page = h("article", { id: "about", class: "about" });
-    page.appendChild(h("h1", { text: "About Muse" }));
-    var svg = document.createElementNS(NS, "svg");
-    svg.setAttribute("id", "about-flow");
-    svg.setAttribute("class", "about-flow");
-    svg.setAttribute("viewBox", "0 0 640 560");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-labelledby", "about-flow-title");
-    var title = document.createElementNS(NS, "title");
-    title.setAttribute("id", "about-flow-title");
-    title.textContent = "How Muse works";
-    svg.appendChild(title);
-    var steps = [
-      ["Sign in", "You sign in to Muse."],
-      ["Your bot", "Your Grok Bot connects with the Muse connector and the same account."],
-      ["Private notes", "It writes brands, styles, taste, and picks: link, price, image link, reason."],
-      ["The rack", "The storefront shows those picks."],
-      ["Your feedback", "You save or dismiss with reasons, and log purchases and closet."],
-      ["Next picks", "The agent reads that feedback and writes better picks."]
-    ];
-    steps.forEach(function (step, index) {
-      flowBox(svg, 24, 16 + index * 88, step[0], step[1]);
-      if (index === steps.length - 1) return;
-      var arrow = document.createElementNS(NS, "path");
-      var top = 16 + index * 88 + 72;
-      arrow.setAttribute("d", "M239 " + top + " V" + (top + 16));
-      arrow.setAttribute("class", "flow-arrow");
-      svg.appendChild(arrow);
-    });
-    var loop = document.createElementNS(NS, "path");
-    loop.setAttribute("d", "M454 476 H560 V204 H454");
-    loop.setAttribute("class", "flow-loop");
-    svg.appendChild(loop);
-    var head = document.createElementNS(NS, "path");
-    head.setAttribute("d", "M454 204 l10 -6 v12 z");
-    head.setAttribute("class", "flow-head");
-    svg.appendChild(head);
-    var again = document.createElementNS(NS, "text");
-    again.setAttribute("x", "520");
-    again.setAttribute("y", "340");
-    again.setAttribute("class", "flow-again");
-    again.textContent = "again";
-    svg.appendChild(again);
+    var title = h("header", { class: "about-title" });
+    title.appendChild(h("h1", { text: "About Muse" }));
+    page.appendChild(title);
     var nav = h("nav", { class: "about-nav", "aria-label": "On this page" });
     [
       ["about-what", "What Muse is"],
@@ -5951,15 +5919,19 @@
       nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": item[0], text: item[1] }));
     });
     page.appendChild(nav);
-    var what = aboutSection("about-what", "What Muse is", true);
+    var what = aboutSection("about-what", "What Muse is");
     what.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks. You decide what stays." }));
-    what.appendChild(svg);
-    what.appendChild(h("p", { class: "about-caption", text: "Purchases happen on retailer sites, never in Muse." }));
+    what.appendChild(aboutFlow());
+    what.appendChild(h("p", { text: "Purchases happen on retailer sites, never in Muse." }));
     what.appendChild(h("p", { text: "Occasion tags are tentative use, not a dress code. Photos on the rack are links to retailer images. Muse does not keep the photo files." }));
     page.appendChild(what);
-    var setup = aboutSection("about-setup", "Set up my agent", false);
+    var setup = aboutSection("about-setup", "Set up my agent");
     setup.appendChild(h("p", { text: "Connect your bot to the Muse connector, then sign in with the same account you use here. If your bot does not list the Muse tools after an update, reconnect the connector." }));
-    setup.appendChild(h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })]));
+    setup.appendChild(h("p", { id: "about-connector-label", text: "Connector URL. Paste this into your bot's connector settings. It doesn't open in a browser." }));
+    var urlRow = h("div", { class: "about-url-row" });
+    urlRow.appendChild(h("code", { id: "about-connector", class: "about-connector", text: MCP_URL }));
+    urlRow.appendChild(h("button", { type: "button", class: "btn-secondary", id: "about-copy-url", "data-action": "copy-connector", text: "Copy" }));
+    setup.appendChild(urlRow);
     setup.appendChild(h("p", { text: "Paste this into your bot. Replace each [bracket] with your own answer." }));
     setup.appendChild(h("pre", { id: "about-prompt", class: "about-prompt", text: SAMPLE_PROMPT }));
     setup.appendChild(h("div", { class: "about-copy-row" }, [
@@ -5967,10 +5939,10 @@
     ]));
     setup.appendChild(h("p", { class: "about-caption", id: "about-prompt-note", text: "Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like." }));
     page.appendChild(setup);
-    var tips = aboutSection("about-tips", "Tips and tricks", false);
+    var tips = aboutSection("about-tips", "Tips and tricks");
     var tipList = h("ul", { class: "about-notes" });
     [
-      "Leave a specific reason when you save or dismiss. “Too cropped for work” teaches more than “no.” Mention fit, fabric, color, price, or the occasion.",
+      "Leave a specific reason when you save or dismiss. \u201cToo cropped for work\u201d teaches more than \u201cno.\u201d Mention fit, fabric, color, price, or the occasion.",
       "Use the Context box for something that is not about one piece: a trip, a new job, or a size change.",
       "Edit reason corrects a reason you already left.",
       "Mark Purchased so your bot learns what you actually buy. That note does not place an order.",
@@ -5983,14 +5955,14 @@
     });
     tips.appendChild(tipList);
     page.appendChild(tips);
-    var faq = aboutSection("about-faq", "FAQ", false);
+    var faq = aboutSection("about-faq", "FAQ");
     [
-      ["Does Muse buy things?", "No. You buy on the retailer’s site. Opening a link is not a purchase."],
+      ["Does Muse buy things?", "No. You buy on the retailer\u2019s site. Opening a link is not a purchase."],
       ["Is Muse free?", "Yes. Muse is free. There is no paid tier."],
       ["Where is my data stored, and who can see it?", "Your bot writes it to your account. Only that account can read it. Nobody else can see it."],
       ["Is my password stored?", PASSWORD_TEXT],
       ["How does my bot learn?", "It reads what you leave with list_feedback, including context notes, then marks those events learned with mark_feedback_learned. It can write a short summary with update_taste_summary. Style shows what it picked up."],
-      ["Why don’t I see new picks?", "The rack shows only what your bot writes with add_recommendations. There is no shared catalog. If it is empty, your bot has not written picks yet, or you dismissed them."],
+      ["Why don\u2019t I see new picks?", "The rack shows only what your bot writes with add_recommendations. There is no shared catalog. If it is empty, your bot has not written picks yet, or you dismissed them."],
       ["How do I connect my bot?", "Add the Muse connector in your bot and sign in with the same account. The address is in Set up my agent."],
       ["Can I delete my data or my account?", "This page does not delete your account or the data stored for it. Sign out only clears the session in this browser."],
       ["Why might prices, stock, and reviews be out of date?", "Muse keeps what your bot last sent. It does not check the retailer again, so price, stock, reviews, and ratings can be out of date. A purchase note records that you bought the piece. It does not place an order."],
@@ -6002,27 +5974,30 @@
       faq.appendChild(block);
     });
     page.appendChild(faq);
-    var privacy = aboutSection("about-privacy-section", "Privacy and data", false);
+    var privacy = aboutSection("about-privacy-section", "Privacy and data");
     privacy.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
     privacy.appendChild(h("p", { id: "about-password", text: PASSWORD_TEXT }));
     page.appendChild(privacy);
     return page;
   }
 
-  function aboutSection(id, title, open) {
-    var details = h("details", { id: id, class: "about-section", open: open });
+  function aboutSection(id, title) {
+    var details = h("details", { id: id, class: "about-section" });
     var summary = h("summary");
+    var chevron = icon("chevron");
+    chevron.setAttribute("class", "about-chevron");
+    chevron.setAttribute("width", "16");
+    chevron.setAttribute("height", "16");
+    summary.appendChild(chevron);
     summary.appendChild(h("h2", { text: title }));
     details.appendChild(summary);
     return details;
   }
 
-  function copyAboutPrompt(button) {
-    var node = document.getElementById("about-prompt");
-    var value = node ? node.textContent : "";
+  function copyText(button, value, doneLabel) {
     function done(ok) {
-      if (button) button.textContent = ok ? "Copied" : "Copy";
-      say(ok ? "Prompt copied." : "Select the prompt and copy it.");
+      if (button) button.textContent = ok ? (doneLabel || "Copied") : "Copy";
+      say(ok ? "Copied." : "Select it and copy it.");
     }
     function fallback() {
       var area = document.createElement("textarea");
@@ -6042,6 +6017,11 @@
       return;
     }
     fallback();
+  }
+
+  function copyAboutPrompt(button) {
+    var node = document.getElementById("about-prompt");
+    copyText(button, node ? node.textContent : "", "Copied");
   }
 
   function wipeMuseStore(store) {
@@ -6414,15 +6394,18 @@
     var submit = document.getElementById("account-submit");
     var signOut = document.getElementById("account-signout");
     var signedIn = document.getElementById("account-signed-in");
-    var subscription = document.getElementById("account-subscription");
+    var person = document.getElementById("account-person");
     var fixture = document.getElementById("account-fixture");
     var create = document.getElementById("account-create");
     if (!fields) return;
     fields.hidden = !!signed;
     submit.hidden = !!signed;
     signOut.hidden = !signed;
-    signedIn.hidden = !signed;
-    subscription.hidden = !signed;
+    if (person) person.hidden = !signed;
+    var accountClose = document.querySelector("#account .account-close");
+    var textClose = document.querySelector("#account .account-text-close");
+    if (accountClose) accountClose.hidden = !signed;
+    if (textClose) textClose.hidden = !!signed;
     if (fixture) fixture.hidden = !api || api.mode !== "fixture" || !!signed;
     if (create) {
       create.hidden = !!signed || !api || api.mode === "fixture";
@@ -6441,7 +6424,10 @@
     if (signed) {
       document.getElementById("account-title").textContent = "Account";
       if (submit) submit.textContent = "Continue";
-      signedIn.textContent = "Signed in as " + signed.email + ".";
+      var emailText = signed.email || "";
+      signedIn.textContent = emailText;
+      var initial = document.getElementById("account-initial");
+      if (initial) initial.textContent = emailText ? emailText.slice(0, 1).toUpperCase() : "";
     } else if (api && api.mode === "fixture") {
       accountMode = "sign-in";
       document.getElementById("account-title").textContent = "Sign in";

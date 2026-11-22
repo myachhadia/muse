@@ -478,34 +478,34 @@ class NightlyPicksBuild(unittest.TestCase):
             )
         written = json.loads((ROOT / "rack" / "catalog.js").read_text(encoding="utf-8").split("=", 1)[1].strip().rstrip(";"))
         self.assertEqual(
-            [(row["id"], row.get("category"), row.get("subcategory")) for row in written["products"]],
-            [(row["id"], row.get("category"), row.get("subcategory")) for row in catalog["products"]],
+            [(row["id"], row.get("category")) for row in written["products"]],
+            [(row["id"], row.get("category")) for row in catalog["products"]],
         )
 
     def test_legacy_mapping_covers_old_categories(self):
         taxonomy = self._taxonomy()
         cases = [
             ("Knits", "Mock Neck Cardigan", "Sweaters & Knits", "Cardigans"),
-            ("Knits", "Wool Turtleneck", "Sweaters & Knits", "Turtlenecks & Mock Necks"),
-            ("Knits", "Quarter Zip Sweater", "Sweaters & Knits", "Quarter & Half Zips"),
-            ("Knits", "Merino V-Neck", "Sweaters & Knits", "V-Necks"),
-            ("Knits", "Cable Crew Sweater", "Sweaters & Knits", "Crewnecks"),
+            ("Knits", "Wool Turtleneck", "Sweaters & Knits", "Pullovers"),
+            ("Knits", "Quarter Zip Sweater", "Sweaters & Knits", "Sweatshirts & Hoodies"),
+            ("Knits", "Merino V-Neck", "Sweaters & Knits", "Pullovers"),
+            ("Knits", "Cable Crew Sweater", "Sweaters & Knits", "Pullovers"),
             ("Denim", "Wide Leg Jeans", "Jeans", "Wide Leg"),
-            ("Denim", "Flare Jeans", "Jeans", "Flare & Bootcut"),
-            ("Denim", "Baby Bootcut Jeans", "Jeans", "Flare & Bootcut"),
+            ("Denim", "Flare Jeans", "Jeans", "Flare"),
+            ("Denim", "Baby Bootcut Jeans", "Jeans", "Bootcut"),
             ("Denim", "Straight Jeans", "Jeans", "Straight"),
             ("Denim", "Skinny Jeans", "Jeans", "Skinny"),
             ("Athleisure", "Airlift Legging", "Activewear", "Leggings"),
             ("Activewear", "Airlift Legging", "Activewear", "Leggings"),
-            ("Layers", "Luxe Bomber", "Outerwear", "Bombers & Leather"),
+            ("Layers", "Luxe Bomber", "Outerwear", "Jackets"),
             ("Layers", "Alpine Vest", "Outerwear", "Vests"),
-            ("Athleisure layers", "Half Zip Hoodie", "Activewear", "Hoodies & Zips"),
-            ("Outerwear", "Wool Trench Coat", "Outerwear", "Coats & Trenches"),
+            ("Athleisure layers", "Half Zip Hoodie", "Activewear", "Tops"),
+            ("Outerwear", "Wool Trench Coat", "Outerwear", "Coats"),
             ("Bottoms", "Sailor Pant", "Pants", "Trousers"),
             ("Tops", "Long Sleeve Henley", "Tops", "Long Sleeve"),
-            ("Tops", "Halo Baby Tee", "Tops", "Short Sleeve"),
+            ("Tops", "Halo Baby Tee", "Tops", "T-Shirts"),
             ("Dresses", "Alfalfa Mini Dress", "Dresses", "Mini"),
-            ("Dresses", "Mockneck Sweater Dress", "Dresses", "Sweater Dresses"),
+            ("Dresses", "Mockneck Sweater Dress", "Dresses", "Maxi"),
         ]
         seen = set()
         for old, name, category, subcategory in cases:
@@ -566,7 +566,7 @@ class NightlyPicksBuild(unittest.TestCase):
         vests = {row["id"] for row in narrow("Outerwear", "Vests")}
         self.assertIn("real-alpine-vest", vests)
         self.assertNotIn("real-cottonon-bomber", vests)
-        self.assertIn("reformation-blair-high-rise-baby-bootcut-jeans-melville", {row["id"] for row in narrow("Jeans", "Flare & Bootcut")})
+        self.assertIn("reformation-blair-high-rise-baby-bootcut-jeans-melville", {row["id"] for row in narrow("Jeans", "Bootcut")})
         tagged = {
             "id": "tagged-mini",
             "category": "Dresses",

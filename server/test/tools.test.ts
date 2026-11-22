@@ -210,6 +210,15 @@ describe("recommendations and feedback", () => {
     });
     assert.equal(denim.items[0]?.category, "Jeans");
     assert.equal(denim.items[0]?.subcategory, "Wide Leg");
+    const retag = await addRecommendations(db, {
+      items: [{
+        ...recommendation({ url: "https://shop.example/jean", title: "Loose jean" }),
+        category: "Jeans",
+        subcategory: "bootcut",
+      }],
+    });
+    assert.equal(retag.items[0]?.id, denim.items[0]?.id);
+    assert.equal(retag.items[0]?.subcategory, "Bootcut");
   });
 
   it("keeps the same item id when the bot writes the url again and hides cleared rows", async () => {
