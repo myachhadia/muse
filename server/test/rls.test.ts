@@ -40,6 +40,11 @@ describe("migration text", () => {
     assert.doesNotMatch(feedbackReads, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.match(imageUrls, /add column image_urls text\[\]/);
     assert.match(imageUrls, /items_image_urls_https/);
+    assert.match(imageUrls, /create function public\.valid_image_urls\(urls text\[\]\)/);
+    assert.match(imageUrls, /language sql\s+immutable/i);
+    assert.match(imageUrls, /set search_path = ''/);
+    assert.match(imageUrls, /check \(public\.valid_image_urls\(image_urls\)\)/);
+    assert.doesNotMatch(imageUrls, /check \([\s\S]*\bselect\b/i);
     assert.doesNotMatch(imageUrls, /enable row level security|service_role|SUPABASE_SERVICE_ROLE|payment_intent/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
