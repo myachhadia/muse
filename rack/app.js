@@ -2253,6 +2253,24 @@
     return img;
   }
 
+  function styleContextMark() {
+    var tile = h("div", { class: "style-mark", "aria-hidden": "true" });
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "22");
+    svg.setAttribute("height", "22");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M6 16.5 4.5 20l3.8-1.6A8 8 0 1 0 6 16.5Z");
+    svg.appendChild(path);
+    tile.appendChild(svg);
+    return tile;
+  }
+
   function styleLink(parent, title, url) {
     if (url && safeStoreUrl(url)) {
       parent.appendChild(h("a", {
@@ -2415,13 +2433,14 @@
     wrap.appendChild(notes);
     rows.forEach(function (row) {
       var line = h("div", { class: "style-row" });
-      if (row.kind !== "Context") {
+      if (row.kind === "Context") line.appendChild(styleContextMark());
+      else {
         var thumb = styleThumb(byId(row.id));
         if (thumb) line.appendChild(thumb);
       }
       var copy = h("div", { class: "style-row-copy" });
       copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
-      styleLink(copy, row.title, row.url);
+      if (row.kind !== "Context") styleLink(copy, row.title, row.url);
       copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
       if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
       if (row.restore) {
@@ -2486,13 +2505,17 @@
     var text = String(raw || "").replace(/\s+/g, " ").trim();
     if (!text || text.length > 500 || /[<>]/.test(text)) return;
     if (!state.feedbackEvents) state.feedbackEvents = [];
-    state.feedbackEvents.push({
+    var contextEvent = {
       event_id: eventId(),
       action: "context",
       reasons: [],
       note: text,
-      at: isoPacific()
-    });
+      at: isoPacific(),
+      created_at: new Date().toISOString(),
+      agent_read_at: null
+    };
+    state.feedbackEvents.push(contextEvent);
+    if (Array.isArray(state.accountEvents)) state.accountEvents.push(contextEvent);
     persist();
     scheduleFeedbackWrite();
     updateSyncNote();
@@ -2978,19 +3001,21 @@
     var input = h("input", { id: "q", type: "search", autocomplete: "off", "aria-label": "Search pieces", placeholder: "Search" });
     input.value = ui.q;
     search.appendChild(input);
-    var searchRow = h("div", { class: "search-row" });
-    searchRow.append(
-      search,
+    var filterAnchor = h("div", { class: "cat-filter-anchor" });
+    filterAnchor.append(
       h("button", {
         type: "button",
         class: "cat-filter-btn",
         "data-action": "open-cat-filters",
         "aria-label": "Filters",
         "aria-expanded": "false",
-        "aria-controls": "cat-filters"
+        "aria-haspopup": "menu",
+        "aria-controls": "cat-filter-menu"
       }, [icon("menu")]),
-      h("div", { class: "cat-filter-current" })
+      h("div", { class: "cat-filter-menu", id: "cat-filter-menu", role: "menu", hidden: true, "aria-label": "Categories" })
     );
+    var searchRow = h("div", { class: "search-row" });
+    searchRow.append(search, filterAnchor, h("div", { class: "cat-filter-current" }));
     var cluster = h("div", { class: "header-nav" });
     var nav = h("nav", { class: "store-nav", "aria-label": "Rack", id: "store-nav" });
     nav.append(
@@ -3048,17 +3073,29 @@
     return root;
   }
 
+  var catFilterPointerNode = null;
+
   function markCatFiltersClosed() {
     var catBtn = document.querySelector("[data-action='open-cat-filters']");
     if (catBtn) catBtn.setAttribute("aria-expanded", "false");
   }
 
+  function catFilterMenu() {
+    return document.getElementById("cat-filter-menu");
+  }
+
+  function closeCatFilterMenu() {
+    var menu = catFilterMenu();
+    if (menu) menu.hidden = true;
+    markCatFiltersClosed();
+  }
+
   function syncCatFilter() {
     var btn = document.querySelector("[data-action='open-cat-filters']");
-    var panel = document.getElementById("cat-filters");
+    var menu = catFilterMenu();
     if (btn) {
       btn.hidden = currentView !== "discover";
-      btn.setAttribute("aria-expanded", panel && panel.open ? "true" : "false");
+      btn.setAttribute("aria-expanded", menu && !menu.hidden ? "true" : "false");
     }
     var slot = document.querySelector(".cat-filter-current");
     if (!slot) return;
@@ -3075,21 +3112,38 @@
     }
   }
 
-  function fillCatFilters() {
-    var body = document.getElementById("cat-filters-body");
-    if (!body) return;
-    body.replaceChildren();
+  function fillCatFilterMenu() {
+    var menu = catFilterMenu();
+    if (!menu) return;
+    menu.replaceChildren();
     (taxonomy().categories || []).forEach(function (entry) {
       var group = h("div", { class: "cat-filter-group" });
-      var catBtn = h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, text: entry.name });
+      var row = h("div", { class: "cat-filter-row" });
+      var catBtn = h("button", { type: "button", role: "menuitem", "data-action": "cat", "data-cat": entry.name, text: entry.name });
       if (ui.category === entry.name && !ui.subcategory) catBtn.setAttribute("aria-current", "page");
-      group.appendChild(catBtn);
-      (entry.subcategories || []).forEach(function (sub) {
-        var subBtn = h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, "data-sub": sub.name, text: sub.name });
-        if (ui.category === entry.name && ui.subcategory === sub.name) subBtn.setAttribute("aria-current", "page");
-        group.appendChild(subBtn);
-      });
-      body.appendChild(group);
+      row.appendChild(catBtn);
+      var subs = entry.subcategories || [];
+      if (subs.length) {
+        row.appendChild(h("button", {
+          type: "button",
+          class: "cat-filter-expand",
+          "data-action": "toggle-cat-filter",
+          "data-cat": entry.name,
+          "aria-expanded": "false",
+          "aria-label": entry.name + " subcategories"
+        }, [icon("chevron")]));
+      }
+      group.appendChild(row);
+      if (subs.length) {
+        var list = h("div", { class: "cat-filter-subs", hidden: true });
+        subs.forEach(function (sub) {
+          var subBtn = h("button", { type: "button", role: "menuitem", "data-action": "cat", "data-cat": entry.name, "data-sub": sub.name, text: sub.name });
+          if (ui.category === entry.name && ui.subcategory === sub.name) subBtn.setAttribute("aria-current", "page");
+          list.appendChild(subBtn);
+        });
+        group.appendChild(list);
+      }
+      menu.appendChild(group);
     });
   }
 
@@ -3781,9 +3835,31 @@
     go("#store/discover");
   }
 
+  function eventNode(e) {
+    var path = typeof e.composedPath === "function" ? e.composedPath() : null;
+    if (path) {
+      for (var i = 0; i < path.length; i++) {
+        if (path[i] && path[i].nodeType === 1) return path[i];
+      }
+    }
+    return e.target && e.target.nodeType === 1 ? e.target : null;
+  }
+
   function onClick(e) {
-    if (!e.target.closest(".cat-item")) closeCatMenus();
-    var t = e.target.closest("[data-action]");
+    var node = eventNode(e);
+    if (!node || !node.closest) return;
+    var menu = catFilterMenu();
+    if (menu && !menu.hidden) {
+      var opener = document.querySelector("[data-action='open-cat-filters']");
+      function inCatFilter(el) {
+        if (!el || !el.closest) return false;
+        if (el.closest("#cat-filter-menu")) return true;
+        return !!(opener && (el === opener || opener.contains(el)));
+      }
+      if (catFilterPointerNode && !inCatFilter(catFilterPointerNode) && !inCatFilter(node)) closeCatFilterMenu();
+    }
+    if (!node.closest(".cat-item")) closeCatMenus();
+    var t = node.closest("[data-action]");
     if (!t) return;
     var action = t.getAttribute("data-action");
     var id = t.getAttribute("data-id");
@@ -3944,27 +4020,31 @@
       say(ui.newTonight ? "New tonight selected." : "New tonight cleared.");
       render();
     } else if (action === "open-cat-filters") {
+      var catMenu = catFilterMenu();
+      if (catMenu && !catMenu.hidden) {
+        closeCatFilterMenu();
+        return;
+      }
       ui.catFilterOpener = t;
-      fillCatFilters();
-      var catPanel = document.getElementById("cat-filters");
+      fillCatFilterMenu();
+      if (catMenu) catMenu.hidden = false;
       t.setAttribute("aria-expanded", "true");
-      if (catPanel && !catPanel.open) catPanel.showModal();
-    } else if (action === "close-cat-filters") {
-      var openPanel = document.getElementById("cat-filters");
-      if (openPanel && openPanel.open) openPanel.close();
-      markCatFiltersClosed();
+    } else if (action === "toggle-cat-filter") {
+      var group = t.closest(".cat-filter-group");
+      if (!group) return;
+      var subs = group.querySelector(".cat-filter-subs");
+      var willOpen = !group.classList.contains("open");
+      group.classList.toggle("open", willOpen);
+      t.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      if (subs) subs.hidden = !willOpen;
     } else if (action === "cat") {
       var catName = t.getAttribute("data-cat") || "All";
       var subName = t.getAttribute("data-sub") || "";
-      var fromCatPanel = t.closest("#cat-filters");
+      var fromCatMenu = t.closest("#cat-filter-menu");
       closeCatMenus();
-      if (fromCatPanel) {
-        var catDialog = document.getElementById("cat-filters");
-        if (catDialog && catDialog.open) catDialog.close();
-        markCatFiltersClosed();
-      }
       if (catName === "All") go("#discover");
       else go(categoryHash(catName, subName));
+      if (fromCatMenu) closeCatFilterMenu();
       say((subName || (catName === "All" ? "All clothing" : catName)) + " selected.");
     } else if (action === "toggle-cat") {
       var item = t.closest(".cat-item");
@@ -4188,11 +4268,16 @@
         zoom.close();
         return;
       }
-      var open = ["cat-filters", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      var open = ["scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      var catMenuOpen = catFilterMenu() && !catFilterMenu().hidden;
       if (open) {
         e.preventDefault();
         open.close();
-        if (open.id === "cat-filters") markCatFiltersClosed();
+      } else if (catMenuOpen) {
+        e.preventDefault();
+        closeCatFilterMenu();
+        var catOpener = document.querySelector("[data-action='open-cat-filters']");
+        if (catOpener) catOpener.focus();
       } else if (ui.menuOpen) {
         e.preventDefault();
         ui.menuOpen = false;
@@ -4206,7 +4291,7 @@
         }
       }
     } else if (e.key === "Tab") {
-      var box = ["zoom", "cat-filters", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      var box = ["zoom", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
       if (!box) return;
       var nodes = focusables(box);
       if (!nodes.length) return;
@@ -4233,20 +4318,19 @@
   function bindDialog(dialog, openerKey) {
     var downOnBackdrop = false;
     dialog.addEventListener("pointerdown", function (e) {
-      downOnBackdrop = e.target === dialog;
+      downOnBackdrop = eventNode(e) === dialog;
     });
     dialog.addEventListener("mousedown", function (e) {
-      downOnBackdrop = e.target === dialog;
+      downOnBackdrop = eventNode(e) === dialog;
     });
     function shut(saveSkip) {
       var opener = ui[openerKey];
       if (saveSkip) dismissSkip();
       else dialog.close();
-      if (dialog.id === "cat-filters") markCatFiltersClosed();
       if (opener && document.contains(opener)) opener.focus();
     }
     dialog.addEventListener("click", function (e) {
-      var onBackdrop = downOnBackdrop && e.target === dialog;
+      var onBackdrop = downOnBackdrop && eventNode(e) === dialog;
       downOnBackdrop = false;
       if (!onBackdrop) return;
       shut(dialog.id === "modal");
@@ -4262,11 +4346,6 @@
         ui.drawerId = null;
       } else {
         ui.focusKey = "";
-      }
-      if (dialog.id === "cat-filters") {
-        var catBtn = document.querySelector("[data-action='open-cat-filters']");
-        if (catBtn) catBtn.setAttribute("aria-expanded", "false");
-        if ((!el || !document.contains(el)) && catBtn) el = catBtn;
       }
       if (el && document.contains(el)) el.focus();
       focusSoon(el);
@@ -4286,6 +4365,40 @@
   }
 
   function runSelfTest() {
+    window.__museTest = {
+      showHosted: function () {
+        catalogFeed = false;
+        state.undo = null;
+        ui.q = "";
+        ui.colors = [];
+        ui.occasions = [];
+        ui.newTonight = false;
+        ui.priceMin = "";
+        ui.priceMax = "";
+        closeCatFilterMenu();
+        showRecommendationFeed(hostedFilterItems());
+        go("#discover");
+      },
+      showStyle: function () {
+        state.undo = null;
+        state.styleReadsAvailable = true;
+        state.learningBatch = null;
+        personName = "Mya";
+        var context = {
+          event_id: "shot-context",
+          action: "context",
+          note: "No more crop tops",
+          reasons: [],
+          at: "2026-11-22T15:00:00-08:00",
+          created_at: "2026-11-22T23:00:00Z",
+          agent_read_at: null
+        };
+        state.accountEvents = [context];
+        state.feedbackEvents = [context];
+        state.dismissed = { "real-alpine-vest": { reasons: ["The color"], note: "" } };
+        go("#style");
+      }
+    };
     var results = [];
     function check(name, cond, extra) {
       results.push((cond ? "PASS " : "FAIL ") + name + (extra ? " — " + extra : ""));
@@ -4419,7 +4532,7 @@
       check("style-before-sql", !document.getElementById("style-callout") && document.querySelectorAll(".style-kind").length === 3);
       personName = "Mya";
       go("#style");
-      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Mya, your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-heading").children.length === 0);
+      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-heading").children.length === 0);
       personName = "<script>alert(1)</script>";
       go("#style");
       check("style-name-safe", text("#style-heading") === "Your style" && text("#style-caption").indexOf("<script>") === -1 && !document.querySelector("#style script"));
@@ -4429,9 +4542,19 @@
       document.getElementById("style-context-form").requestSubmit();
       var contextEvent = state.feedbackEvents.filter(function (ev) { return ev.action === "context"; }).pop();
       var contextRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
-        return row.querySelector(".style-title") && row.querySelector(".style-title").textContent === "Context";
+        return row.querySelector(".style-reason") && row.querySelector(".style-reason").textContent === "No more crop tops";
       })[0];
-      check("style-context", !!contextEvent && contextEvent.note === "No more crop tops" && !contextEvent.product_id && !contextEvent.item_id && !!contextRow && contextRow.querySelector(".style-reason").textContent === "No more crop tops" && !contextRow.querySelector("img") && !document.querySelector("#style script"));
+      check("style-context", !!contextEvent && contextEvent.note === "No more crop tops" && !contextEvent.product_id && !contextEvent.item_id && !!contextRow && contextRow.querySelector(".style-kind").textContent === "Context" && contextRow.querySelector(".style-reason").textContent === "No more crop tops" && !contextRow.querySelector(".style-title") && !!contextRow.querySelector(".style-mark svg") && !contextRow.querySelector("img") && !document.querySelector("#style script"));
+      state.styleReadsAvailable = true;
+      state.accountEvents = [];
+      document.getElementById("style-context").value = "Going to a wedding in March";
+      document.getElementById("style-context-form").requestSubmit();
+      var liveRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.querySelector(".style-reason") && row.querySelector(".style-reason").textContent === "Going to a wedding in March";
+      })[0];
+      check("style-context-live", !!liveRow && liveRow.querySelector(".style-kind").textContent === "Context" && !liveRow.querySelector(".style-title") && !!liveRow.querySelector(".style-mark svg") && state.accountEvents.some(function (ev) { return ev.action === "context" && ev.note === "Going to a wedding in March" && !ev.agent_read_at; }));
+      state.accountEvents = null;
+      state.styleReadsAvailable = false;
       state.styleReadsAvailable = true;
       contextEvent.agent_read_at = "2026-11-22T18:00:00Z";
       state.learningBatch = { learned_at: "2026-11-22T18:00:00Z", event_count: 1, event_ids: [contextEvent.event_id] };
@@ -4614,30 +4737,46 @@
       var catFilterBtn = document.querySelector("[data-action='open-cat-filters']");
       var menuBtn = document.querySelector("[data-action='toggle-menu']");
       var narrowCats = window.matchMedia("(max-width: 720px)").matches;
-      check("cat-filter-button", !!catFilterBtn && catFilterBtn.getAttribute("aria-label") === "Filters" && catFilterBtn.getAttribute("aria-expanded") === "false" && catFilterBtn.getAttribute("aria-controls") === "cat-filters" && !!menuBtn && menuBtn.textContent === "Menu" && !catFilterBtn.closest(".utilities") && catFilterBtn !== menuBtn);
+      check("cat-filter-button", !!catFilterBtn && catFilterBtn.getAttribute("aria-label") === "Filters" && catFilterBtn.getAttribute("aria-expanded") === "false" && catFilterBtn.getAttribute("aria-controls") === "cat-filter-menu" && !!menuBtn && menuBtn.textContent === "Menu" && !catFilterBtn.closest(".utilities") && catFilterBtn !== menuBtn);
       check("cat-filter-layout", narrowCats ? getComputedStyle(document.getElementById("cat-nav")).display === "none" && getComputedStyle(catFilterBtn).display !== "none" : getComputedStyle(document.getElementById("cat-nav")).display !== "none" && getComputedStyle(catFilterBtn).display === "none");
       catFilterBtn.click();
-      var catPanel = document.getElementById("cat-filters");
-      var catHeading = document.getElementById("cat-filters-title");
-      check("cat-filter-open", catPanel.open && catFilterBtn.getAttribute("aria-expanded") === "true" && catPanel.textContent.indexOf("Accessories") !== -1 && !!catPanel.querySelector("[data-sub='Hats']") && !!catPanel.querySelector("[data-sub='Bags']") && !!catPanel.querySelector("[data-sub='Belts']") && !!catPanel.querySelector("[data-sub='Other']"));
-      catHeading.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      catHeading.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      check("cat-filter-inside", catPanel.open);
-      catHeading.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      catPanel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      check("cat-filter-drag", catPanel.open);
-      catPanel.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-      catPanel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      check("cat-filter-backdrop", !catPanel.open && document.activeElement === catFilterBtn && catFilterBtn.getAttribute("aria-expanded") === "false");
+      var catMenu = document.getElementById("cat-filter-menu");
+      var dressSubs = catMenu.querySelector("[data-cat='Dresses'][data-sub='Mini']");
+      check("cat-filter-open", !catMenu.hidden && catFilterBtn.getAttribute("aria-expanded") === "true" && catMenu.textContent.indexOf("Accessories") !== -1 && !!dressSubs && dressSubs.closest(".cat-filter-subs").hidden && !!catMenu.querySelector("[data-sub='Hats']") && !!catMenu.querySelector("[data-sub='Bags']") && !!catMenu.querySelector("[data-sub='Belts']") && !!catMenu.querySelector("[data-sub='Other']"));
+      catMenu.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      catMenu.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("cat-filter-inside", !catMenu.hidden);
+      catMenu.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      document.getElementById("grid").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("cat-filter-drag", !catMenu.hidden);
+      document.getElementById("grid").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      document.getElementById("grid").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("cat-filter-outside", catMenu.hidden && catFilterBtn.getAttribute("aria-expanded") === "false" && ui.category === "All");
       catFilterBtn.click();
-      document.querySelector("#cat-filters [data-cat='Dresses'][data-sub='Mini']").click();
-      check("cat-filter-apply", !document.getElementById("cat-filters").open && ui.category === "Dresses" && ui.subcategory === "Mini" && text(".cat-filter-current").indexOf("Dresses") !== -1 && text(".cat-filter-current").indexOf("Mini") !== -1 && !!document.querySelector(".cat-filter-current [data-action='chip']"));
+      document.querySelector("#cat-filter-menu [data-action='toggle-cat-filter'][data-cat='Dresses']").click();
+      check("cat-filter-expand", !document.getElementById("cat-filter-menu").hidden && !document.querySelector("#cat-filter-menu [data-sub='Mini']").closest(".cat-filter-subs").hidden);
+      document.querySelector("#cat-filter-menu [data-cat='Dresses'][data-sub='Mini']").click();
+      check("cat-filter-apply", document.getElementById("cat-filter-menu").hidden && ui.category === "Dresses" && ui.subcategory === "Mini" && text(".cat-filter-current").indexOf("Dresses") !== -1 && text(".cat-filter-current").indexOf("Mini") !== -1);
       catFilterBtn = document.querySelector("[data-action='open-cat-filters']");
       catFilterBtn.click();
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      check("cat-filter-esc", !document.getElementById("cat-filters").open && ui.category === "Dresses" && ui.subcategory === "Mini");
+      check("cat-filter-esc", document.getElementById("cat-filter-menu").hidden && ui.category === "Dresses" && ui.subcategory === "Mini");
       document.querySelector(".cat-filter-current [data-action='chip']").click();
       check("cat-filter-chip", ui.category === "All" && !ui.subcategory && text(".cat-filter-current") === "");
+      var feedWas = catalogFeed;
+      var orderWas = ORDER.slice();
+      catalogFeed = false;
+      showRecommendationFeed(hostedFilterItems());
+      go("#discover");
+      document.querySelector("[data-action='open-cat-filters']").click();
+      document.querySelector("#cat-filter-menu [data-action='cat'][data-cat='Dresses']:not([data-sub])").click();
+      check("hosted-cat-filter", document.getElementById("cat-filter-menu").hidden && ui.category === "Dresses" && !ui.subcategory && !!document.querySelector("#grid [data-product='hosted-dress']") && !document.querySelector("#grid [data-product='hosted-top']") && document.querySelectorAll("#grid .card").length === 1);
+      clearRecommendationFeed();
+      delete FACTS["hosted-dress"];
+      delete FACTS["hosted-top"];
+      catalogFeed = feedWas;
+      ORDER = orderWas;
+      go("#discover");
       clearFilters();
       var jeansToggle = document.querySelector("#cat-nav > .cat-item > [data-cat='Jeans']").parentElement.querySelector("[data-action='toggle-cat']");
       jeansToggle.click();
@@ -5487,9 +5626,7 @@
   }
 
   function styleCaption() {
-    var name = shownFirstName();
-    var sentence = "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time.";
-    return name ? name + ", " + sentence.charAt(0).toLowerCase() + sentence.slice(1) : sentence;
+    return "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time.";
   }
 
   function accountApi() {
@@ -5848,6 +5985,39 @@
     if (!catalogFeed) ORDER = addedPieces.map(function (row) { return row.id; });
   }
 
+  function hostedFilterItems() {
+    return [
+      {
+        id: "hosted-dress",
+        source: "bot",
+        recommendation_source: "nightly",
+        url: "https://shop.example/hosted-dress",
+        title: "Hosted Silk Dress",
+        category: "Dresses",
+        subcategory: "Mini",
+        brand_name: "Hosted",
+        price: { amount: "120.00", currency: "USD" },
+        image_url: null,
+        why_picked: "The silk.",
+        created_at: "2026-11-22T00:00:00.000Z"
+      },
+      {
+        id: "hosted-top",
+        source: "bot",
+        recommendation_source: "nightly",
+        url: "https://shop.example/hosted-top",
+        title: "Hosted Knit Top",
+        category: "Tops",
+        subcategory: "Long Sleeve",
+        brand_name: "Hosted",
+        price: { amount: "48.00", currency: "USD" },
+        image_url: null,
+        why_picked: "The knit.",
+        created_at: "2026-11-22T00:00:00.000Z"
+      }
+    ];
+  }
+
   function showRecommendationFeed(items) {
     if (!window.MuseAccount || catalogFeed) return;
     var active = window.MuseAccount.activeRecommendations(items || [], Date.now());
@@ -6200,7 +6370,8 @@
     bindDialog(document.getElementById("drawer"), "drawerOpener");
     bindDialog(document.getElementById("zoom"), "zoomOpener");
     bindDialog(document.getElementById("filters"), "filterOpener");
-    bindDialog(document.getElementById("cat-filters"), "catFilterOpener");
+    document.addEventListener("pointerdown", function (e) { catFilterPointerNode = eventNode(e); }, true);
+    document.addEventListener("mousedown", function (e) { catFilterPointerNode = eventNode(e); }, true);
     bindDialog(document.getElementById("modal"), "modalOpener");
     bindDialog(document.getElementById("mark"), "markOpener");
     bindDialog(document.getElementById("scan"), "scanOpener");

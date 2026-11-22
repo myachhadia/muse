@@ -8,6 +8,7 @@ import {
   markFeedbackLearnedSchema,
   recordPurchaseSchema,
   saveItemSchema,
+  storefrontSchema,
   tasteSummarySchema,
 } from "../src/schemas.ts";
 import { toolDescriptions, WRITE_TOOLS } from "../src/mcp.ts";
@@ -124,6 +125,11 @@ describe("tool input schemas", () => {
       }],
     }).success, false);
     assert.match(toolDescriptions.get_storefront, /no shared catalog/i);
+    assert.match(toolDescriptions.get_storefront, /no lifetime cap/i);
+    assert.match(toolDescriptions.add_recommendations, /1 to 25/);
+    assert.match(toolDescriptions.add_recommendations, /no lifetime cap/i);
+    assert.equal(storefrontSchema.safeParse({ limit: 250 }).success, true);
+    assert.equal(storefrontSchema.safeParse({}).success, true);
     assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);
     assert.match(toolDescriptions.get_taste_summary, /one or two sentences/);
     assert.match(toolDescriptions.get_taste_summary, /first_name/);

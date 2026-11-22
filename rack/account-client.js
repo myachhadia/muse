@@ -451,6 +451,12 @@
             error.payload = payload;
             throw error;
           }
+          if (init.withRange) {
+            return {
+              rows: payload || [],
+              range: response.headers && response.headers.get ? response.headers.get("content-range") : null
+            };
+          }
           return payload;
         });
       });
@@ -460,6 +466,27 @@
     function one(rows) {
       if (!rows || !rows[0]) throw new Error("empty");
       return rows[0];
+    }
+
+    function listAll(path) {
+      var pageSize = 1000;
+      var offset = 0;
+      var all = [];
+      function step() {
+        var sep = path.indexOf("?") === -1 ? "?" : "&";
+        return rest(path + sep + "limit=" + pageSize + "&offset=" + offset, { prefer: "count=exact", withRange: true }).then(function (result) {
+          var rows = result && result.rows ? result.rows : [];
+          all = all.concat(rows);
+          var range = result && result.range ? result.range : "";
+          var end = /^(\d+)-(\d+)/.exec(range);
+          var total = /\/(\d+)$/.exec(range);
+          var more = total && end ? Number(end[2]) + 1 < Number(total[1]) : rows.length >= pageSize;
+          if (!more || !rows.length || offset > 20000) return all;
+          offset += rows.length;
+          return step();
+        });
+      }
+      return step();
     }
 
     function findByUrl(url) {
@@ -821,8 +848,8 @@
       },
       listState: function () {
         function items() {
-          return rest("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc").catch(function () {
-            return rest("items?select=" + ITEM_SELECT + "&order=created_at.desc");
+          return listAll("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc").catch(function () {
+            return listAll("items?select=" + ITEM_SELECT + "&order=created_at.desc");
           });
         }
         function events() {
