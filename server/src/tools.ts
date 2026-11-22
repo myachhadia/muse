@@ -11,7 +11,7 @@ import type {
   TasteSummary,
   UserItem,
 } from "../../supabase/types.ts";
-import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory } from "./categories.ts";
+import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory, inferSubcategory } from "./categories.ts";
 import { NotFoundError, type RecommendationWrite, type UserDb } from "./db.ts";
 import {
   normalizeLabel,
@@ -385,6 +385,16 @@ function sortByName<T extends { name: string }>(rows: T[]): T[] {
   return [...rows].sort((left, right) => left.name.localeCompare(right.name));
 }
 
+function recommendationSubcategory(input: RecommendationItemInput, existing: UserItem | null): string | null {
+  const category = storedCategory(input.category) ?? existing?.category ?? null;
+  const sent = input.subcategory;
+  if (sent !== undefined && sent !== null && String(sent).trim() !== "") {
+    return storedSubcategory(category, sent) ?? null;
+  }
+  if (existing?.subcategory) return existing.subcategory;
+  return inferSubcategory(category, input.title);
+}
+
 function recommendationWrite(input: RecommendationItemInput, existing: UserItem | null): RecommendationWrite {
   const price = input.price === undefined ? (existing?.price ?? null) : input.price;
   const images = storedImages(input, existing);
@@ -396,7 +406,7 @@ function recommendationWrite(input: RecommendationItemInput, existing: UserItem 
     image_urls: images.image_urls,
     brand_name: input.brand === undefined ? (existing?.brand_name ?? null) : normalizeLabelOrNull(input.brand),
     category: storedCategory(input.category) ?? "",
-    subcategory: input.subcategory === undefined ? (existing?.subcategory ?? null) : storedSubcategory(storedCategory(input.category), input.subcategory) ?? null,
+    subcategory: recommendationSubcategory(input, existing),
     why_picked: input.why_picked.trim(),
     recommendation_source: input.source.trim(),
     expires_at: input.expires_at === undefined ? null : input.expires_at,
