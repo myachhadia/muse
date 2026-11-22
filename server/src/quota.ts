@@ -18,13 +18,20 @@ export function recommendationItemsFor(name: string, input: unknown): number {
   return Array.isArray(items) ? items.length : 0;
 }
 
-/** Reserve the cap, then run the tool. A refused reservation does not call fn. */
+/** Only the exact string "true" turns the cap on. Missing and every other value stay off. */
+export function dailyCapsEnabled(value: string | undefined): boolean {
+  return value === "true";
+}
+
+/** Reserve the cap, then run the tool. When caps are off, fn runs and the quota RPC is not called. */
 export async function callWithQuota<T>(
   db: UserDb,
   name: string,
   input: unknown,
   fn: () => Promise<T>,
+  enabled = true,
 ): Promise<T> {
+  if (!enabled) return fn();
   const quota = await db.consumeQuota({
     toolCalls: 1,
     recommendationItems: recommendationItemsFor(name, input),
