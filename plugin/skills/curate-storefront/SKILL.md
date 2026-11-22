@@ -40,7 +40,7 @@ Send `add_recommendations` with `items`. Each item needs:
 
 - `url`, the http or https retailer page
 - `title`
-- `category`, one of: Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories
+- `category`, stored as exactly one of: Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories. denim, jean, and jeans are stored as Jeans
 - `subcategory` when you know the pill. For Accessories use Hats, Bags, Belts, or Other
 - `why_picked`, why this piece fits what you learned
 - `source`, a short label for where the pick came from

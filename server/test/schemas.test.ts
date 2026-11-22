@@ -128,6 +128,39 @@ describe("tool input schemas", () => {
     assert.match(toolDescriptions.get_storefront, /no lifetime cap/i);
     assert.match(toolDescriptions.add_recommendations, /1 to 25/);
     assert.match(toolDescriptions.add_recommendations, /no lifetime cap/i);
+    assert.match(toolDescriptions.add_recommendations, /denim, jean, and jeans are stored as Jeans/);
+    const denim = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/jean",
+        title: "Loose jean",
+        category: " denim ",
+        subcategory: "straight",
+        why_picked: "The wash.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(denim.success, true);
+    assert.equal(denim.success && denim.data.items[0]?.category, "Jeans");
+    assert.equal(denim.success && denim.data.items[0]?.subcategory, "Straight");
+    const knits = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/knit",
+        title: "Knit",
+        category: "Sweaters and Knits",
+        why_picked: "The stitch.",
+        source: "nightly",
+      }],
+    });
+    assert.equal(knits.success && knits.data.items[0]?.category, "Sweaters & Knits");
+    assert.equal(addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/nope",
+        title: "Nope",
+        category: "Not a rack",
+        why_picked: "No.",
+        source: "nightly",
+      }],
+    }).success, false);
     assert.equal(storefrontSchema.safeParse({ limit: 250 }).success, true);
     assert.equal(storefrontSchema.safeParse({}).success, true);
     assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);

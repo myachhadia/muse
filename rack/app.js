@@ -1815,6 +1815,32 @@
     return null;
   }
 
+  function categoryKey(value) {
+    return String(value || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function canonicalCategory(value) {
+    var key = categoryKey(value);
+    if (!key) return "";
+    if (key === "denim" || key === "jean" || key === "jeans") return "Jeans";
+    var cats = taxonomy().categories || [];
+    for (var i = 0; i < cats.length; i++) {
+      if (categoryKey(cats[i].name) === key) return cats[i].name;
+    }
+    return "";
+  }
+
+  function canonicalSubcategory(category, value) {
+    var key = categoryKey(value);
+    if (!key) return "";
+    var entry = categoryByName(category);
+    var subs = entry && entry.subcategories || [];
+    for (var i = 0; i < subs.length; i++) {
+      if (categoryKey(subs[i].name) === key) return subs[i].name;
+    }
+    return "";
+  }
+
   function categoryBySlug(slug) {
     var cats = taxonomy().categories || [];
     for (var i = 0; i < cats.length; i++) if (cats[i].slug === slug) return cats[i];
@@ -1873,7 +1899,7 @@
   }
 
   function inSub(p, sub) {
-    if ((p.subcategory || "") === sub) return true;
+    if (categoryKey(p && p.subcategory) && categoryKey(p.subcategory) === categoryKey(sub)) return true;
     var tag = taxonomy().tag || "Going Out";
     return sub === tag && Array.isArray(p.tags) && p.tags.indexOf(tag) !== -1;
   }
@@ -1891,7 +1917,7 @@
   function matches(p) {
     if (isGone(p)) return false;
     if (ui.newTonight && (!isProposal(p) || p.proposed_on !== latestProposalDate())) return false;
-    if (currentView === "discover" && ui.category !== "All" && p.category !== ui.category) return false;
+    if (currentView === "discover" && ui.category !== "All" && canonicalCategory(p.category) !== ui.category) return false;
     if (currentView === "discover" && ui.subcategory && !inSub(p, ui.subcategory)) return false;
     if (ui.colors.length && ui.colors.indexOf(colorFamily(p)) === -1) return false;
     if (ui.occasions.length && !ui.occasions.some(function (o) { return occasionKeys(p).indexOf(o) !== -1; })) return false;
@@ -2349,12 +2375,14 @@
         if (signalRead(ev)) return;
         rows.push({
           id: "",
+          eventId: ev.id || ev.event_id || "",
           kind: "Context",
-          title: "Context",
+          title: "",
           url: "",
           reason: ev.note || ev.reason || "",
           at: ev.at || ev.created_at || "",
-          restore: false
+          restore: false,
+          editNote: true
         });
         return;
       }
@@ -2443,6 +2471,9 @@
       if (row.kind !== "Context") styleLink(copy, row.title, row.url);
       copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
       if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
+      if (row.editNote && row.eventId) {
+        copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-context", "data-id": row.eventId, text: "Edit reason" }));
+      }
       if (row.restore) {
         copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": row.id, text: "Edit reason" }));
         copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": row.id, text: "Restore" }));
@@ -2521,7 +2552,9 @@
     updateSyncNote();
     var api = accountApi();
     if (api && api.session() && api.addContext) {
-      api.addContext(text).catch(function () {
+      api.addContext(text).then(function (row) {
+      if (row && row.id) contextEvent.id = row.id;
+    }).catch(function () {
         say("That note stayed on this page. The account needs the context update.");
       });
     }
@@ -2574,7 +2607,7 @@
     rows = rows.filter(function (row) {
       var piece = row.product;
       var ev = row.event;
-      if (ui.closetCategory !== "All" && (!piece || piece.category !== ui.closetCategory)) return false;
+      if (ui.closetCategory !== "All" && (!piece || canonicalCategory(piece.category) !== ui.closetCategory)) return false;
       if (ui.closetSubcategory && (!piece || !inSub(piece, ui.closetSubcategory))) return false;
       if (ui.closetBrand !== "All" && (ev.brand || "") !== ui.closetBrand) return false;
       if (ui.closetColor !== "All" && (piece ? colorFamily(piece) : "Other") !== ui.closetColor) return false;
@@ -3305,8 +3338,7 @@
       state.feedback[p.id] = row;
       persist();
     });
-    return section("Your Notes", [
-      h("p", { class: "meta", text: "These notes stay in this browser. They do not change the catalog." }),
+    return section("Your notes", [
       noteGroup(p.id, "fit", "Fit", [["too-small", "Too small"], ["right", "Right"], ["too-big", "Too big"]]),
       noteGroup(p.id, "look", "Look", [["want", "Want it"], ["unsure", "Unsure"], ["not-for-me", "Not for me"]]),
       noteGroup(p.id, "feel", "Feel", [["like-fabric", "Like the fabric"], ["unsure", "Unsure"], ["not-fabric", "Not the fabric"]]),
@@ -3343,6 +3375,15 @@
     var p = byId(ui.drawerId);
     var body = document.getElementById("drawer-body");
     if (!p) { body.replaceChildren(); return; }
+    var painted = !!document.querySelector("#drawer .drawer-info details");
+    var openNames = {};
+    if (painted) {
+      document.querySelectorAll("#drawer details[open] > summary h3").forEach(function (node) {
+        openNames[node.textContent] = true;
+      });
+    }
+    ui.drawerPainted = painted;
+    ui.drawerSections = openNames;
     var layout = h("div", { class: "drawer-layout" });
     var photoCol = h("div", { class: "drawer-photo" });
     photoCol.appendChild(detailGallery(p));
@@ -3352,20 +3393,28 @@
     if (isPurchased(p.id)) info.appendChild(purchasedBadge(p.id));
     info.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
     info.appendChild(priceRow(p));
-    info.appendChild(h("p", { class: "meta", text: p.buyability_reason }));
+    var stockNote = oneLine(p.buyability_reason);
+    if (stockNote && stockNote.indexOf("Opening the link is not a purchase") === -1 && stockNote.indexOf("Stock, reviews, and ratings are unknown") === -1) {
+      info.appendChild(h("p", { text: stockNote }));
+    }
 
-    var colorSet = h("fieldset", { class: "filter-group" });
-    colorSet.appendChild(h("legend", { text: "Color" }));
-    var sw = h("span", { class: "swatch" });
-    sw.style.background = SWATCH[p.id] || "transparent";
-    var colorLine = h("p");
-    colorLine.append(sw, document.createTextNode(colorLabel(p)));
-    colorSet.appendChild(colorLine);
-    if (p.color.historical_variant_match) colorSet.appendChild(h("p", { class: "meta", text: p.color.historical_variant_match }));
-    colorSet.appendChild(h("p", { class: "meta", text: "Swatch is a rough guide. The label is the recorded color. Only this reference color is on file." }));
-    info.appendChild(colorSet);
+    var color = p.color || {};
+    var colorName = oneLine(color.official_name) || oneLine(color.visual_description);
+    if (colorName) {
+      var colorKids = [];
+      var colorLine = h("p");
+      if (SWATCH[p.id]) {
+        var sw = h("span", { class: "swatch" });
+        sw.style.background = SWATCH[p.id];
+        colorLine.append(sw);
+      }
+      colorLine.append(document.createTextNode(colorLabel(p)));
+      colorKids.push(colorLine);
+      if (oneLine(color.historical_variant_match)) colorKids.push(h("p", { text: color.historical_variant_match }));
+      info.appendChild(section("Color", colorKids));
+    }
 
-    var actions = h("div", { class: "stack" });
+    var actions = h("div", { class: "drawer-actions" });
     actions.appendChild(storeAnchor(p, "button", showsStoreLink(p) ? "Open at retailer" : ""));
     if (!isPurchased(p.id)) {
       actions.appendChild(h("button", {
@@ -3378,8 +3427,7 @@
     }
     actions.append(
       h("button", { type: "button", class: "texty", "data-action": "save", "data-id": p.id, "aria-pressed": state.saved[p.id] ? "true" : "false", text: state.saved[p.id] ? "Saved" : "Save" }),
-      h("button", { type: "button", class: "texty", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" }),
-      h("p", { class: "approval-note", text: "Purchased records that you bought this piece. It does not place an order. The storefront link opens the retailer’s page." })
+      h("button", { type: "button", class: "texty", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" })
     );
     if (inCloset(p.id)) {
       actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "remove-closet", "data-id": p.id, text: "Remove from closet" }));
@@ -3399,16 +3447,15 @@
     var whyKids = [];
     if (p.why_muse_picked) whyKids.push(h("p", { text: p.why_muse_picked }));
     if (p.user_feedback) whyKids.push(h("p", { text: p.user_feedback }));
-    if (!whyKids.length) whyKids.push(h("p", { text: "No note on file." }));
-    whyKids.push(h("p", { class: "meta", text: "Tentative use: " + (p.occasions_tentative || []).join(", ") + "." }));
-    info.appendChild(section(p.reference_only === true ? "Why This Reference" : "Why this piece", whyKids, true));
+    var uses = (p.occasions_tentative || []).map(oneLine).filter(Boolean);
+    if (uses.length) whyKids.push(h("p", { text: "Tentative use: " + uses.join(", ") + "." }));
+    if (whyKids.length) info.appendChild(section(p.reference_only === true ? "Why this reference" : "Why this piece", whyKids, true));
     var fitKids = [
-      h("p", { text: p.user_size && p.user_size.value ? "Your note: " + p.user_size.value + "." : "No size confirmed for this piece." }),
-      h("p", { text: p.user_size && p.user_size.evidence ? p.user_size.evidence : "" }),
-      h("p", { text: sizeGate(p).reason }),
-      h("p", { text: "Recorded attributes: " + (p.attributes || []).join(", ") + "." }),
-      h("p", { class: "meta", text: "No body measurements are inferred from the photo. Height is not a fit result." })
+      h("p", { text: p.user_size && p.user_size.value ? "Your note: " + p.user_size.value + "." : "No size confirmed for you on this piece." }),
+      lineIf(p.user_size && p.user_size.evidence),
+      h("p", { text: sizeGate(p).reason })
     ];
+    if ((p.attributes || []).filter(Boolean).length) fitKids.push(h("p", { text: "Recorded attributes: " + p.attributes.filter(Boolean).join(", ") + "." }));
     variantFacts(p).forEach(function (row) {
       if (!Array.isArray(p.variants) || !p.variants.length) return;
       var fitLine = h("p");
@@ -3416,42 +3463,35 @@
       fitKids.push(fitLine);
     });
     if (isProposal(p) || liveLoved(p)) fitKids.splice(2, 0, h("p", { text: "Size availability when Muse checked: " + (p.size_availability || "unknown") + "." }));
-    info.appendChild(section("Fit and Sizing", fitKids));
+    info.appendChild(section("Fit and sizing", fitKids));
     info.appendChild(yourNotes(p));
-    info.appendChild(section("Fabric and Care", [
-      h("p", { text: "Attribute evidence: " + (p.attribute_evidence || "Not recorded") + "." }),
-      h("p", { text: "Care not recorded." })
-    ]));
+    if (oneLine(p.attribute_evidence) && oneLine(p.attribute_evidence) !== "Not recorded") {
+      info.appendChild(section("Fabric and care", [
+        h("p", { text: "Attribute evidence: " + oneLine(p.attribute_evidence) + "." })
+      ]));
+    }
     var reviews = p.reviews || {};
     var ratingText = reviews.rating == null || reviews.count == null ? "No rating on file." : ("Rating " + reviews.rating + " from " + reviews.count + " reviews.");
-    info.appendChild(section("Reviews and Evidence", [
-      h("p", { text: ratingText }),
-      h("p", { text: reviews.note || "" }),
-      h("p", { text: p.evidence && p.evidence.page_status ? p.evidence.page_status : "" }),
-      h("p", { class: "meta", text: p.evidence && p.evidence.provenance ? p.evidence.provenance : "" })
-    ]));
+    var reviewKids = [h("p", { text: ratingText }), lineIf(reviews.note), lineIf(p.evidence && p.evidence.page_status), lineIf(p.evidence && p.evidence.provenance)];
+    info.appendChild(section("Reviews and evidence", reviewKids));
     var sourceKids = [];
     if (p.image) {
       sourceKids.push(h("p", { text: "Attribution: " + (p.image.attribution || "Not recorded") + "." }));
       sourceKids.push(h("p", { text: p.image.rights || "" }));
-    } else if (shownRemote(p)) {
-      sourceKids.push(h("p", { text: isHosted() ? "Photo from retailer" : (p.remote_image.rights || "") }));
-    } else {
-      sourceKids.push(h("p", { text: "Photo hidden until image rights are cleared." }));
+    } else if (shownRemote(p) && oneLine(p.remote_image.rights) && !isHosted()) {
+      sourceKids.push(h("p", { text: p.remote_image.rights }));
+    } else if (shownRemote(p) && isHosted()) {
+      sourceKids.push(h("p", { text: "Photo from retailer" }));
     }
-    sourceKids.push(h("p", { text: "Market: " + (p.source_market || "unknown") + "." }));
-    sourceKids.push(h("p", { text: "Observed " + (p.source_timestamp || "unknown") + " (" + (p.source_time_zone || "unknown") + ")." }));
-    sourceKids.push(h("p", { class: "meta", text: "Variant key " + (p.reference_variant_key || "not recorded") + "." }));
+    if (oneLine(p.source_market) && oneLine(p.source_market) !== "unknown") sourceKids.push(h("p", { text: "Market: " + p.source_market + "." }));
+    if (oneLine(p.source_timestamp)) sourceKids.push(h("p", { text: "Observed " + p.source_timestamp + (p.source_time_zone ? " (" + p.source_time_zone + ")." : ".") }));
+    if (oneLine(p.reference_variant_key)) sourceKids.push(h("p", { text: "Variant key " + p.reference_variant_key + "." }));
     if (p.evidence && p.evidence.checked_at) sourceKids.push(h("p", { text: "Page checked " + p.evidence.checked_at + "." }));
     sourceKids.push(storeAnchor(p, "text", (isProposal(p) || liveLoved(p)) ? "Open at retailer" : ""));
-    if (p.product_url && safeStoreUrl(p.product_url)) {
-      sourceKids.push(h("p", { class: "meta", text: "Opens the retailer. This is not a purchase. " + p.source_market + "." }));
-    }
-    info.appendChild(section("Source and Attribution", sourceKids));
+    info.appendChild(section("Source and attribution", sourceKids));
     var fine = h("div", { class: "fine" });
     if (p.relationship === "user_owned" && !inCloset(p.id) && !isPurchased(p.id)) {
       fine.appendChild(h("button", { type: "button", class: "texty", "data-action": "add-owned", "data-id": p.id, text: "Add to closet" }));
-      fine.appendChild(h("p", { class: "meta", text: "Adds this owned piece to the closet. It does not approve Muse to buy." }));
     }
     if (fine.childNodes.length) info.appendChild(fine);
     layout.append(photoCol, info);
@@ -3459,12 +3499,19 @@
   }
 
   function section(title, kids, open) {
-    var d = h("details", open ? { open: true } : {});
+    var isOpen = ui.drawerPainted ? !!(ui.drawerSections && ui.drawerSections[title]) : !!open;
+    var d = h("details", isOpen ? { open: true } : {});
     var summary = h("summary");
     summary.appendChild(h("h3", { text: title }));
     d.appendChild(summary);
     kids.forEach(function (kid) { if (kid) d.appendChild(kid); });
     return d;
+  }
+
+  function lineIf(text) {
+    var value = oneLine(text);
+    if (!value) return null;
+    return h("p", { text: value });
   }
 
   function openDrawer(id, opener) {
@@ -3551,9 +3598,54 @@
     if (!dialog.open) dialog.showModal();
   }
 
+  function contextNoteText(value) {
+    var text = String(value || "").replace(/\s+/g, " ").trim();
+    if (!text || text.length > 500 || /[<>]/.test(text)) return "";
+    return text;
+  }
+
+  function eachContextEvent(eventId, visit) {
+    [state.accountEvents, state.feedbackEvents].forEach(function (list) {
+      if (!Array.isArray(list)) return;
+      list.forEach(function (ev) {
+        if (ev && ev.action === "context" && (ev.id === eventId || ev.event_id === eventId)) visit(ev);
+      });
+    });
+  }
+
+  function openContextEdit(eventId, opener) {
+    var current = "";
+    eachContextEvent(eventId, function (ev) { current = ev.note || current; });
+    if (!current && !eventId) return;
+    ui.contextEditId = eventId;
+    ui.feedbackMode = "edit-context";
+    ui.dismissId = "";
+    ui.modalOpener = opener || null;
+    document.getElementById("dismiss-title").textContent = "Edit reason";
+    document.getElementById("dismiss-name").textContent = "";
+    document.getElementById("dismiss-note-label").textContent = "Note";
+    var hint = document.getElementById("dismiss-hint");
+    if (hint) hint.textContent = "1 to 500 characters.";
+    var chips = document.getElementById("dismiss-chips");
+    chips.hidden = true;
+    chips.replaceChildren();
+    var sizeRow = document.getElementById("purchase-size-row");
+    if (sizeRow) sizeRow.hidden = true;
+    var note = document.getElementById("dismiss-note");
+    note.maxLength = 500;
+    note.value = current;
+    var saveBtn = document.getElementById("dismiss-save");
+    if (saveBtn) saveBtn.textContent = "Save";
+    var dialog = document.getElementById("modal");
+    if (!dialog.open) dialog.showModal();
+    note.focus();
+  }
+
   function openFeedbackSheet(mode, id, opener) {
     var piece = byId(id);
     if (!piece) return;
+    var noteField = document.getElementById("dismiss-note");
+    if (noteField) noteField.maxLength = 160;
     ui.dismissId = id;
     ui.feedbackMode = mode;
     ui.modalOpener = opener || null;
@@ -3924,6 +4016,8 @@
       if (ui.drawerId) fillDrawer();
     } else if (action === "edit-dismiss") {
       openFeedbackSheet("edit", id, t);
+    } else if (action === "edit-context") {
+      openContextEdit(t.getAttribute("data-id"), t);
     } else if (action === "love-note") {
       ui.loveAction = "save";
       openFeedbackSheet("love", id, t);
@@ -3960,6 +4054,7 @@
       say("Restored " + byId(id).name + ".");
       render();
     } else if (action === "note-choice") {
+      if (e && e.stopPropagation) e.stopPropagation();
       var field = t.getAttribute("data-field");
       var value = t.getAttribute("data-value");
       if (!id || (field !== "fit" && field !== "look" && field !== "feel")) return;
@@ -4157,6 +4252,33 @@
       var reasons = selectedReasons();
       var note = oneLine(document.getElementById("dismiss-note").value);
       var mode = ui.feedbackMode;
+      if (mode === "edit-context") {
+        var nextNote = contextNoteText(note);
+        var hint = document.getElementById("dismiss-hint");
+        if (!nextNote) {
+          if (hint) hint.textContent = "Use 1 to 500 characters, with no HTML.";
+          return;
+        }
+        var eventId = ui.contextEditId;
+        var previousNote = "";
+        var serverId = "";
+        eachContextEvent(eventId, function (ev) {
+          previousNote = ev.note || previousNote;
+          if (ev.id) serverId = ev.id;
+          ev.note = nextNote;
+        });
+        document.getElementById("modal").close();
+        render();
+        var contextApi = accountApi();
+        if (contextApi && contextApi.session && contextApi.session() && contextApi.updateContext && serverId) {
+          contextApi.updateContext(serverId, nextNote).catch(function () {
+            eachContextEvent(eventId, function (ev) { ev.note = previousNote; });
+            render();
+            say("That note stayed as it was. The account did not take the edit.");
+          });
+        }
+        return;
+      }
       if (mode === "purchase" || mode === "mark" || mode === "edit-purchase" || mode === "own") {
         var size = oneLine(document.getElementById("purchase-size").value);
         document.getElementById("modal").close();
@@ -4555,6 +4677,25 @@
       check("style-context-live", !!liveRow && liveRow.querySelector(".style-kind").textContent === "Context" && !liveRow.querySelector(".style-title") && !!liveRow.querySelector(".style-mark svg") && state.accountEvents.some(function (ev) { return ev.action === "context" && ev.note === "Going to a wedding in March" && !ev.agent_read_at; }));
       state.accountEvents = null;
       state.styleReadsAvailable = false;
+      var contextEdit = state.feedbackEvents.filter(function (ev) { return ev.action === "context" && ev.note === "No more crop tops"; }).pop();
+      go("#style");
+      var editBtn = Array.prototype.filter.call(document.querySelectorAll("[data-action='edit-context']"), function (btn) {
+        return btn.closest(".style-row") && btn.closest(".style-row").textContent.indexOf("No more crop tops") !== -1;
+      })[0];
+      editBtn.click();
+      document.getElementById("dismiss-note").value = "No more crop tops, please";
+      document.getElementById("dismiss-form").requestSubmit();
+      var editedRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("No more crop tops, please") !== -1;
+      })[0];
+      check("context-edit", !document.getElementById("modal").open && contextEdit.note === "No more crop tops, please" && !!editedRow && !editedRow.querySelector(".style-title"));
+      document.getElementById("style-context").value = "";
+      editBtn = document.querySelector("[data-action='edit-context']");
+      editBtn.click();
+      document.getElementById("dismiss-note").value = "";
+      document.getElementById("dismiss-form").requestSubmit();
+      check("context-edit-empty", document.getElementById("modal").open && contextEdit.note === "No more crop tops, please");
+      document.getElementById("modal").close();
       state.styleReadsAvailable = true;
       contextEvent.agent_read_at = "2026-11-22T18:00:00Z";
       state.learningBatch = { learned_at: "2026-11-22T18:00:00Z", event_count: 1, event_ids: [contextEvent.event_id] };
@@ -4809,6 +4950,32 @@
       document.querySelector("#subcats [data-sub='Hats']").click();
       check("accessories-hats", ui.category === "Accessories" && ui.subcategory === "Hats" && (location.hash || "").indexOf("accessories/hats") !== -1);
       clearFilters();
+      var aliasId = "alias-denim-jean";
+      FACTS[aliasId] = {
+        id: aliasId,
+        name: "Loose Denim Jean",
+        brand: "Alias",
+        source_name: "Alias",
+        product_url: "https://shop.example/alias-jean",
+        relationship: "muse_proposal",
+        category: " denim ",
+        subcategory: "straight",
+        price: 80,
+        currency: "USD",
+        image: null,
+        color: {},
+        reviews: { rating: null, count: null, note: "" },
+        buyable_for_user: false,
+        reference_only: true
+      };
+      ORDER.push(aliasId);
+      document.querySelector("#cat-nav [data-cat='Jeans']").click();
+      check("category-alias", !!document.querySelector("#grid [data-product='alias-denim-jean']") && !document.querySelector("#grid [data-product='real-halo-tee']"));
+      document.querySelector("#subcats [data-sub='Straight']").click();
+      check("category-alias-sub", ui.subcategory === "Straight" && !!document.querySelector("#grid [data-product='alias-denim-jean']"));
+      ORDER.splice(ORDER.indexOf(aliasId), 1);
+      delete FACTS[aliasId];
+      clearFilters();
       document.querySelector("#cat-nav > .cat-item > [data-cat='Tops']").click();
       document.querySelector("#subcats [data-sub='Long Sleeve']").click();
       var keptHash = location.hash || "";
@@ -4917,7 +5084,7 @@
       check("unsafe-url", !safeStoreUrl("http://cottonon.com/x") && !safeStoreUrl("https://user:pass@vuori.com/a") && !safeStoreUrl("https://127.0.0.1/secret") && !safeStoreUrl("javascript:alert(1)") && safeStoreUrl(byId("real-cottonon-bomber").product_url));
       check("no-checkout-link", !document.querySelector("#drawer a[href*='checkout'], #drawer iframe"));
       check("no-size-on-card", !document.querySelector("#grid .size-row, #drawer [data-action='pick-size'], .bag-size"));
-      check("purchase-copy", text("#drawer").indexOf("does not place an order") !== -1);
+      check("purchase-copy", text("#drawer").indexOf("does not place an order") === -1 && text("#drawer").indexOf("Purchased records that you bought") === -1);
       check("no-card-fields", !document.querySelector("input[name*='card'], input[name*='cvv'], input[autocomplete='cc-number']"));
       check("no-bag-nav", !document.querySelector(".utilities [data-view='bag']"));
       var rackCards = document.querySelectorAll("#grid .card");
@@ -4999,7 +5166,21 @@
       check("available-gate", sizeGate({ size_availability: "available", buyable_for_user: true }).pass === true);
       var matrix = variantFacts({ variants: [{ label: "XS", price: null, size_availability: "unknown" }, { label: "S", price: 12, currency: "USD", size_availability: "stale" }] });
       check("variant-matrix", matrix.length === 2 && matrix[0].label === "XS" && matrix[1].size_availability === "stale" && variantFacts(byId("real-cottonon-blue-top"))[0].key === "2061411-12" && variantFacts(byId("real-cottonon-blue-top"))[0].price === 22.49);
+      var notesSection = Array.prototype.filter.call(document.querySelectorAll("#drawer details"), function (node) {
+        return node.querySelector("summary h3") && node.querySelector("summary h3").textContent === "Your notes";
+      })[0];
+      notesSection.open = true;
       document.querySelector("#drawer [data-action='note-choice'][data-field='fit'][data-value='right']").click();
+      notesSection = Array.prototype.filter.call(document.querySelectorAll("#drawer details"), function (node) {
+        return node.querySelector("summary h3") && node.querySelector("summary h3").textContent === "Your notes";
+      })[0];
+      check("notes-stay-open", !!notesSection && notesSection.open && !!notesSection.querySelector("[data-value='want']"));
+      notesSection.querySelector("[data-action='note-choice'][data-field='look'][data-value='want']").click();
+      notesSection = Array.prototype.filter.call(document.querySelectorAll("#drawer details"), function (node) {
+        return node.querySelector("summary h3") && node.querySelector("summary h3").textContent === "Your notes";
+      })[0];
+      check("notes-stay-open-2", !!notesSection && notesSection.open && notesSection.querySelector("[data-value='right']").getAttribute("aria-pressed") === "true" && notesSection.querySelector("[data-value='want']").getAttribute("aria-pressed") === "true");
+      check("popout-clean", text("#drawer").indexOf("Opening the link is not a purchase") === -1 && text("#drawer").indexOf("Swatch is a rough guide") === -1 && text("#drawer").indexOf("Purchased records that you bought") === -1 && text("#drawer").indexOf("Tentative use: .") === -1);
       var pieceNote = document.getElementById("piece-note");
       pieceNote.value = "Soft in the photo. Not a fabric test.";
       pieceNote.dispatchEvent(new Event("input", { bubbles: true }));
@@ -5232,7 +5413,7 @@
       check("proposal-card", !!proposalCard && !proposalCard.querySelector("img") && proposalCard.textContent.indexOf("New from Muse") !== -1 && proposalCard.textContent.indexOf("2099-01-01") === -1 && proposalCard.querySelector(".price").textContent === "$64" && proposalCard.textContent.indexOf("USD") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url);
       check("gone-hidden", !document.querySelector("[data-product='test-muse-gone']"));
       document.querySelector("[data-product='test-muse-tonight'] [data-action='open']").click();
-      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") !== -1 && text("#drawer").indexOf("Open at retailer") !== -1 && text("#drawer").indexOf("No rating on file.") !== -1 && text("#drawer").indexOf("smooth waistband") !== -1);
+      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && text("#drawer").indexOf("Open at retailer") !== -1 && text("#drawer").indexOf("No rating on file.") !== -1 && text("#drawer").indexOf("smooth waistband") !== -1);
       document.getElementById("drawer").close();
       document.querySelector("[data-action='new-tonight']").click();
       check("new-tonight", document.querySelectorAll("#grid .card").length === 1 && !!document.querySelector("[data-product='test-muse-tonight']") && !document.querySelector("[data-product='test-muse-older']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
@@ -5246,7 +5427,7 @@
       go("#store/discover");
       check("references-after-picks", ORDER.length === factSnapOrder && refs.filter(function (id) { return id !== "real-halo-tee"; }).every(function (id) { return !!document.querySelector("[data-product='" + id + "']"); }) && !document.querySelector("[data-product='real-halo-tee']") && !document.querySelector("[data-product='test-muse-tonight']"));
       document.querySelector("[data-product='real-cottonon-blue-top'] [data-action='open']").click();
-      check("owned-offer", !!document.querySelector("#drawer [data-action='add-owned']") && text("#drawer").indexOf("does not approve Muse to buy") !== -1);
+      check("owned-offer", !!document.querySelector("#drawer [data-action='add-owned']") && text("#drawer").indexOf("does not approve Muse to buy") === -1);
       document.querySelector("#drawer [data-action='add-owned']").click();
       check("owned-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Why did you buy this?" && !state.purchaseApprovals.some(function (row) { return row.productId === "real-cottonon-blue-top"; }));
       document.querySelector("#dismiss-chips [data-value='Fills a gap in my closet']").click();

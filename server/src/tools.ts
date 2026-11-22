@@ -11,6 +11,7 @@ import type {
   TasteSummary,
   UserItem,
 } from "../../supabase/types.ts";
+import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory } from "./categories.ts";
 import { NotFoundError, type RecommendationWrite, type UserDb } from "./db.ts";
 import {
   normalizeLabel,
@@ -29,6 +30,28 @@ const storefrontNotes = {
   buyable: "false until suitable-size availability is known",
   retailer_page: "opening the link is not a purchase",
 } as const;
+
+export class CategoryError extends Error {
+  constructor() {
+    super(`category must be one of: ${CATEGORY_LIST}`);
+    this.name = "CategoryError";
+  }
+}
+
+function storedCategory(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value == null || value === "") return null;
+  const canonical = canonicalCategory(value);
+  if (!canonical) throw new CategoryError();
+  return canonical;
+}
+
+function storedSubcategory(category: string | null | undefined, value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value == null || value === "") return null;
+  if (!category) return value;
+  return canonicalSubcategory(category, value) ?? value;
+}
 
 export async function getTasteSummary(db: UserDb, firstName?: string | null): Promise<TasteSummary> {
   const [row, learned] = await Promise.all([db.getProfile(), learnedPreferences(db)]);
@@ -90,8 +113,8 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         image_url: images.image_url,
         image_urls: images.image_urls,
         brand_name: input.brand_name,
-        category: input.category === undefined ? undefined : input.category,
-        subcategory: input.subcategory === undefined ? undefined : input.subcategory,
+        category: storedCategory(input.category),
+        subcategory: storedSubcategory(storedCategory(input.category) ?? null, input.subcategory),
         price: input.price,
       })
     : await db.insertItem({
@@ -101,8 +124,8 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         image_url: images.image_url,
         image_urls: images.image_urls,
         brand_name: input.brand_name ?? null,
-        category: input.category ?? null,
-        subcategory: input.subcategory ?? null,
+        category: storedCategory(input.category ?? null),
+        subcategory: storedSubcategory(storedCategory(input.category ?? null) ?? null, input.subcategory ?? null),
       });
   await db.insertSave(item.id);
   await db.insertFeedback({ item_id: item.id, action: "save", reason: "", note: "", reasons: [] });
@@ -366,8 +389,8 @@ function recommendationWrite(input: RecommendationItemInput, existing: UserItem 
     image_url: images.image_url,
     image_urls: images.image_urls,
     brand_name: input.brand === undefined ? (existing?.brand_name ?? null) : normalizeLabelOrNull(input.brand),
-    category: normalizeLabel(input.category),
-    subcategory: input.subcategory === undefined ? (existing?.subcategory ?? null) : input.subcategory,
+    category: storedCategory(input.category) ?? "",
+    subcategory: input.subcategory === undefined ? (existing?.subcategory ?? null) : storedSubcategory(storedCategory(input.category), input.subcategory) ?? null,
     why_picked: input.why_picked.trim(),
     recommendation_source: input.source.trim(),
     expires_at: input.expires_at === undefined ? null : input.expires_at,

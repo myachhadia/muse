@@ -201,6 +201,15 @@ describe("recommendations and feedback", () => {
       }],
     });
     assert.equal(again.items[0]?.subcategory, "Hats");
+    const denim = await addRecommendations(db, {
+      items: [{
+        ...recommendation({ url: "https://shop.example/jean", title: "Loose jean" }),
+        category: "JEANS",
+        subcategory: "wide leg",
+      }],
+    });
+    assert.equal(denim.items[0]?.category, "Jeans");
+    assert.equal(denim.items[0]?.subcategory, "Wide Leg");
   });
 
   it("keeps the same item id when the bot writes the url again and hides cleared rows", async () => {
