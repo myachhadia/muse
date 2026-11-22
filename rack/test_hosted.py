@@ -90,6 +90,9 @@ class HostedPublishTest(unittest.TestCase):
             script = (out / "app.js").read_text(encoding="utf-8")
             self.assertIn("https://muse-mcp.mya-chhadia.workers.dev/mcp", script)
             self.assertIn("About Muse", script)
+            self.assertIn("Set up your bot", script)
+            self.assertIn("add_recommendations", script)
+            self.assertIn("mark_feedback_learned", script)
             self.assertIn(build_hosted.PRIVACY, script)
             self.assertNotIn("fuzzy vest", script)
 
