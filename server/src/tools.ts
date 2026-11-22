@@ -30,16 +30,17 @@ const storefrontNotes = {
   retailer_page: "opening the link is not a purchase",
 } as const;
 
-export async function getTasteSummary(db: UserDb): Promise<TasteSummary> {
+export async function getTasteSummary(db: UserDb, firstName?: string | null): Promise<TasteSummary> {
   const [row, learned] = await Promise.all([db.getProfile(), learnedPreferences(db)]);
-  if (!row) return { summary: "", updated_at: null, learned };
-  return { summary: row.taste_summary, updated_at: row.updated_at, learned };
+  const first_name = firstName || null;
+  if (!row) return { summary: "", updated_at: null, first_name, learned };
+  return { summary: row.taste_summary, updated_at: row.updated_at, first_name, learned };
 }
 
-export async function updateTasteSummary(db: UserDb, summary: string): Promise<TasteSummary> {
+export async function updateTasteSummary(db: UserDb, summary: string, firstName?: string | null): Promise<TasteSummary> {
   const row = await db.upsertProfile(summary);
   const learned = await learnedPreferences(db);
-  return { summary: row.taste_summary, updated_at: row.updated_at, learned };
+  return { summary: row.taste_summary, updated_at: row.updated_at, first_name: firstName || null, learned };
 }
 
 export async function listBrands(db: UserDb): Promise<Brand[]> {
@@ -89,6 +90,8 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         image_url: images.image_url,
         image_urls: images.image_urls,
         brand_name: input.brand_name,
+        category: input.category === undefined ? undefined : input.category,
+        subcategory: input.subcategory === undefined ? undefined : input.subcategory,
         price: input.price,
       })
     : await db.insertItem({
@@ -98,6 +101,8 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         image_url: images.image_url,
         image_urls: images.image_urls,
         brand_name: input.brand_name ?? null,
+        category: input.category ?? null,
+        subcategory: input.subcategory ?? null,
       });
   await db.insertSave(item.id);
   await db.insertFeedback({ item_id: item.id, action: "save", reason: "", note: "", reasons: [] });
@@ -226,14 +231,18 @@ export async function listFeedback(
     cursor: last?.created_at ?? options.since ?? null,
     has_more: events.length > 100,
     events: page.map((event) => {
-      const item = byId.get(event.item_id);
+      const item = event.item_id ? byId.get(event.item_id) : undefined;
+      const context = event.action === "context";
       return {
         ...event,
-        title: item?.title ?? null,
-        url: item?.url ?? null,
-        brand_name: item?.brand_name ?? null,
-        category: item?.category ?? null,
-        price: item?.price ?? null,
+        item_id: context ? null : event.item_id,
+        kind: context ? "context" : event.action,
+        item: context || !item ? null : { id: item.id, title: item.title, url: item.url },
+        title: context ? null : (item?.title ?? null),
+        url: context ? null : (item?.url ?? null),
+        brand_name: context ? null : (item?.brand_name ?? null),
+        category: context ? null : (item?.category ?? null),
+        price: context ? null : (item?.price ?? null),
       };
     }),
   };
@@ -358,6 +367,7 @@ function recommendationWrite(input: RecommendationItemInput, existing: UserItem 
     image_urls: images.image_urls,
     brand_name: input.brand === undefined ? (existing?.brand_name ?? null) : normalizeLabelOrNull(input.brand),
     category: normalizeLabel(input.category),
+    subcategory: input.subcategory === undefined ? (existing?.subcategory ?? null) : input.subcategory,
     why_picked: input.why_picked.trim(),
     recommendation_source: input.source.trim(),
     expires_at: input.expires_at === undefined ? null : input.expires_at,
@@ -423,9 +433,10 @@ async function learnedPreferences(db: UserDb): Promise<LearnedPreferences> {
   const categories = new Map<string, { signals: Set<string>; count: number }>();
   const prices = new Map<string, { signals: Set<string>; count: number }>();
   for (const event of recent) {
+    if (event.action === "context") continue;
     const signals = feedbackSignals(event);
     if (!signals.length) continue;
-    const item = byId.get(event.item_id);
+    const item = event.item_id ? byId.get(event.item_id) : undefined;
     addLearned(brands, item?.brand_name?.trim() || "Unknown brand", signals);
     addLearned(categories, item?.category?.trim() || "Uncategorized", signals);
     addLearned(prices, priceLabel(item?.price ?? null), signals);

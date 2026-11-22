@@ -31,6 +31,7 @@ interface ItemRow {
   image_urls?: string[] | null;
   brand_name: string | null;
   category?: string | null;
+  subcategory?: string | null;
   why_picked?: string | null;
   recommendation_source?: string | null;
   expires_at?: string | null;
@@ -39,7 +40,7 @@ interface ItemRow {
 
 interface FeedbackRow {
   id: string;
-  item_id: string;
+  item_id: string | null;
   action: FeedbackAction;
   reason: string;
   note: string;
@@ -49,7 +50,7 @@ interface FeedbackRow {
 }
 
 const itemSelect =
-  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
+  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,subcategory,why_picked,recommendation_source,expires_at,created_at";
 
 const feedbackSelect = "id,item_id,action,reason,note,reason_chips,created_at";
 
@@ -94,12 +95,12 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
       if (
         allowImageFallback &&
         (code === "PGRST204" || code === "42703") &&
-        (path.includes(",image_urls") || (init.body && typeof init.body === "object" && init.body !== null && "image_urls" in init.body))
+        (path.includes(",image_urls") || path.includes(",subcategory") || (init.body && typeof init.body === "object" && init.body !== null && ("image_urls" in init.body || "subcategory" in init.body)))
       ) {
-        const nextPath = path.replace(",image_urls", "");
+        const nextPath = path.replace(",image_urls", "").replace(",subcategory", "");
         const nextBody =
           init.body && typeof init.body === "object" && init.body !== null
-            ? Object.fromEntries(Object.entries(init.body as Record<string, unknown>).filter(([key]) => key !== "image_urls"))
+            ? Object.fromEntries(Object.entries(init.body as Record<string, unknown>).filter(([key]) => key !== "image_urls" && key !== "subcategory"))
             : init.body;
         return rest(nextPath, { ...init, body: nextBody }, false);
       }
@@ -255,7 +256,7 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
       );
       if (!patched.length) return { marked: 0, event_ids: [], item_ids: [], learned_at: null };
       const eventIds = patched.map((row) => row.id);
-      const itemIds = patched.map((row) => row.item_id);
+      const itemIds = patched.flatMap((row) => (row.item_id ? [row.item_id] : []));
       await rest("learning_batches", {
         body: {
           learned_at: input.learnedAt,
@@ -367,7 +368,8 @@ function itemBody(input: NewItem): Record<string, unknown> {
     image_url: input.image_url,
     ...(input.image_urls ? { image_urls: input.image_urls } : {}),
     brand_name: input.brand_name,
-    category: null,
+    category: input.category ?? null,
+    subcategory: input.subcategory ?? null,
     why_picked: null,
     recommendation_source: null,
     expires_at: null,
@@ -385,6 +387,7 @@ function recommendationBody(input: RecommendationWrite): Record<string, unknown>
     image_urls: input.image_urls,
     brand_name: input.brand_name,
     category: input.category,
+    subcategory: input.subcategory,
     why_picked: input.why_picked,
     recommendation_source: input.recommendation_source,
     expires_at: input.expires_at,
@@ -398,6 +401,8 @@ function patchBody(patch: ItemPatch): Record<string, unknown> {
   if (patch.image_url !== undefined) body.image_url = patch.image_url;
   if (patch.image_urls !== undefined) body.image_urls = patch.image_urls;
   if (patch.brand_name !== undefined) body.brand_name = patch.brand_name;
+  if (patch.category !== undefined) body.category = patch.category;
+  if (patch.subcategory !== undefined) body.subcategory = patch.subcategory;
   if (patch.price !== undefined) Object.assign(body, priceColumns(patch.price));
   return body;
 }
@@ -433,6 +438,7 @@ function toItem(row: ItemRow): UserItem {
     image_urls: Array.isArray(row.image_urls) ? row.image_urls.filter((url) => typeof url === "string") : [],
     brand_name: row.brand_name,
     category: row.category ?? null,
+    subcategory: row.subcategory ?? null,
     why_picked: row.why_picked ?? null,
     recommendation_source: row.recommendation_source ?? null,
     expires_at: row.expires_at ?? null,

@@ -5,9 +5,22 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   var STORAGE_KEY = "muse.account.session.v1";
   var CONFIRM_EMAIL = "Check your email to confirm, then sign in here";
+
+  function cleanFirstName(value) {
+    if (typeof value !== "string") return "";
+    var text = value.replace(/\s+/g, " ").trim();
+    if (!text || text.length > 40) return "";
+    if (/[<>]/.test(text) || /[\u0000-\u001F\u007F]/.test(text)) return "";
+    return text;
+  }
+
+  function firstNameFromUser(user) {
+    var meta = user && user.user_metadata;
+    return cleanFirstName(meta && meta.first_name);
+  }
   var REFRESH_SKEW_MS = 60000;
   var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
-  var ITEM_SELECT_IMAGES = ITEM_SELECT.replace("image_url,", "image_url,image_urls,");
+  var ITEM_SELECT_IMAGES = ITEM_SELECT.replace("image_url,", "image_url,image_urls,").replace("category,", "category,subcategory,");
   var EVENT_SELECT = "id,item_id,action,reason,note,reason_chips,created_at";
   var EVENT_SELECT_READS = EVENT_SELECT.replace("created_at", "created_at,agent_read_at");
 
@@ -111,6 +124,7 @@
       image_urls: httpsImageUrls(row.image_urls),
       brand_name: row.brand_name || null,
       category: row.category || null,
+      subcategory: row.subcategory || null,
       why_picked: row.why_picked || null,
       recommendation_source: row.recommendation_source || null,
       expires_at: row.expires_at || null,
@@ -188,7 +202,7 @@
       reference_only: false,
       reviews: { rating: null, count: null, note: "No rating on file." },
       category: item.category || "",
-      subcategory: "",
+      subcategory: item.subcategory || "",
       color: {},
       buyability_reason: "A recommendation. Stock, reviews, and ratings are unknown. Opening the link is not a purchase.",
       currently_buyable: false,
@@ -367,6 +381,7 @@
       var token = session.refreshToken;
       var userId = session.userId;
       var email = session.email;
+      var knownName = session.firstName || "";
       var started = epoch;
       return fetchImpl(new URL("/auth/v1/token?grant_type=refresh_token", origin()), {
         method: "POST",
@@ -382,7 +397,8 @@
             refreshToken: payload.refresh_token,
             expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
             userId: userId,
-            email: (payload.user && payload.user.email) || email
+            email: (payload.user && payload.user.email) || email,
+            firstName: firstNameFromUser(payload.user) || knownName
           });
         });
       });
@@ -521,17 +537,20 @@
               refreshToken: payload.refresh_token || "",
               expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
               userId: payload.user.id,
-              email: payload.user.email || address
+              email: payload.user.email || address,
+              firstName: firstNameFromUser(payload.user)
             };
             remember(next);
             return { userId: next.userId, email: next.email, expiresAt: next.expiresAt };
           });
         });
       },
-      signUp: function (email, password) {
+      signUp: function (email, password, firstName) {
         var address = String(email || "").trim();
         var secret = password == null ? "" : String(password);
+        var name = cleanFirstName(firstName);
         if (!address || !secret) return Promise.reject(new Error("sign_up"));
+        if (!name) return Promise.reject(new Error("first_name"));
         var url = new URL("/auth/v1/signup", origin());
         var loc = root.location;
         if (loc && (loc.protocol === "http:" || loc.protocol === "https:") && loc.origin && loc.origin !== "null") {
@@ -540,7 +559,7 @@
         return fetchImpl(url, {
           method: "POST",
           headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
-          body: JSON.stringify({ email: address, password: secret })
+          body: JSON.stringify({ email: address, password: secret, data: { first_name: name } })
         }).then(function (response) {
           return readPayload(response).then(function (payload) {
             if (!response.ok || !payload || typeof payload !== "object") throw authFailure(payload, response.status);
@@ -551,7 +570,8 @@
                 refreshToken: payload.refresh_token || "",
                 expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
                 userId: user.id,
-                email: user.email || address
+                email: user.email || address,
+                firstName: firstNameFromUser(user) || name
               };
               remember(next);
               return { confirmationRequired: false, userId: next.userId, email: next.email, expiresAt: next.expiresAt };
@@ -569,7 +589,51 @@
       },
       session: function () {
         if (!session) return null;
-        return { userId: session.userId, email: session.email, expiresAt: session.expiresAt };
+        return { userId: session.userId, email: session.email, expiresAt: session.expiresAt, firstName: cleanFirstName(session.firstName) };
+      },
+      updateFirstName: function (firstName) {
+        var name = cleanFirstName(firstName);
+        if (!name) return Promise.reject(new Error("first_name"));
+        return ensureSession().then(function () {
+          if (!session || !session.accessToken) return Promise.reject(new Error("signed_out"));
+          return fetchImpl(new URL("/auth/v1/user", origin()), {
+            method: "PUT",
+            headers: {
+              apikey: anonKey,
+              authorization: "Bearer " + session.accessToken,
+              accept: "application/json",
+              "content-type": "application/json"
+            },
+            body: JSON.stringify({ data: { first_name: name } })
+          }).then(function (response) {
+            return readPayload(response).then(function (payload) {
+              if (!response.ok) throw authFailure(payload, response.status);
+              var saved = firstNameFromUser(payload && payload.user ? payload.user : payload) || name;
+              remember({
+                accessToken: session.accessToken,
+                refreshToken: session.refreshToken,
+                expiresAt: session.expiresAt,
+                userId: session.userId,
+                email: session.email,
+                firstName: saved
+              });
+              return { firstName: saved };
+            });
+          });
+        });
+      },
+      addContext: function (note) {
+        var text = String(note || "").replace(/\s+/g, " ").trim();
+        if (!text || text.length > 500) return Promise.reject(new Error("context"));
+        if (/[<>]/.test(text)) return Promise.reject(new Error("context"));
+        return ensureSession().then(function () {
+          return rest("feedback_events", {
+            body: { item_id: null, action: "context", reason: "", note: text, reason_chips: [] },
+            prefer: "return=representation"
+          }).then(function (rows) {
+            return rows && rows[0] ? rows[0] : { note: text };
+          });
+        });
       },
       restore: function () {
         if (!storage) return null;
@@ -832,6 +896,7 @@
     formatAmount: formatAmount,
     storageKey: STORAGE_KEY,
     confirmEmailMessage: CONFIRM_EMAIL,
+    cleanFirstName: cleanFirstName,
     authMessage: authMessage
   };
 });

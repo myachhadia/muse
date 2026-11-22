@@ -104,7 +104,8 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           image_url: input.image_url,
           image_urls: input.image_urls ?? [],
           brand_name: input.brand_name,
-          category: null,
+          category: input.category ?? null,
+          subcategory: input.subcategory ?? null,
           why_picked: null,
           recommendation_source: null,
           expires_at: null,
@@ -136,7 +137,9 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         return cleared;
       },
       async insertFeedback(input: NewFeedback) {
-        if (!data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
+        if (input.action === "context") {
+          if (input.item_id) throw new NotFoundError("Item");
+        } else if (!input.item_id || !data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
           throw new NotFoundError("Item");
         }
         const row = {
@@ -177,7 +180,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           learned_at: input.learnedAt,
           event_count: chosen.length,
           event_ids: chosen.map((row) => row.id),
-          item_ids: chosen.map((row) => row.item_id),
+          item_ids: chosen.map((row) => row.item_id).filter((id): id is string => Boolean(id)),
         };
         data.batches.push(batch);
         return { marked: batch.event_count, event_ids: batch.event_ids, item_ids: batch.item_ids, learned_at: batch.learned_at };
@@ -200,6 +203,8 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         if (patch.image_url !== undefined) row.image_url = patch.image_url;
         if (patch.image_urls !== undefined) row.image_urls = patch.image_urls;
         if (patch.brand_name !== undefined) row.brand_name = patch.brand_name;
+        if (patch.category !== undefined) row.category = patch.category;
+        if (patch.subcategory !== undefined) row.subcategory = patch.subcategory;
         if (patch.price !== undefined) row.price = patch.price;
         return stripUser(row);
       },
@@ -321,6 +326,7 @@ function recommendationRow(userId: string, id: string, input: RecommendationWrit
     image_urls: input.image_urls,
     brand_name: input.brand_name,
     category: input.category,
+    subcategory: input.subcategory,
     why_picked: input.why_picked,
     recommendation_source: input.recommendation_source,
     expires_at: input.expires_at,

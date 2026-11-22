@@ -34,6 +34,7 @@ function item(overrides: Partial<UserItem> = {}): UserItem {
     image_url: overrides.image_url ?? null,
     brand_name: overrides.brand_name ?? null,
     category: overrides.category ?? null,
+    subcategory: overrides.subcategory ?? null,
     why_picked: overrides.why_picked ?? null,
     recommendation_source: overrides.recommendation_source ?? null,
     expires_at: overrides.expires_at ?? null,
@@ -59,6 +60,7 @@ describe("taste, brands, and styles", () => {
     assert.deepEqual(await getTasteSummary(db), {
       summary: "",
       updated_at: null,
+      first_name: null,
       learned: { brands: [], categories: [], prices: [] },
     });
     const updated = await updateTasteSummary(db, "cobalt and mock necks");
@@ -173,6 +175,34 @@ describe("items, storefront, purchases, and closet", () => {
 });
 
 describe("recommendations and feedback", () => {
+  it("stores Accessories and a subcategory on recommendations and saved items", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const written = await addRecommendations(db, {
+      items: [{
+        ...recommendation({ url: "https://shop.example/hat", title: "Cap" }),
+        category: "Accessories",
+        subcategory: "Hats",
+      }],
+    });
+    assert.equal(written.items[0]?.category, "Accessories");
+    assert.equal(written.items[0]?.subcategory, "Hats");
+    const saved = await saveItem(db, {
+      url: "https://shop.example/belt",
+      title: "Belt",
+      category: "Accessories",
+      subcategory: "Belts",
+    });
+    assert.equal(saved.item.category, "Accessories");
+    assert.equal(saved.item.subcategory, "Belts");
+    const again = await addRecommendations(db, {
+      items: [{
+        ...recommendation({ url: "https://shop.example/hat", title: "Cap" }),
+        category: "Accessories",
+      }],
+    });
+    assert.equal(again.items[0]?.subcategory, "Hats");
+  });
+
   it("keeps the same item id when the bot writes the url again and hides cleared rows", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
     const first = await addRecommendations(db, { items: [recommendation()] });

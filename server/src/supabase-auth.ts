@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify, type JWTPayload } from "jose";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -36,6 +36,26 @@ export function isAllowedSupabaseUrl(value: string): boolean {
     return url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "[::1]";
   } catch {
     return false;
+  }
+}
+
+export function cleanFirstName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text || text.length > 40) return null;
+  if (/[<>]/.test(text) || /[\u0000-\u001F\u007F]/.test(text)) return null;
+  return text;
+}
+
+/** Read first_name from an access token this server already accepted. */
+export function firstNameFromAccessToken(token: string): string | null {
+  try {
+    const payload = decodeJwt(token);
+    const meta = payload.user_metadata;
+    if (!meta || typeof meta !== "object") return null;
+    return cleanFirstName((meta as { first_name?: unknown }).first_name);
+  } catch {
+    return null;
   }
 }
 

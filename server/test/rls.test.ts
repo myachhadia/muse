@@ -8,6 +8,8 @@ const recommendations = readFileSync(new URL("../../supabase/migrations/20261120
 const dailyCaps = readFileSync(new URL("../../supabase/migrations/20261122120000_daily_caps.sql", import.meta.url), "utf8");
 const feedbackReads = readFileSync(new URL("../../supabase/migrations/20261122200000_feedback_reads.sql", import.meta.url), "utf8");
 const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000_item_image_urls.sql", import.meta.url), "utf8");
+const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122230000_feedback_context.sql", import.meta.url), "utf8");
+const itemSubcategory = readFileSync(new URL("../../supabase/migrations/20261122240000_item_subcategory.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -46,6 +48,14 @@ describe("migration text", () => {
     assert.match(imageUrls, /check \(public\.valid_image_urls\(image_urls\)\)/);
     assert.doesNotMatch(imageUrls, /check \([\s\S]*\bselect\b/i);
     assert.doesNotMatch(imageUrls, /enable row level security|service_role|SUPABASE_SERVICE_ROLE|payment_intent/i);
+    assert.match(feedbackContext, /alter column item_id drop not null/);
+    assert.match(feedbackContext, /action = 'context' and item_id is null/);
+    assert.match(feedbackContext, /new\.item_id is null/);
+    assert.doesNotMatch(feedbackContext, /service_role|SUPABASE_SERVICE_ROLE|payment_intent/i);
+    assert.match(itemSubcategory, /add column subcategory text/);
+    assert.match(itemSubcategory, /items_subcategory_len/);
+    assert.match(itemSubcategory, /char_length\(btrim\(subcategory\)\) between 1 and 80/);
+    assert.doesNotMatch(itemSubcategory, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|create type/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }

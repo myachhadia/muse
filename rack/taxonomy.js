@@ -93,6 +93,16 @@ var MUSE_TAXONOMY = {
       "name": "Sets & Matching",
       "slug": "sets-and-matching",
       "subcategories": []
+    },
+    {
+      "name": "Accessories",
+      "slug": "accessories",
+      "subcategories": [
+        {"name": "Hats", "slug": "hats"},
+        {"name": "Bags", "slug": "bags"},
+        {"name": "Belts", "slug": "belts"},
+        {"name": "Other", "slug": "other"}
+      ]
     }
   ]
 };

@@ -384,12 +384,15 @@ test("signup posts JSON and asks the person to confirm before sign-in", async ()
       const body = JSON.parse(init.body);
       assert.equal(body.email, "muse@example.com");
       assert.equal(body.password, PASSWORD);
+      assert.deepEqual(body.data, { first_name: "Mya" });
       assert.equal(init.body.includes("grant_type"), false);
       return jsonResponse(200, { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" });
     },
     storage,
   });
-  const created = await api.signUp("muse@example.com", PASSWORD);
+  await assert.rejects(() => api.signUp("muse@example.com", PASSWORD, "<b>Mya</b>"), /first_name/);
+  await assert.rejects(() => api.signUp("muse@example.com", PASSWORD, ""), /first_name/);
+  const created = await api.signUp("muse@example.com", PASSWORD, " Mya ");
   assert.equal(created.confirmationRequired, true);
   assert.equal(created.message, "Check your email to confirm, then sign in here");
   assert.equal(created.message, account.confirmEmailMessage);
@@ -692,6 +695,50 @@ test("a save reason patches the latest save event", async () => {
     note: "The blue.",
     reason_chips: ["Color", "Fabric"],
   });
+});
+
+test("updateUser stores a first name on the session", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      const target = new URL(url);
+      calls.push({ path: target.pathname, method: init && init.method, body: init && init.body });
+      if (target.pathname === "/auth/v1/token") {
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: {
+            id: "11111111-1111-4111-8111-111111111111",
+            email: "muse@example.com",
+            user_metadata: {},
+          },
+        });
+      }
+      if (target.pathname === "/auth/v1/user") {
+        return jsonResponse(200, {
+          id: "11111111-1111-4111-8111-111111111111",
+          email: "muse@example.com",
+          user_metadata: { first_name: "Mya" },
+        });
+      }
+      return jsonResponse(200, []);
+    },
+    storage,
+  });
+  await api.signIn("muse@example.com", PASSWORD);
+  assert.equal(api.session().firstName, "");
+  const saved = await api.updateFirstName(" Mya ");
+  assert.equal(saved.firstName, "Mya");
+  assert.equal(api.session().firstName, "Mya");
+  const put = calls.filter((call) => call.method === "PUT")[0];
+  assert.equal(put.path, "/auth/v1/user");
+  assert.deepEqual(JSON.parse(put.body), { data: { first_name: "Mya" } });
+  await assert.rejects(() => api.updateFirstName("<img>"), /first_name/);
 });
 
 test("restore drops a stored password", () => {

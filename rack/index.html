@@ -54,6 +54,10 @@
     <p id="account-copy">Your password is sent only to Supabase. Muse does not store it, place orders, or take payment.</p>
     <p id="account-fixture" class="meta" hidden>Local fixture on this machine. The password is discarded and nothing is stored. This is not Supabase.</p>
     <div id="account-fields">
+      <div class="form-row" id="account-name-row" hidden>
+        <label for="account-name">First name</label>
+        <input id="account-name" type="text" autocomplete="given-name" maxlength="40">
+      </div>
       <div class="form-row">
         <label for="account-email">Email</label>
         <input id="account-email" type="email" autocomplete="username" required>
