@@ -276,6 +276,24 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
         }),
       );
     },
+    async consumeQuota(input) {
+      const payload = await rest<{
+        allowed?: boolean;
+        tool_calls?: number;
+        recommendation_items?: number;
+      }>("rpc/consume_daily_quota", {
+        method: "POST",
+        body: {
+          p_tool_calls: input.toolCalls,
+          p_recommendation_items: input.recommendationItems,
+        },
+      });
+      return {
+        allowed: payload?.allowed === true,
+        toolCalls: Number(payload?.tool_calls ?? 0),
+        recommendationItems: Number(payload?.recommendation_items ?? 0),
+      };
+    },
   };
 }
 

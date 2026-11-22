@@ -1,5 +1,6 @@
 muse-ui-upgrade/muse.local.json
 rack/local-config.js
+rack/publish/
 .DS_Store
 __pycache__/
 

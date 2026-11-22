@@ -19,7 +19,7 @@
 <footer class="site-footer">
   <div class="sheet">
     <p class="retailer">MUSE</p>
-    <p>Local rack. Pieces come from your bot. When none are here yet, connect your bot. Muse is free. Sign-in keeps saves, dismissals, purchase notes, and the closet on your account. A storefront link opens the retailer’s page. A purchase note records approval and does not place an order or take payment. Closet entries come from that record. Undo purchase adds another record and leaves the first one. Photos are private research.</p>
+    <p id="rack-note">Local rack. Pieces come from your bot. When none are here yet, connect your bot. Muse is free. Sign-in keeps saves, dismissals, purchase notes, and the closet on your account. A storefront link opens the retailer’s page. A purchase note records approval and does not place an order or take payment. Closet entries come from that record. Undo purchase adds another record and leaves the first one. Photos are private research.</p>
     <p id="feedback-sync" class="meta" hidden>Feedback not synced · <button type="button" class="texty" data-action="sync-feedback" title="Choose the Muse folder">Sync</button> · <button type="button" class="texty" data-action="export-feedback">Export feedback</button></p>
   </div>
 </footer>
@@ -70,6 +70,7 @@
     <p id="account-error" class="meta" role="alert"></p>
     <div class="stack">
       <button type="submit" class="btn-primary" id="account-submit">Continue</button>
+      <button type="button" class="texty" id="account-create" data-action="create-account">Create account</button>
       <button type="button" class="texty" id="account-signout" data-action="sign-out" hidden>Sign out</button>
       <button type="button" class="texty" data-action="close-account">Close</button>
     </div>

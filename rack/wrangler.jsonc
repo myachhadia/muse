@@ -1,0 +1,11 @@
+{
+  // Assets-only storefront. No Worker script, no KV, and no account id.
+  // Build rack/publish with `python3 rack/build_hosted.py` first.
+  // Deploy with `npx wrangler deploy --config rack/wrangler.jsonc`.
+  // Do not put secrets or an account id in this file.
+  "name": "muse-app",
+  "compatibility_date": "2026-11-20",
+  "assets": {
+    "directory": "./publish"
+  }
+}

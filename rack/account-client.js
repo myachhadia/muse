@@ -4,6 +4,8 @@
   root.MuseAccount = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   var STORAGE_KEY = "muse.account.session.v1";
+  var CONFIRM_EMAIL = "Check your email to confirm, then sign in here";
+  var REFRESH_SKEW_MS = 60000;
   var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
   var EVENT_SELECT = "id,item_id,action,reason,note,reason_chips,created_at";
 
@@ -240,6 +242,33 @@
     var base = resolveBase(config);
     var anonKey = config.anonKey || "";
     var session = null;
+    var refreshing = null;
+    var epoch = 0;
+
+    function wipeMuseKeys(store) {
+      if (!store || typeof store.removeItem !== "function") return;
+      var keys = [];
+      if (typeof store.key === "function" && typeof store.length === "number") {
+        for (var i = 0; i < store.length; i += 1) {
+          var key = store.key(i);
+          if (key) keys.push(key);
+        }
+      } else if (typeof store.dump === "function") {
+        keys = Object.keys(store.dump());
+      }
+      keys.forEach(function (key) {
+        if (String(key).toLowerCase().indexOf("muse") === 0) store.removeItem(key);
+      });
+    }
+
+    function clearStoredState() {
+      wipeMuseKeys(storage);
+      wipeMuseKeys(deps.localStorage);
+      try { wipeMuseKeys(root.localStorage); } catch (err) { /* private mode */ }
+      try {
+        if (root.sessionStorage && root.sessionStorage !== storage) wipeMuseKeys(root.sessionStorage);
+      } catch (err) { /* private mode */ }
+    }
 
     function origin() {
       return new URL(base + "/");
@@ -252,8 +281,57 @@
       else storage.setItem(STORAGE_KEY, JSON.stringify(next));
     }
 
+    function doRefresh() {
+      if (!session || !session.refreshToken) return Promise.reject(new Error("signed_out"));
+      var token = session.refreshToken;
+      var userId = session.userId;
+      var email = session.email;
+      var started = epoch;
+      return fetchImpl(new URL("/auth/v1/token?grant_type=refresh_token", origin()), {
+        method: "POST",
+        headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ refresh_token: token })
+      }).then(function (response) {
+        return response.json().then(function (payload) {
+          if (!response.ok || !payload || !payload.access_token || !payload.refresh_token) throw new Error("refresh");
+          if (payload.user && payload.user.id && payload.user.id !== userId) throw new Error("refresh");
+          if (started !== epoch) return;
+          remember({
+            accessToken: payload.access_token,
+            refreshToken: payload.refresh_token,
+            expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
+            userId: userId,
+            email: (payload.user && payload.user.email) || email
+          });
+        }, function () {
+          throw new Error("refresh");
+        });
+      });
+    }
+
+    function ensureSession() {
+      if (!session || !session.accessToken) return Promise.reject(new Error("signed_out"));
+      if (session.expiresAt && session.expiresAt - Date.now() > REFRESH_SKEW_MS) return Promise.resolve();
+      if (!session.refreshToken) {
+        remember(null);
+        return Promise.reject(new Error("signed_out"));
+      }
+      if (!refreshing) {
+        var started = epoch;
+        refreshing = doRefresh().then(function () {
+          refreshing = null;
+        }, function (err) {
+          refreshing = null;
+          if (started === epoch) remember(null);
+          throw err;
+        });
+      }
+      return refreshing;
+    }
+
     function rest(path, init) {
       init = init || {};
+      return ensureSession().then(function () {
       if (!session || !session.accessToken) return Promise.reject(new Error("signed_out"));
       var headers = {
         apikey: anonKey,
@@ -280,6 +358,7 @@
           }
           return payload;
         });
+      });
       });
     }
 
@@ -373,8 +452,46 @@
           });
         });
       },
+      signUp: function (email, password) {
+        var address = String(email || "").trim();
+        var secret = password == null ? "" : String(password);
+        if (!address || !secret) return Promise.reject(new Error("sign_up"));
+        var url = new URL("/auth/v1/signup", origin());
+        var loc = root.location;
+        if (loc && (loc.protocol === "http:" || loc.protocol === "https:") && loc.origin && loc.origin !== "null") {
+          url.searchParams.set("redirect_to", loc.origin + "/");
+        }
+        return fetchImpl(url, {
+          method: "POST",
+          headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+          body: JSON.stringify({ email: address, password: secret })
+        }).then(function (response) {
+          return response.json().then(function (payload) {
+            if (!response.ok || !payload || typeof payload !== "object") throw new Error("sign_up");
+            var user = payload.user && payload.user.id ? payload.user : null;
+            if (payload.access_token && user) {
+              var next = {
+                accessToken: payload.access_token,
+                refreshToken: payload.refresh_token || "",
+                expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
+                userId: user.id,
+                email: user.email || address
+              };
+              remember(next);
+              return { confirmationRequired: false, userId: next.userId, email: next.email, expiresAt: next.expiresAt };
+            }
+            remember(null);
+            return { confirmationRequired: true, message: CONFIRM_EMAIL };
+          }, function () {
+            throw new Error("sign_up");
+          });
+        });
+      },
       signOut: function () {
-        remember(null);
+        epoch += 1;
+        session = null;
+        refreshing = null;
+        clearStoredState();
       },
       session: function () {
         if (!session) return null;
@@ -386,12 +503,18 @@
         if (!raw) return null;
         try {
           var stored = JSON.parse(raw);
-          if (!stored || !stored.accessToken || !stored.userId || !stored.expiresAt || stored.expiresAt <= Date.now()) {
+          if (!stored || !stored.accessToken || !stored.userId) {
             storage.removeItem(STORAGE_KEY);
             session = null;
             return null;
           }
           if (Object.prototype.hasOwnProperty.call(stored, "password")) {
+            storage.removeItem(STORAGE_KEY);
+            session = null;
+            return null;
+          }
+          var fresh = stored.expiresAt && stored.expiresAt - Date.now() > REFRESH_SKEW_MS;
+          if (!fresh && !stored.refreshToken) {
             storage.removeItem(STORAGE_KEY);
             session = null;
             return null;
@@ -580,6 +703,7 @@
     activeRecommendations: activeRecommendations,
     dismissalReason: dismissalReason,
     formatAmount: formatAmount,
-    storageKey: STORAGE_KEY
+    storageKey: STORAGE_KEY,
+    confirmEmailMessage: CONFIRM_EMAIL
   };
 });

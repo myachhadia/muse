@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 
 const migration = readFileSync(new URL("../../supabase/migrations/20261120120000_init_user_state.sql", import.meta.url), "utf8");
 const recommendations = readFileSync(new URL("../../supabase/migrations/20261120143000_bot_recommendations.sql", import.meta.url), "utf8");
+const dailyCaps = readFileSync(new URL("../../supabase/migrations/20261122120000_daily_caps.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -23,6 +24,13 @@ describe("migration text", () => {
     assert.match(recommendations, /create policy feedback_events_owner on public\.feedback_events[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
     assert.doesNotMatch(recommendations, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(recommendations, /using\s*\(\s*true\s*\)/i);
+    assert.match(dailyCaps, /alter table public\.usage_daily enable row level security/);
+    assert.match(dailyCaps, /alter table public\.usage_daily force row level security/);
+    assert.match(dailyCaps, /create policy usage_daily_owner on public\.usage_daily[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(dailyCaps, /v_calls \+ p_tool_calls > 500/);
+    assert.match(dailyCaps, /v_items \+ p_recommendation_items > 100/);
+    assert.doesNotMatch(dailyCaps, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.doesNotMatch(dailyCaps, /using\s*\(\s*true\s*\)/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }
@@ -91,7 +99,64 @@ describe("row level security in postgres", () => {
     await assert.rejects(() => db.exec("set role anon; select * from public.feedback_events"));
     await db.exec("reset role");
   });
+
+  it("caps each account for the UTC day and keeps the other account's counter", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      create schema if not exists auth;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid
+      language sql stable
+      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create role anon nologin;
+      create role authenticated nologin;
+    `);
+    await db.exec(migration);
+    await db.exec(recommendations);
+    await db.exec(dailyCaps);
+    await db.exec(`
+      grant authenticated to current_user;
+      grant anon to current_user;
+      grant usage on schema auth to authenticated, anon;
+      grant execute on function auth.uid() to authenticated, anon;
+      insert into auth.users (id) values ('${USER_A}'), ('${USER_B}');
+    `);
+
+    const under = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 99) as quota"))[0]);
+    assert.equal(under.allowed, true);
+    assert.equal(under.tool_calls, 1);
+    assert.equal(under.recommendation_items, 99);
+    const filled = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 1) as quota"))[0]);
+    assert.equal(filled.allowed, true);
+    assert.equal(filled.recommendation_items, 100);
+    const overItems = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 1) as quota"))[0]);
+    assert.equal(overItems.allowed, false);
+    assert.equal(overItems.tool_calls, 2);
+    assert.equal(overItems.recommendation_items, 100);
+
+    const other = quotaOf((await asUser(db, USER_B, "select public.consume_daily_quota(500, 0) as quota"))[0]);
+    assert.equal(other.allowed, true);
+    assert.equal(other.tool_calls, 500);
+    assert.equal(other.recommendation_items, 0);
+    const overCalls = quotaOf((await asUser(db, USER_B, "select public.consume_daily_quota(1, 0) as quota"))[0]);
+    assert.equal(overCalls.allowed, false);
+    assert.equal(overCalls.tool_calls, 500);
+
+    const stillA = await asUser(db, USER_A, "select tool_calls, recommendation_items from public.usage_daily");
+    assert.deepEqual(stillA, [{ tool_calls: 2, recommendation_items: 100 }]);
+    const hidden = await asUser(db, USER_B, "select tool_calls, recommendation_items from public.usage_daily");
+    assert.deepEqual(hidden, [{ tool_calls: 500, recommendation_items: 0 }]);
+    await assert.rejects(() => asUser(db, USER_A, "update public.usage_daily set tool_calls = 0"));
+    await assert.rejects(() => db.exec("set role anon; select public.consume_daily_quota(1, 0)"));
+    await db.exec("reset role");
+  });
 });
+
+function quotaOf(row: Record<string, unknown> | undefined): { allowed: boolean; tool_calls: number; recommendation_items: number } {
+  const value = row?.quota;
+  const parsed = typeof value === "string" ? JSON.parse(value) : value;
+  return parsed as { allowed: boolean; tool_calls: number; recommendation_items: number };
+}
 
 async function asUser(db: PGlite, userId: string, sql: string): Promise<Record<string, unknown>[]> {
   await db.exec(`select set_config('request.jwt.claim.sub', '${userId}', false); set role authenticated;`);

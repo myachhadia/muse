@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""The public publish set leaves out the catalog, photos, and service-role keys."""
+
+import base64
+import json
+import os
+import pathlib
+import tempfile
+import unittest
+
+import build_hosted
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+RACK = pathlib.Path(__file__).resolve().parent
+PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
+PUBLISHED = {
+    "index.html",
+    "app.css",
+    "app.js",
+    "account-client.js",
+    "taxonomy.js",
+    "local-config.js",
+    "account-config.json",
+    "_headers",
+}
+
+
+class HostedPublishTest(unittest.TestCase):
+    def setUp(self):
+        self.previous = {
+            "SUPABASE_URL": os.environ.get("SUPABASE_URL"),
+            "SUPABASE_ANON_KEY": os.environ.get("SUPABASE_ANON_KEY"),
+        }
+
+    def tearDown(self):
+        for name, value in self.previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+    def test_publish_dir_excludes_catalog_and_photos(self):
+        self.assertTrue((RACK / "catalog.js").is_file())
+        self.assertTrue((ROOT / "muse-ui-upgrade" / "assets").is_dir())
+        os.environ["SUPABASE_URL"] = "https://abc-project.supabase.co"
+        os.environ["SUPABASE_ANON_KEY"] = "anon-public-key"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(build_hosted.build_publish(tmp))
+            names = {path.name for path in out.iterdir()}
+            self.assertEqual(names, PUBLISHED)
+            self.assertFalse(any(path.is_dir() for path in out.iterdir()))
+            self.assertFalse(any(path.suffix.lower() in PHOTO_SUFFIXES for path in out.iterdir()))
+            joined = "\n".join(path.read_text(encoding="utf-8") for path in out.iterdir())
+            self.assertNotIn("service_role", joined.lower())
+            self.assertNotIn("catalog.js", names)
+            self.assertNotIn("serve.py", names)
+            index = (out / "index.html").read_text(encoding="utf-8")
+            self.assertNotIn("Local rack", index)
+            self.assertIn(build_hosted.PRIVACY, index)
+            self.assertNotIn("sync-feedback", index)
+            self.assertNotIn("export-feedback", index)
+            self.assertNotIn("Scan for more", index)
+            for attrs in build_hosted._script_attrs(index):
+                self.assertIn("src=", attrs.lower())
+            local = (out / "local-config.js").read_text(encoding="utf-8")
+            self.assertEqual(
+                local,
+                'var MUSE_LOCAL = {"present":false,"scan_url":false,"sync":false,"hosted":true};\n',
+            )
+            self.assertNotIn("scan_sender_key", local)
+            config = json.loads((out / "account-config.json").read_text(encoding="utf-8"))
+            self.assertEqual(config["mode"], "supabase")
+            self.assertEqual(config["supabaseUrl"], "https://abc-project.supabase.co")
+            self.assertEqual(config["anonKey"], "anon-public-key")
+            self.assertEqual(config["payments"], "not_configured")
+            self.assertEqual(config["affiliate_feed"], "not_configured")
+            headers = (out / "_headers").read_text(encoding="utf-8")
+            self.assertIn("default-src 'self'", headers)
+            self.assertIn("connect-src 'self' https://abc-project.supabase.co", headers)
+            self.assertIn("img-src https: data:", headers)
+            self.assertIn("script-src 'self'", headers)
+            self.assertIn("style-src 'self' 'unsafe-inline'", headers)
+            self.assertIn("base-uri 'none'", headers)
+            self.assertIn("frame-ancestors 'none'", headers)
+            self.assertIn("Referrer-Policy: no-referrer", headers)
+            self.assertIn("X-Content-Type-Options: nosniff", headers)
+            self.assertNotIn("__SUPABASE_ORIGIN__", headers)
+            script = (out / "app.js").read_text(encoding="utf-8")
+            self.assertIn("https://muse-mcp.mya-chhadia.workers.dev/mcp", script)
+            self.assertIn(build_hosted.PRIVACY, script)
+
+    def test_account_config_rejects_service_role(self):
+        os.environ["SUPABASE_URL"] = "https://abc-project.supabase.co"
+        os.environ["SUPABASE_ANON_KEY"] = "service_role-secret"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "publish"
+            with self.assertRaises(build_hosted.HostedBuildError):
+                build_hosted.build_publish(out)
+            self.assertFalse(out.exists())
+        payload = base64.urlsafe_b64encode(json.dumps({"role": "service_role"}).encode("utf-8")).decode("ascii").rstrip("=")
+        os.environ["SUPABASE_ANON_KEY"] = "eyJhbGciOiJIUzI1NiJ9." + payload + ".sig"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp) / "publish"
+            with self.assertRaises(build_hosted.HostedBuildError):
+                build_hosted.build_publish(out)
+            self.assertFalse((out / "account-config.json").exists())
+
+    def test_wrangler_is_assets_only_without_an_account_id(self):
+        text = (RACK / "wrangler.jsonc").read_text(encoding="utf-8")
+        self.assertIn('"name": "muse-app"', text)
+        self.assertIn('"./publish"', text)
+        self.assertNotIn("account_id", text)
+        self.assertNotIn('"main"', text)
+        self.assertNotIn("service_role", text)
+        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertIn("rack/publish/", gitignore)
+
+
+if __name__ == "__main__":
+    unittest.main()

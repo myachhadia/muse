@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { createMemoryDatabase } from "../src/memory-db.ts";
+import { DAILY_LIMIT_MESSAGE, DailyLimitError, callWithQuota } from "../src/quota.ts";
+import { createSupabaseDb } from "../src/supabase-db.ts";
+import { addRecommendations } from "../src/tools.ts";
+
+const USER_A = "11111111-1111-4111-8111-111111111111";
+const USER_B = "22222222-2222-4222-8222-222222222222";
+
+function recommendation(url: string) {
+  return {
+    url,
+    title: "Cobalt mock neck",
+    brand: "Vuori",
+    price: null,
+    category: "Tops",
+    why_picked: "The cobalt is the color she wears.",
+    source: "nightly",
+  };
+}
+
+describe("daily caps", () => {
+  it("allows a recommendation under the cap and rejects the one that would pass it without writing", async () => {
+    const database = createMemoryDatabase();
+    const db = database.forUser(USER_A);
+    const first = await callWithQuota(db, "add_recommendations", { items: [recommendation("https://shop.example/one")] }, () =>
+      addRecommendations(db, { items: [recommendation("https://shop.example/one")] }),
+    );
+    assert.equal(first.items.length, 1);
+    await db.consumeQuota({ toolCalls: 0, recommendationItems: 99 });
+    let wrote = false;
+    await assert.rejects(
+      () =>
+        callWithQuota(db, "add_recommendations", { items: [recommendation("https://shop.example/over")] }, async () => {
+          wrote = true;
+          return addRecommendations(db, { items: [recommendation("https://shop.example/over")] });
+        }),
+      (error: unknown) => error instanceof DailyLimitError && error.message === DAILY_LIMIT_MESSAGE,
+    );
+    assert.equal(wrote, false);
+    assert.deepEqual((await db.listItems()).map((item) => item.url), ["https://shop.example/one"]);
+  });
+
+  it("rejects the 501st tool call and leaves the other account's counter alone", async () => {
+    const database = createMemoryDatabase();
+    const a = database.forUser(USER_A);
+    const b = database.forUser(USER_B);
+    const filled = await a.consumeQuota({ toolCalls: 500, recommendationItems: 0 });
+    assert.equal(filled.allowed, true);
+    assert.equal(filled.toolCalls, 500);
+    await assert.rejects(
+      () => callWithQuota(a, "get_storefront", {}, async () => "should not run"),
+      (error: unknown) => error instanceof DailyLimitError && error.message === "Daily limit reached for this account; try again tomorrow",
+    );
+    const other = await callWithQuota(b, "add_recommendations", { items: [recommendation("https://shop.example/b")] }, () =>
+      addRecommendations(b, { items: [recommendation("https://shop.example/b")] }),
+    );
+    assert.equal(other.items.length, 1);
+    assert.equal((await a.listItems()).length, 0);
+    assert.equal((await b.listItems()).length, 1);
+    const blocked = await a.consumeQuota({ toolCalls: 1, recommendationItems: 0 });
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.toolCalls, 500);
+    const open = await b.consumeQuota({ toolCalls: 1, recommendationItems: 0 });
+    assert.equal(open.allowed, true);
+    assert.equal(open.toolCalls, 2);
+  });
+
+  it("asks Supabase with the user token and does not write when the quota says no", async () => {
+    const calls: string[] = [];
+    const db = createSupabaseDb({
+      supabaseUrl: "https://project.supabase.co",
+      anonKey: "anon-public-key",
+      accessToken: "a".repeat(24),
+      fetchImpl: async (url, init) => {
+        calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get("authorization"), `Bearer ${"a".repeat(24)}`);
+        assert.equal(headers.get("apikey"), "anon-public-key");
+        assert.equal(headers.get("content-type"), "application/json");
+        const body = JSON.parse(String(init?.body));
+        assert.equal(body.p_tool_calls, 1);
+        assert.equal(body.p_recommendation_items, 1);
+        assert.equal(JSON.stringify(body).includes("service_role"), false);
+        return new Response(JSON.stringify({ allowed: false, tool_calls: 500, recommendation_items: 100 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    let wrote = false;
+    await assert.rejects(
+      () => callWithQuota(db, "add_recommendations", { items: [recommendation("https://shop.example/over")] }, async () => {
+        wrote = true;
+        return { items: [] };
+      }),
+      (error: unknown) => error instanceof DailyLimitError,
+    );
+    assert.equal(wrote, false);
+    assert.deepEqual(calls, ["POST https://project.supabase.co/rest/v1/rpc/consume_daily_quota"]);
+  });
+});
