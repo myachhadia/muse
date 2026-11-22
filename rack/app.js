@@ -194,6 +194,7 @@
     else if (name === "heart") path("M12 19s-6.2-3.9-6.2-7.6A3.3 3.3 0 0 1 12 8.6 3.3 3.3 0 0 1 18.2 11.4C18.2 15.1 12 19 12 19Z");
     else if (name === "close") path("M6 6l12 12M18 6 6 18");
     else if (name === "chevron") path("M9 5l7 7-7 7");
+    else if (name === "menu") { path("M4 7h16"); path("M4 12h16"); path("M4 17h16"); }
     else if (name === "sliders") { path("M4 8h16M4 16h16"); circ("8", "8", "1.2"); circ("15", "16", "1.2"); }
     else if (name === "bag") path("M6.5 8h11l-.8 12H7.3L6.5 8ZM9 8V7.2A3 3 0 0 1 12 4a3 3 0 0 1 3 3.2V8");
     return svg;
@@ -2977,6 +2978,19 @@
     var input = h("input", { id: "q", type: "search", autocomplete: "off", "aria-label": "Search pieces", placeholder: "Search" });
     input.value = ui.q;
     search.appendChild(input);
+    var searchRow = h("div", { class: "search-row" });
+    searchRow.append(
+      search,
+      h("button", {
+        type: "button",
+        class: "cat-filter-btn",
+        "data-action": "open-cat-filters",
+        "aria-label": "Filters",
+        "aria-expanded": "false",
+        "aria-controls": "cat-filters"
+      }, [icon("menu")]),
+      h("div", { class: "cat-filter-current" })
+    );
     var cluster = h("div", { class: "header-nav" });
     var nav = h("nav", { class: "store-nav", "aria-label": "Rack", id: "store-nav" });
     nav.append(
@@ -3000,7 +3014,7 @@
       })
     );
     cluster.append(nav, utils);
-    bar.append(search, cluster);
+    bar.append(searchRow, cluster);
     var catNav = h("nav", { class: "cat-nav", id: "cat-nav", "aria-label": "Categories" });
     (taxonomy().categories || []).forEach(function (entry) {
       var item = h("div", { class: "cat-item" });
@@ -3034,6 +3048,51 @@
     return root;
   }
 
+  function markCatFiltersClosed() {
+    var catBtn = document.querySelector("[data-action='open-cat-filters']");
+    if (catBtn) catBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function syncCatFilter() {
+    var btn = document.querySelector("[data-action='open-cat-filters']");
+    var panel = document.getElementById("cat-filters");
+    if (btn) {
+      btn.hidden = currentView !== "discover";
+      btn.setAttribute("aria-expanded", panel && panel.open ? "true" : "false");
+    }
+    var slot = document.querySelector(".cat-filter-current");
+    if (!slot) return;
+    slot.replaceChildren();
+    if (currentView === "discover" && ui.category !== "All") {
+      var label = ui.subcategory ? ui.category + " · " + ui.subcategory : ui.category;
+      slot.appendChild(h("button", {
+        type: "button",
+        class: "chip",
+        "data-action": "chip",
+        "data-key": "category",
+        text: label + "  ×"
+      }));
+    }
+  }
+
+  function fillCatFilters() {
+    var body = document.getElementById("cat-filters-body");
+    if (!body) return;
+    body.replaceChildren();
+    (taxonomy().categories || []).forEach(function (entry) {
+      var group = h("div", { class: "cat-filter-group" });
+      var catBtn = h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, text: entry.name });
+      if (ui.category === entry.name && !ui.subcategory) catBtn.setAttribute("aria-current", "page");
+      group.appendChild(catBtn);
+      (entry.subcategories || []).forEach(function (sub) {
+        var subBtn = h("button", { type: "button", "data-action": "cat", "data-cat": entry.name, "data-sub": sub.name, text: sub.name });
+        if (ui.category === entry.name && ui.subcategory === sub.name) subBtn.setAttribute("aria-current", "page");
+        group.appendChild(subBtn);
+      });
+      body.appendChild(group);
+    });
+  }
+
   function closeCatMenus() {
     document.querySelectorAll(".cat-item.open").forEach(function (el) {
       el.classList.remove("open");
@@ -3062,6 +3121,7 @@
     if (accountBtn) accountBtn.textContent = accountLabel();
     var catNav = document.getElementById("cat-nav");
     if (catNav) catNav.hidden = currentView !== "discover";
+    syncCatFilter();
     syncScanRow();
   }
 
@@ -3883,10 +3943,26 @@
       ui.newTonight = !ui.newTonight;
       say(ui.newTonight ? "New tonight selected." : "New tonight cleared.");
       render();
+    } else if (action === "open-cat-filters") {
+      ui.catFilterOpener = t;
+      fillCatFilters();
+      var catPanel = document.getElementById("cat-filters");
+      t.setAttribute("aria-expanded", "true");
+      if (catPanel && !catPanel.open) catPanel.showModal();
+    } else if (action === "close-cat-filters") {
+      var openPanel = document.getElementById("cat-filters");
+      if (openPanel && openPanel.open) openPanel.close();
+      markCatFiltersClosed();
     } else if (action === "cat") {
       var catName = t.getAttribute("data-cat") || "All";
       var subName = t.getAttribute("data-sub") || "";
+      var fromCatPanel = t.closest("#cat-filters");
       closeCatMenus();
+      if (fromCatPanel) {
+        var catDialog = document.getElementById("cat-filters");
+        if (catDialog && catDialog.open) catDialog.close();
+        markCatFiltersClosed();
+      }
       if (catName === "All") go("#discover");
       else go(categoryHash(catName, subName));
       say((subName || (catName === "All" ? "All clothing" : catName)) + " selected.");
@@ -4112,10 +4188,11 @@
         zoom.close();
         return;
       }
-      var open = ["scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      var open = ["cat-filters", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
       if (open) {
         e.preventDefault();
         open.close();
+        if (open.id === "cat-filters") markCatFiltersClosed();
       } else if (ui.menuOpen) {
         e.preventDefault();
         ui.menuOpen = false;
@@ -4129,7 +4206,7 @@
         }
       }
     } else if (e.key === "Tab") {
-      var box = ["zoom", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
+      var box = ["zoom", "cat-filters", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
       if (!box) return;
       var nodes = focusables(box);
       if (!nodes.length) return;
@@ -4165,6 +4242,7 @@
       var opener = ui[openerKey];
       if (saveSkip) dismissSkip();
       else dialog.close();
+      if (dialog.id === "cat-filters") markCatFiltersClosed();
       if (opener && document.contains(opener)) opener.focus();
     }
     dialog.addEventListener("click", function (e) {
@@ -4184,6 +4262,11 @@
         ui.drawerId = null;
       } else {
         ui.focusKey = "";
+      }
+      if (dialog.id === "cat-filters") {
+        var catBtn = document.querySelector("[data-action='open-cat-filters']");
+        if (catBtn) catBtn.setAttribute("aria-expanded", "false");
+        if ((!el || !document.contains(el)) && catBtn) el = catBtn;
       }
       if (el && document.contains(el)) el.focus();
       focusSoon(el);
@@ -4528,6 +4611,34 @@
       check("empty-search", document.getElementById("empty").textContent.indexOf("Nothing matches") !== -1);
       clearFilters();
       check("taxonomy-nav", document.querySelectorAll("#cat-nav > .cat-item").length === 10 && !!document.querySelector("#cat-nav > .cat-item > [data-cat='Sweaters & Knits']") && !!document.querySelector("#cat-nav > .cat-item > [data-cat='Accessories']") && !document.querySelector("[data-cat='Layers']") && !document.querySelector("[data-cat='Knits']") && !document.querySelector("[data-cat='Denim']"));
+      var catFilterBtn = document.querySelector("[data-action='open-cat-filters']");
+      var menuBtn = document.querySelector("[data-action='toggle-menu']");
+      var narrowCats = window.matchMedia("(max-width: 720px)").matches;
+      check("cat-filter-button", !!catFilterBtn && catFilterBtn.getAttribute("aria-label") === "Filters" && catFilterBtn.getAttribute("aria-expanded") === "false" && catFilterBtn.getAttribute("aria-controls") === "cat-filters" && !!menuBtn && menuBtn.textContent === "Menu" && !catFilterBtn.closest(".utilities") && catFilterBtn !== menuBtn);
+      check("cat-filter-layout", narrowCats ? getComputedStyle(document.getElementById("cat-nav")).display === "none" && getComputedStyle(catFilterBtn).display !== "none" : getComputedStyle(document.getElementById("cat-nav")).display !== "none" && getComputedStyle(catFilterBtn).display === "none");
+      catFilterBtn.click();
+      var catPanel = document.getElementById("cat-filters");
+      var catHeading = document.getElementById("cat-filters-title");
+      check("cat-filter-open", catPanel.open && catFilterBtn.getAttribute("aria-expanded") === "true" && catPanel.textContent.indexOf("Accessories") !== -1 && !!catPanel.querySelector("[data-sub='Hats']") && !!catPanel.querySelector("[data-sub='Bags']") && !!catPanel.querySelector("[data-sub='Belts']") && !!catPanel.querySelector("[data-sub='Other']"));
+      catHeading.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      catHeading.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("cat-filter-inside", catPanel.open);
+      catHeading.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      catPanel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("cat-filter-drag", catPanel.open);
+      catPanel.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      catPanel.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      check("cat-filter-backdrop", !catPanel.open && document.activeElement === catFilterBtn && catFilterBtn.getAttribute("aria-expanded") === "false");
+      catFilterBtn.click();
+      document.querySelector("#cat-filters [data-cat='Dresses'][data-sub='Mini']").click();
+      check("cat-filter-apply", !document.getElementById("cat-filters").open && ui.category === "Dresses" && ui.subcategory === "Mini" && text(".cat-filter-current").indexOf("Dresses") !== -1 && text(".cat-filter-current").indexOf("Mini") !== -1 && !!document.querySelector(".cat-filter-current [data-action='chip']"));
+      catFilterBtn = document.querySelector("[data-action='open-cat-filters']");
+      catFilterBtn.click();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      check("cat-filter-esc", !document.getElementById("cat-filters").open && ui.category === "Dresses" && ui.subcategory === "Mini");
+      document.querySelector(".cat-filter-current [data-action='chip']").click();
+      check("cat-filter-chip", ui.category === "All" && !ui.subcategory && text(".cat-filter-current") === "");
+      clearFilters();
       var jeansToggle = document.querySelector("#cat-nav > .cat-item > [data-cat='Jeans']").parentElement.querySelector("[data-action='toggle-cat']");
       jeansToggle.click();
       check("cat-menu-open", jeansToggle.getAttribute("aria-expanded") === "true" && jeansToggle.closest(".cat-item").classList.contains("open") && jeansToggle.closest(".cat-item").textContent.indexOf("Shop all Jeans") !== -1);
@@ -6089,6 +6200,7 @@
     bindDialog(document.getElementById("drawer"), "drawerOpener");
     bindDialog(document.getElementById("zoom"), "zoomOpener");
     bindDialog(document.getElementById("filters"), "filterOpener");
+    bindDialog(document.getElementById("cat-filters"), "catFilterOpener");
     bindDialog(document.getElementById("modal"), "modalOpener");
     bindDialog(document.getElementById("mark"), "markOpener");
     bindDialog(document.getElementById("scan"), "scanOpener");
