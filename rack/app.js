@@ -4177,8 +4177,11 @@
       var aboutText = text("#about");
       var staleLine = ["fuzzy", "vest"].join(" ");
       check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.tagName.toLowerCase() === "svg" && aboutFlow.querySelectorAll("rect").length === 6 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1);
+      var setupList = document.getElementById("about-setup");
+      var setupStyle = setupList ? getComputedStyle(setupList) : null;
+      check("about-setup", !!setupList && setupList.tagName === "OL" && setupList.children.length === 8 && aboutText.indexOf("Connect your bot") < aboutText.indexOf("Set up your bot") && aboutText.indexOf("Set up your bot") < aboutText.indexOf("Privacy") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("add_recommendations") !== -1 && aboutText.indexOf("list_feedback") !== -1 && aboutText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("up to 8") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && !!setupStyle && setupStyle.borderTopWidth === "1px" && parseFloat(setupStyle.borderRadius) >= 2);
       go("#discover");
-      check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("rack-note"));
+      check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
       var savedLocalEarly = window.MUSE_LOCAL;
       var earlyFetch = window.fetch;
       var earlyCalls = 0;
@@ -5151,6 +5154,21 @@
     page.appendChild(h("h2", { text: "Connect your bot" }));
     page.appendChild(h("p", { text: "Add it as a custom connector in Grok Bot, then sign in with the same Muse account." }));
     page.appendChild(h("p", { class: "meta" }, [h("a", { href: MCP_URL, text: MCP_URL })]));
+    page.appendChild(h("h2", { text: "Set up your bot" }));
+    var setup = h("ol", { id: "about-setup", class: "about-setup" });
+    [
+      "Use a Grok Bot for shopping and style. Tell it your sizes, budget, brands you wear, and what you never wear.",
+      "Add the Muse connector at the URL above and sign in with the same account you use on this rack. If the bot does not list the Muse tools after an update, reconnect the connector.",
+      "Ask it to save your brands with add_brand, your styles with add_style, and a one- or two-sentence summary written to you with update_taste_summary. That summary is the text at the top of the Style tab.",
+      "Ask it to add picks with add_recommendations: the retailer link, title, category, why it fits, and a short source. Include the price only when it knows it. Send every https photo from the retailer page, up to 8 links. Muse stores the links and does not download the files.",
+      "Leave a reason when you save or dismiss. “Too boxy in the shoulders” teaches more than “no.”",
+      "Ask the bot to read unread feedback with list_feedback, fold it into your summary with update_taste_summary, then mark it learned with mark_feedback_learned. The Style tab shows what it picked up.",
+      "Optional. In your bot, set a routine, such as once a week, to refresh picks and read new feedback. Muse does not run that schedule.",
+      "If a retailer page only gives the bot one image link, that pick shows one photo."
+    ].forEach(function (line) {
+      setup.appendChild(h("li", { text: line }));
+    });
+    page.appendChild(setup);
     page.appendChild(h("h2", { text: "Privacy" }));
     page.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
     page.appendChild(h("h2", { text: "Notes" }));
