@@ -109,6 +109,50 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
     return (text ? JSON.parse(text) : null) as T;
   }
 
+  async function restPage<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}): Promise<{ rows: T[]; range: string | null }> {
+    const headers = new Headers();
+    headers.set("apikey", options.anonKey);
+    headers.set("authorization", `Bearer ${options.accessToken}`);
+    headers.set("accept", "application/json");
+    if (init.prefer) headers.set("prefer", init.prefer);
+    const response = await fetchImpl(new URL(`/rest/v1/${path}`, base), {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      let code = `http_${response.status}`;
+      if (text) {
+        try {
+          const payload = JSON.parse(text) as { code?: string };
+          if (typeof payload.code === "string" && payload.code.length < 40) code = payload.code;
+        } catch {
+          // The page error is still a failed query.
+        }
+      }
+      throw new QueryError(response.status, code);
+    }
+    const rows = (text ? JSON.parse(text) : []) as T[];
+    return { rows: Array.isArray(rows) ? rows : [], range: response.headers.get("content-range") };
+  }
+
+  async function listAll<T>(path: string): Promise<T[]> {
+    const pageSize = 1000;
+    const rows: T[] = [];
+    let offset = 0;
+    for (;;) {
+      const sep = path.includes("?") ? "&" : "?";
+      const page = await restPage<T>(`${path}${sep}limit=${pageSize}&offset=${offset}`, { prefer: "count=exact" });
+      rows.push(...page.rows);
+      const end = /^(\d+)-(\d+)/.exec(page.range ?? "");
+      const total = /\/(\d+)$/.exec(page.range ?? "");
+      const more = total && end ? Number(end[2]) + 1 < Number(total[1]) : page.rows.length >= pageSize;
+      if (!more || page.rows.length === 0 || offset > 20000) return rows;
+      offset += page.rows.length;
+    }
+  }
+
   function one<T>(rows: T[]): T {
     const row = rows[0];
     if (!row) throw new QueryError(502, "empty_result");
@@ -158,8 +202,16 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
       });
       return rows.length > 0;
     },
-    listItems() {
-      return rest<ItemRow[]>(`items?select=${itemSelect}&order=created_at.desc`).then((rows) => rows.map(toItem));
+    async listItems() {
+      try {
+        const rows = await listAll<ItemRow>(`items?select=${itemSelect}&order=created_at.desc`);
+        return rows.map(toItem);
+      } catch (error) {
+        if (!(error instanceof QueryError) || (error.code !== "PGRST204" && error.code !== "42703")) throw error;
+        const plain = itemSelect.replace(",image_urls", "").replace(",subcategory", "");
+        const rows = await listAll<ItemRow>(`items?select=${plain}&order=created_at.desc`);
+        return rows.map(toItem);
+      }
     },
     async findItemById(id) {
       const rows = await rest<ItemRow[]>(`items?select=${itemSelect}&id=eq.${encodeURIComponent(id)}`);

@@ -237,6 +237,53 @@ describe("postgrest client", () => {
     assert.equal(item.image_url, "https://cdn.example/front.jpg");
     assert.deepEqual(item.image_urls, []);
   });
+
+  it("pages the item list until every row is loaded", async () => {
+    const urls: string[] = [];
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      fetchImpl: async (input) => {
+        const url = String(input);
+        urls.push(url);
+        const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
+        const row = (id: string, title: string) => ({
+          id,
+          source: "bot",
+          external_id: null,
+          url: `https://shop.example/${id}`,
+          title,
+          price_amount: null,
+          price_currency: null,
+          image_url: null,
+          brand_name: null,
+          category: "Dresses",
+          subcategory: null,
+          why_picked: "The cut.",
+          recommendation_source: "nightly",
+          expires_at: null,
+          created_at: "2026-11-20T00:00:00.000Z",
+        });
+        if (offset === 0) {
+          return new Response(JSON.stringify([row("33333333-3333-4333-8333-333333333331", "First")]), {
+            status: 200,
+            headers: { "content-range": "0-0/2" },
+          });
+        }
+        return new Response(JSON.stringify([row("33333333-3333-4333-8333-333333333332", "Second")]), {
+          status: 200,
+          headers: { "content-range": "1-1/2" },
+        });
+      },
+    });
+    const items = await db.listItems();
+    assert.equal(items.length, 2);
+    assert.deepEqual(items.map((item) => item.title), ["First", "Second"]);
+    assert.equal(urls.length, 2);
+    assert.match(urls[0] ?? "", /limit=1000/);
+    assert.match(urls[1] ?? "", /offset=1/);
+  });
 });
 
 async function signHs256(claims: { role: string; sub: string }): Promise<string> {

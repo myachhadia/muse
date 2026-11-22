@@ -114,10 +114,11 @@ function memoryApi() {
   return { fetchImpl, calls, tables };
 }
 
-function jsonResponse(status, payload) {
+function jsonResponse(status, payload, range) {
   return Promise.resolve({
     ok: status < 400,
     status,
+    headers: { get: (name) => (String(name).toLowerCase() === "content-range" ? range || null : null) },
     json: () => Promise.resolve(payload),
     text: () => Promise.resolve(JSON.stringify(payload)),
   });
@@ -756,4 +757,46 @@ test("restore drops a stored password", () => {
   }, { fetch: () => { throw new Error("no network"); }, storage });
   assert.equal(api.restore(), null);
   assert.equal(storage.getItem(account.storageKey), null);
+});
+
+test("list state pages items until the range is complete", async () => {
+  const storage = memoryStorage();
+  let itemCalls = 0;
+  const fetchImpl = async (url) => {
+    const target = new URL(url);
+    if (target.pathname === "/auth/v1/token") {
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+      });
+    }
+    if (target.pathname.endsWith("/items")) {
+      itemCalls += 1;
+      const offset = Number(target.searchParams.get("offset") || "0");
+      const row = (id, title) => ({
+        id,
+        source: "bot",
+        url: "https://shop.example/" + id,
+        title,
+        created_at: "2026-11-20T00:00:00Z",
+      });
+      if (offset === 0) return jsonResponse(200, [row("item-1", "One")], "0-0/2");
+      return jsonResponse(200, [row("item-2", "Two")], "1-1/2");
+    }
+    return jsonResponse(200, []);
+  };
+  const api = account.create({
+    mode: "supabase",
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+    payments: "not_configured",
+    affiliate_feed: "not_configured",
+  }, { fetch: fetchImpl, storage });
+  await api.signIn("muse@example.com", PASSWORD);
+  const state = await api.listState();
+  assert.equal(state.items.length, 2);
+  assert.deepEqual(state.items.map((item) => item.title), ["One", "Two"]);
+  assert.equal(itemCalls, 2);
 });

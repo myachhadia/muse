@@ -2253,6 +2253,24 @@
     return img;
   }
 
+  function styleContextMark() {
+    var tile = h("div", { class: "style-mark", "aria-hidden": "true" });
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "22");
+    svg.setAttribute("height", "22");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("d", "M6 16.5 4.5 20l3.8-1.6A8 8 0 1 0 6 16.5Z");
+    svg.appendChild(path);
+    tile.appendChild(svg);
+    return tile;
+  }
+
   function styleLink(parent, title, url) {
     if (url && safeStoreUrl(url)) {
       parent.appendChild(h("a", {
@@ -2415,13 +2433,14 @@
     wrap.appendChild(notes);
     rows.forEach(function (row) {
       var line = h("div", { class: "style-row" });
-      if (row.kind !== "Context") {
+      if (row.kind === "Context") line.appendChild(styleContextMark());
+      else {
         var thumb = styleThumb(byId(row.id));
         if (thumb) line.appendChild(thumb);
       }
       var copy = h("div", { class: "style-row-copy" });
       copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
-      styleLink(copy, row.title, row.url);
+      if (row.kind !== "Context") styleLink(copy, row.title, row.url);
       copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
       if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
       if (row.restore) {
@@ -2486,13 +2505,17 @@
     var text = String(raw || "").replace(/\s+/g, " ").trim();
     if (!text || text.length > 500 || /[<>]/.test(text)) return;
     if (!state.feedbackEvents) state.feedbackEvents = [];
-    state.feedbackEvents.push({
+    var contextEvent = {
       event_id: eventId(),
       action: "context",
       reasons: [],
       note: text,
-      at: isoPacific()
-    });
+      at: isoPacific(),
+      created_at: new Date().toISOString(),
+      agent_read_at: null
+    };
+    state.feedbackEvents.push(contextEvent);
+    if (Array.isArray(state.accountEvents)) state.accountEvents.push(contextEvent);
     persist();
     scheduleFeedbackWrite();
     updateSyncNote();
@@ -4355,6 +4378,25 @@
         closeCatFilterMenu();
         showRecommendationFeed(hostedFilterItems());
         go("#discover");
+      },
+      showStyle: function () {
+        state.undo = null;
+        state.styleReadsAvailable = true;
+        state.learningBatch = null;
+        personName = "Mya";
+        var context = {
+          event_id: "shot-context",
+          action: "context",
+          note: "No more crop tops",
+          reasons: [],
+          at: "2026-11-22T15:00:00-08:00",
+          created_at: "2026-11-22T23:00:00Z",
+          agent_read_at: null
+        };
+        state.accountEvents = [context];
+        state.feedbackEvents = [context];
+        state.dismissed = { "real-alpine-vest": { reasons: ["The color"], note: "" } };
+        go("#style");
       }
     };
     var results = [];
@@ -4490,7 +4532,7 @@
       check("style-before-sql", !document.getElementById("style-callout") && document.querySelectorAll(".style-kind").length === 3);
       personName = "Mya";
       go("#style");
-      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Mya, your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-heading").children.length === 0);
+      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-heading").children.length === 0);
       personName = "<script>alert(1)</script>";
       go("#style");
       check("style-name-safe", text("#style-heading") === "Your style" && text("#style-caption").indexOf("<script>") === -1 && !document.querySelector("#style script"));
@@ -4500,9 +4542,19 @@
       document.getElementById("style-context-form").requestSubmit();
       var contextEvent = state.feedbackEvents.filter(function (ev) { return ev.action === "context"; }).pop();
       var contextRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
-        return row.querySelector(".style-title") && row.querySelector(".style-title").textContent === "Context";
+        return row.querySelector(".style-reason") && row.querySelector(".style-reason").textContent === "No more crop tops";
       })[0];
-      check("style-context", !!contextEvent && contextEvent.note === "No more crop tops" && !contextEvent.product_id && !contextEvent.item_id && !!contextRow && contextRow.querySelector(".style-reason").textContent === "No more crop tops" && !contextRow.querySelector("img") && !document.querySelector("#style script"));
+      check("style-context", !!contextEvent && contextEvent.note === "No more crop tops" && !contextEvent.product_id && !contextEvent.item_id && !!contextRow && contextRow.querySelector(".style-kind").textContent === "Context" && contextRow.querySelector(".style-reason").textContent === "No more crop tops" && !contextRow.querySelector(".style-title") && !!contextRow.querySelector(".style-mark svg") && !contextRow.querySelector("img") && !document.querySelector("#style script"));
+      state.styleReadsAvailable = true;
+      state.accountEvents = [];
+      document.getElementById("style-context").value = "Going to a wedding in March";
+      document.getElementById("style-context-form").requestSubmit();
+      var liveRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.querySelector(".style-reason") && row.querySelector(".style-reason").textContent === "Going to a wedding in March";
+      })[0];
+      check("style-context-live", !!liveRow && liveRow.querySelector(".style-kind").textContent === "Context" && !liveRow.querySelector(".style-title") && !!liveRow.querySelector(".style-mark svg") && state.accountEvents.some(function (ev) { return ev.action === "context" && ev.note === "Going to a wedding in March" && !ev.agent_read_at; }));
+      state.accountEvents = null;
+      state.styleReadsAvailable = false;
       state.styleReadsAvailable = true;
       contextEvent.agent_read_at = "2026-11-22T18:00:00Z";
       state.learningBatch = { learned_at: "2026-11-22T18:00:00Z", event_count: 1, event_ids: [contextEvent.event_id] };
@@ -5574,9 +5626,7 @@
   }
 
   function styleCaption() {
-    var name = shownFirstName();
-    var sentence = "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time.";
-    return name ? name + ", " + sentence.charAt(0).toLowerCase() + sentence.slice(1) : sentence;
+    return "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time.";
   }
 
   function accountApi() {

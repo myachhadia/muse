@@ -146,7 +146,7 @@ export async function listSaved(db: UserDb): Promise<{
   return { items: saved };
 }
 
-export async function getStorefront(db: UserDb, limit = 50): Promise<Storefront> {
+export async function getStorefront(db: UserDb, limit?: number): Promise<Storefront> {
   const [taste, brands, styles, items, saves, dismissals] = await Promise.all([
     getTasteSummary(db),
     listBrands(db),
@@ -163,7 +163,7 @@ export async function getStorefront(db: UserDb, limit = 50): Promise<Storefront>
     dismissedIds: new Set(dismissals.map((row) => row.item_id)),
     brands: brands.map((brand) => brand.name),
     styles: styles.map((style) => style.name),
-    limit,
+    limit: limit ?? Number.MAX_SAFE_INTEGER,
   });
   return {
     taste_summary: taste.summary,

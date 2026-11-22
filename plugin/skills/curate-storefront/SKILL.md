@@ -29,8 +29,8 @@ Do not invent a price, stock status, review, rating, or size. Unknown stays unkn
 - `update_taste_summary` replaces the whole summary. Call `get_taste_summary` first, then send the full replacement they agreed to. Send an empty string only when they ask to clear it. Do not invent taste.
 - `list_brands`, `add_brand`, and `remove_brand` change brand names they added. `name` is the label. Adding a brand does not look up a catalog or download photos.
 - `list_styles`, `add_style`, and `remove_style` work the same way for style names.
-- `get_storefront` returns only this person's bot-written recommendations. Optional `limit` is an integer from 1 to 100. Dismissed and expired recommendations are left out. `empty` means there is nothing to show until you write some. A null price means unknown. Stock, reviews, and ratings are unknown. Nothing is buyable. A link is the retailer page. Opening it is not a purchase.
-- `add_recommendations` writes a batch of 1 to 25 items. The same retailer URL keeps the same `id`, so a later dismissal maps back to that recommendation.
+- `get_storefront` returns only this person's bot-written recommendations. Omit `limit` to see every current recommendation. There is no lifetime cap on stored items. Dismissed and expired recommendations are left out. `empty` means there is nothing to show until you write some. A null price means unknown. Stock, reviews, and ratings are unknown. Nothing is buyable. A link is the retailer page. Opening it is not a purchase.
+- `add_recommendations` writes a batch of 1 to 25 items. Call it again for more. There is no lifetime cap. The same retailer URL keeps the same `id`, so a later dismissal maps back to that recommendation. A daily cap applies only when daily caps are enabled.
 - `clear_recommendations` takes their current bot recommendations off the storefront. Ids stay so earlier feedback still matches.
 - `save_item` saves one item they are adding. This is not a purchase.
 
