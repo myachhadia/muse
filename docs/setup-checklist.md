@@ -38,7 +38,7 @@ Checked 2026-11-20.
    A confirmation link does not include the OAuth `state` value, so it does not finish the client connection. After confirming, connect the client again and sign in.
 
 5. [x] Prefer asymmetric JWT signing (JWKS). Set `SUPABASE_JWT_SECRET` only if the project is still on HS256.
-6. [x] Apply `supabase/migrations/20261120120000_init_user_state.sql`, then `supabase/migrations/20261120143000_bot_recommendations.sql`, before any real sign-in. The storefront shows only that person's bot recommendations. An empty rack says to connect their bot. Apply `supabase/migrations/20261122120000_daily_caps.sql` as well before deploying the capped Worker (step 22).
+6. [x] Apply `supabase/migrations/20261120120000_init_user_state.sql`, then `supabase/migrations/20261120143000_bot_recommendations.sql`, before any real sign-in. The storefront shows only that person's bot recommendations. An empty rack says to connect their bot. The daily cap migration in step 22 is optional and stays off until you choose it.
 7. [x] Do not create or store a service-role key.
 
 ## Cloudflare Worker
@@ -66,7 +66,7 @@ Checked 2026-11-20.
 
 ## Public rack (`muse-app`)
 
-22. [ ] Apply `supabase/migrations/20261122120000_daily_caps.sql` in the Supabase SQL editor. It adds `public.usage_daily` with forced row level security and `public.consume_daily_quota`. The Worker calls that function with the person's own JWT. Each account can write 100 recommendation items and make 500 MCP tool calls per UTC day. Over the cap, the tool returns "Daily limit reached for this account; try again tomorrow" and writes nothing. Counters live in Postgres so they hold across Worker isolates. Do not count them in KV: the free tier allows 1,000 writes a day for the whole account. Do not create a service-role key.
+22. Daily caps are off. `DAILY_CAPS_ENABLED` in `server/wrangler.jsonc` defaults to `"false"`, so the Worker skips `consume_daily_quota` and does not need the `usage_daily` table. To turn caps on, run `supabase/migrations/20261122120000_daily_caps.sql` in Supabase, then set `DAILY_CAPS_ENABLED` to `"true"` and redeploy. That SQL adds `public.usage_daily` with forced row level security. Each account can then write 100 recommendation items and make 500 MCP tool calls per UTC day. Over the cap, the tool returns "Daily limit reached for this account; try again tomorrow" and writes nothing. Do not count them in KV. Do not create a service-role key.
 
 23. [ ] Authentication → URL Configuration → Redirect URLs, add both of these and leave the existing MCP URL in the list:
 
@@ -96,7 +96,7 @@ Checked 2026-11-20.
 ## Still open
 
 - Supabase Free pauses after a week idle.
-- Workers Free KV allows 100,000 reads and 1,000 writes a day, then fails rather than bills. Daily tool caps use the Supabase table in step 22, not KV.
+- Workers Free KV allows 100,000 reads and 1,000 writes a day, then fails rather than bills. Daily caps stay off until `DAILY_CAPS_ENABLED` is `"true"`. Turning them on uses the Supabase table from step 22, not KV.
 - Durable Objects were skipped, so there is no duration charge.
 - Magic link, social login, Stripe, and affiliate feeds are not built. Stripe and affiliate feeds are seams only.
 - A purchase record is an approval note. It does not place an order or take payment.

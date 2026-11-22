@@ -3,7 +3,7 @@ import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import { NotFoundError, QueryError } from "./db.ts";
-import { callWithQuota, DailyLimitError } from "./quota.ts";
+import { callWithQuota, dailyCapsEnabled, DailyLimitError } from "./quota.ts";
 import {
   addRecommendationsSchema,
   brandNameSchema,
@@ -67,7 +67,7 @@ export const toolDescriptions = {
   add_style: "Add a style name for the signed-in person.",
   remove_style: "Remove a style name for the signed-in person.",
   get_storefront: "Return this person's storefront. It contains only recommendations their own bot wrote with add_recommendations. Dismissed and expired recommendations are left out. There is no shared catalog. When items is empty, they need to connect their bot. Price is null when unknown. Stock, reviews, and ratings are unknown. Nothing is buyable until size and stock are known. A link is the retailer page; opening it is not a purchase.",
-  add_recommendations: "Write a batch of recommendations for the signed-in person. Each item needs a retailer url, title, category, why_picked, and source. brand, price, image_url, and expires_at are optional. Omit price when it is unknown. The same url keeps the same item id, so a later dismissal maps back to this recommendation. Each account can write 100 recommendation items and make 500 tool calls per UTC day. This does not place an order, take payment, or read another person's rack.",
+  add_recommendations: "Write a batch of recommendations for the signed-in person. Each item needs a retailer url, title, category, why_picked, and source. brand, price, image_url, and expires_at are optional. Omit price when it is unknown. The same url keeps the same item id, so a later dismissal maps back to this recommendation. When daily caps are enabled, each account can write 100 recommendation items and make 500 tool calls per UTC day. This does not place an order, take payment, or read another person's rack.",
   clear_recommendations: "Take this person's bot-written recommendations off the storefront by setting them expired. Item ids stay so earlier feedback still matches. This does not delete their saves, dismissals, purchases, or closet.",
   list_feedback: "Read this person's reactions since an optional cursor: save, unsave, dismiss (reason chips plus note), purchase, closet_add, like, and rating. Each event has item_id, action, reason, note, and created_at. Pass the previous cursor as since to fetch only newer reactions. A purchase event is an approval note. It does not mean an order was placed or payment was taken. Another person's reactions are not included.",
   save_item: "Save an item the person is adding: url, title, and optional price, image URL, and brand name. Omit price when it is unknown. This does not look up a price, stock, or reviews, and it does not fetch the image. This is not a purchase.",
@@ -163,7 +163,7 @@ function register<T>(
         anonKey: env.SUPABASE_ANON_KEY,
         accessToken: props.supabaseAccessToken,
       });
-      const value = await callWithQuota(db, name, input, () => fn(db, input));
+      const value = await callWithQuota(db, name, input, () => fn(db, input), dailyCapsEnabled(env.DAILY_CAPS_ENABLED));
       console.log(JSON.stringify({ message: "tool ok", tool: name, userId: props.userId }));
       return {
         content: [{ type: "text" as const, text: JSON.stringify(value) }],
