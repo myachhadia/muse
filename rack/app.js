@@ -2317,10 +2317,11 @@
       class: summary ? "style-summary" : "style-summary is-empty",
       text: summary || "Your bot hasn't written a style summary yet."
     }));
-    wrap.appendChild(h("p", {
+    var notes = h("div", { class: "style-notes" });
+    notes.appendChild(h("p", {
       id: "style-caption",
-      class: "meta",
-      text: "Your bot reads every reason below as training data and uses it to make better picks over time."
+      class: "style-callout",
+      text: "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time."
     }));
     if (styleReadsOn() && state.learningBatch && state.learningBatch.learned_at) {
       var batch = state.learningBatch;
@@ -2343,15 +2344,17 @@
         picked.appendChild(h("li", { text: title + " · " + kind + " · " + (reasonBits.filter(Boolean).join(". ") || "No reason given") }));
       });
       details.appendChild(picked);
-      wrap.appendChild(details);
+      notes.appendChild(details);
     }
     var rows = styleRows();
     if (!rows.length) {
-      wrap.appendChild(h("p", {
+      notes.appendChild(h("p", {
         id: "style-empty",
+        class: "style-callout",
         text: styleReadsOn() && state.learningBatch ? "Nothing new since your bot last checked." : "No reasons yet."
       }));
     }
+    wrap.appendChild(notes);
     rows.forEach(function (row) {
       var line = h("div", { class: "style-row" });
       line.appendChild(h("p", { class: "style-kind", text: row.kind }));
@@ -2840,6 +2843,7 @@
     var input = h("input", { id: "q", type: "search", autocomplete: "off", "aria-label": "Search pieces", placeholder: "Search" });
     input.value = ui.q;
     search.appendChild(input);
+    var cluster = h("div", { class: "header-nav" });
     var nav = h("nav", { class: "store-nav", "aria-label": "Rack", id: "store-nav" });
     nav.append(
       navButton("discover", "Rack"),
@@ -2861,7 +2865,8 @@
         text: ui.menuOpen ? "Close" : "Menu"
       })
     );
-    bar.append(search, nav, utils);
+    cluster.append(nav, utils);
+    bar.append(search, cluster);
     var catNav = h("nav", { class: "cat-nav", id: "cat-nav", "aria-label": "Categories" });
     (taxonomy().categories || []).forEach(function (entry) {
       var item = h("div", { class: "cat-item" });
@@ -4073,7 +4078,30 @@
       state.feedbackEvents = [];
       state.saved = {};
       go("#style");
-      check("style-empty", currentView === "style" && text("#style-summary") === "Your bot hasn't written a style summary yet." && text("#style-caption").indexOf("training data") !== -1 && text("#style-empty") === "No reasons yet." && !document.querySelector(".style-row"));
+      check("style-empty", currentView === "style" && text("#style-summary") === "Your bot hasn't written a style summary yet." && text("#style-caption") === "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-caption").classList.contains("style-callout") && text("#style-empty") === "No reasons yet." && document.getElementById("style-empty").classList.contains("style-callout") && !document.querySelector(".style-row"));
+      var summaryBox = document.getElementById("style-summary").getBoundingClientRect();
+      var styleBox = document.getElementById("style").getBoundingClientRect();
+      var captionBox = document.getElementById("style-caption").getBoundingClientRect();
+      var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
+      check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
+      go("#closet");
+      var closetTop = document.querySelector("#closet-head .store-title").getBoundingClientRect().top;
+      go("#style");
+      var styleTop = document.querySelector("#style .store-title").getBoundingClientRect().top;
+      check("style-offset", Math.abs(styleTop - closetTop) <= 2, styleTop + " vs " + closetTop);
+      if (window.innerWidth > 899) {
+        var navButtons = Array.prototype.filter.call(document.querySelectorAll(".header-nav button"), function (btn) { return btn.offsetWidth > 0; });
+        var navSpaces = [];
+        for (var navIndex = 1; navIndex < navButtons.length; navIndex += 1) {
+          navSpaces.push(Math.round(navButtons[navIndex].getBoundingClientRect().left - navButtons[navIndex - 1].getBoundingClientRect().right));
+        }
+        check("nav-gaps", navSpaces.length >= 6 && navSpaces.every(function (gap) { return gap === navSpaces[0]; }), navSpaces.join(","));
+        var rackTab = document.querySelector(".header-nav [data-view='discover']");
+        document.documentElement.classList.remove("keyboard");
+        rackTab.focus();
+        check("nav-focus-rest", getComputedStyle(rackTab).outlineStyle === "none");
+        rackTab.blur();
+      }
       state.styleSummary = "Cobalt and simple tops. I weigh color, fit, and price.";
       state.dismissed = { "real-maven-wideleg": { reasons: ["color"], note: "Too bright" } };
       state.saved = { "real-halo-tee": true };
@@ -5585,6 +5613,12 @@
       delete state.queueFolded;
       persist();
     }
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") document.documentElement.classList.add("keyboard");
+    }, true);
+    document.addEventListener("pointerdown", function () {
+      document.documentElement.classList.remove("keyboard");
+    }, true);
     document.body.addEventListener("click", onClick);
     document.body.addEventListener("input", onInput);
     document.body.addEventListener("change", onChange);
@@ -5607,6 +5641,8 @@
     });
     applyHostedChrome();
     render();
+    var landed = document.activeElement;
+    if (landed && landed.closest && landed.closest(".header-nav") && !document.documentElement.classList.contains("keyboard")) landed.blur();
     loadFeedbackHandle();
     loadAccount();
     window.__muse = { readyQuote: readyQuote, settle: settle, state: state, facts: FACTS };
