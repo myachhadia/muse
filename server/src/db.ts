@@ -28,6 +28,7 @@ export class NotFoundError extends Error {
 export interface ItemPatch {
   title?: string;
   image_url?: string | null;
+  image_urls?: string[];
   brand_name?: string | null;
   /** Undefined leaves the stored price alone. Null clears it. */
   price?: Money | null;
@@ -38,6 +39,7 @@ export interface NewItem {
   title: string;
   price: Money | null;
   image_url: string | null;
+  image_urls?: string[];
   brand_name: string | null;
 }
 
@@ -46,6 +48,7 @@ export interface RecommendationWrite {
   title: string;
   price: Money | null;
   image_url: string | null;
+  image_urls: string[];
   brand_name: string | null;
   category: string;
   why_picked: string;
@@ -97,7 +100,13 @@ export interface UserDb {
   updateRecommendation(id: string, input: RecommendationWrite): Promise<UserItem>;
   clearRecommendations(expiresAt: string): Promise<number>;
   insertFeedback(input: NewFeedback): Promise<FeedbackEvent>;
-  listFeedbackEvents(since: string | null): Promise<FeedbackEvent[]>;
+  listFeedbackEvents(since: string | null, unreadOnly?: boolean): Promise<FeedbackEvent[]>;
+  markFeedbackLearned(input: {
+    ids?: string[];
+    until?: string;
+    learnedAt: string;
+  }): Promise<{ marked: number; event_ids: string[]; item_ids: string[]; learned_at: string | null }>;
+  latestLearningBatch(): Promise<{ learned_at: string; event_count: number; event_ids: string[]; item_ids: string[] } | null>;
   listSaves(): Promise<{ item_id: string; created_at: string }[]>;
   insertSave(itemId: string): Promise<void>;
   listDismissals(): Promise<Dismissal[]>;

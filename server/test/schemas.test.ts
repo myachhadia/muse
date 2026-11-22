@@ -5,6 +5,7 @@ import {
   closetItemSchema,
   dismissItemSchema,
   listFeedbackSchema,
+  markFeedbackLearnedSchema,
   recordPurchaseSchema,
   saveItemSchema,
   tasteSummarySchema,
@@ -51,6 +52,7 @@ describe("tool input schemas", () => {
     assert.equal(WRITE_TOOLS.has("add_recommendations"), true);
     assert.equal(WRITE_TOOLS.has("clear_recommendations"), true);
     assert.equal(WRITE_TOOLS.has("list_feedback"), false);
+    assert.equal(WRITE_TOOLS.has("mark_feedback_learned"), true);
   });
 
   it("types recommendation batches and the feedback cursor", () => {
@@ -73,10 +75,39 @@ describe("tool input schemas", () => {
     assert.equal(listFeedbackSchema.safeParse({ since: "2026-11-20T00:00:00Z" }).success, true);
     assert.equal(listFeedbackSchema.safeParse({ since: "yesterday" }).success, false);
     assert.match(toolDescriptions.add_recommendations, /same item id/);
+    assert.match(toolDescriptions.add_recommendations, /image_urls/);
+    assert.match(toolDescriptions.save_item, /image_urls/);
     assert.match(toolDescriptions.list_feedback, /since/);
+    assert.match(toolDescriptions.list_feedback, /unread_only/);
+    assert.match(toolDescriptions.list_feedback, /mark_feedback_learned/);
     assert.match(toolDescriptions.list_feedback, /does not mean an order was placed/);
+    assert.match(toolDescriptions.mark_feedback_learned, /does not write an empty batch/);
+    assert.equal(markFeedbackLearnedSchema.safeParse({}).success, false);
+    assert.equal(markFeedbackLearnedSchema.safeParse({ until: "2026-11-21T00:00:00Z" }).success, true);
+    assert.equal(addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/tee",
+        title: "Tee",
+        category: "Tops",
+        why_picked: "Because.",
+        source: "nightly",
+        image_urls: ["http://cdn.example/a.jpg"],
+      }],
+    }).success, false);
+    assert.equal(addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/tee",
+        title: "Tee",
+        category: "Tops",
+        why_picked: "Because.",
+        source: "nightly",
+        image_urls: Array.from({ length: 9 }, (_, index) => `https://cdn.example/${index}.jpg`),
+      }],
+    }).success, false);
     assert.match(toolDescriptions.get_storefront, /no shared catalog/i);
     assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);
+    assert.match(toolDescriptions.get_taste_summary, /one or two sentences/);
+    assert.match(toolDescriptions.update_taste_summary, /what you consider when picking/);
     assert.match(toolDescriptions.clear_recommendations, /expired/);
   });
 });
