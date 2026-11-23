@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify, type JWTPayload } from "jose";
+import { boundFetch } from "./bound-fetch.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
@@ -110,7 +111,7 @@ export async function refreshSupabaseSession(options: {
 }): Promise<AuthProps> {
   const now = options.now ?? Math.floor(Date.now() / 1000);
   if (options.props.supabaseAccessTokenExpiresAt > now + 15 * 60) return options.props;
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = boundFetch(options.fetchImpl);
   const response = await fetchImpl(new URL("/auth/v1/token?grant_type=refresh_token", options.supabaseUrl), {
     method: "POST",
     headers: {

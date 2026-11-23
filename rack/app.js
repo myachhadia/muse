@@ -909,6 +909,13 @@
     });
   }
 
+  function serverErrorMessage(error, fallback) {
+    var payload = error && error.payload;
+    var message = payload && typeof payload.message === "string" ? payload.message.replace(/\s+/g, " ").trim() : "";
+    if (!message || message.length > 240) return fallback;
+    return message;
+  }
+
   function setScanStatus(message) {
     var node = document.getElementById("scan-status");
     if (node) node.textContent = message || "";
@@ -952,9 +959,10 @@
       say(message);
       render();
       return result && result.status ? result.status : "failed";
-    }, function () {
-      setScanStatus("That scan request was not saved. Try again.");
-      say("That scan request was not saved. Try again.");
+    }, function (error) {
+      var message = serverErrorMessage(error, "That scan request was not saved. Try again.");
+      setScanStatus(message);
+      say(message);
       return "failed";
     });
   }
@@ -3558,8 +3566,15 @@
     if (view === "review") ensureQuote();
     syncChrome();
     var outlet = root.querySelector("#outlet");
+    var scanConnect = document.getElementById("account-scan");
+    var scanHolder = document.getElementById("scan-connect-holder");
+    if (scanConnect && scanHolder) {
+      scanHolder.appendChild(scanConnect);
+      scanConnect.hidden = true;
+    }
     var node = checkOutlet();
     outlet.replaceChildren(node);
+    if (document.getElementById("about")) fillScanLink();
     placeLoopArrows();
     var aboutRoot = document.getElementById("about");
     if (aboutRoot) aboutRoot.addEventListener("toggle", placeLoopArrows, true);
@@ -3676,7 +3691,10 @@
     var photoCol = h("div", { class: "drawer-photo" });
     photoCol.appendChild(detailGallery(p));
     var info = h("div", { class: "drawer-info" });
-    info.appendChild(h("button", { type: "button", class: "icon-btn drawer-close", "data-action": "close-drawer", "aria-label": "Close details" }, [icon("close")]));
+    var drawerDialog = document.getElementById("drawer");
+    var staleClose = drawerDialog.querySelector(":scope > .drawer-close");
+    if (staleClose) staleClose.remove();
+    drawerDialog.appendChild(h("button", { type: "button", class: "icon-btn drawer-close", "data-action": "close-drawer", "aria-label": "Close details" }, [icon("close")]));
     if (p.source_name) info.appendChild(h("p", { class: "retailer", text: p.source_name }));
     info.appendChild(h("h2", { text: p.name }));
     if (isPurchased(p.id)) info.appendChild(purchasedBadge(p.id));
@@ -5226,7 +5244,7 @@
       check("about-flow-horizontal", stage.querySelectorAll(".about-loop-node").length === 6 && (flowWide || flowStack) && !!stage.querySelector(".about-loop-return"));
       check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       var scanPrompt = document.getElementById("about-scan-prompt");
-      check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1);
+      check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1 && document.getElementById("about-scan-signin").textContent === "Sign in to connect Scan." && !document.getElementById("about").contains(document.getElementById("account-scan")) && !document.getElementById("account").contains(document.getElementById("account-scan")));
       check("about-receipt-tip", aboutText.indexOf("Ask your agent to scan your email for past clothing receipts and add those pieces to your closet.") !== -1 && !!document.querySelector("#about-tips li"));
       go("#discover");
       check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
@@ -5323,6 +5341,13 @@
       var drawerImg = document.querySelector("#drawer .pdp-main") || document.querySelector("#drawer .frame img");
       var thumbCount = document.querySelectorAll("#drawer .pdp-thumb").length;
       check("remote-drawer", document.getElementById("drawer").open && !!drawerImg && drawerImg.getAttribute("src") === hotlink.url && drawerImg.getAttribute("loading") === "lazy" && drawerImg.referrerPolicy === "no-referrer" && drawerImg.alt === hotlink.alt && text("#drawer").indexOf("Photo:") === -1 && text("#drawer").indexOf("retailer-hosted; private local viewing only") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && thumbCount === (liveShots.length > 1 ? liveShots.length : 0) && document.querySelector("#drawer .price").textContent === "$198" && !document.querySelector("#drawer .price-was"));
+      var drawerClose = document.querySelector("#drawer > .drawer-close");
+      var drawerName = document.querySelector("#drawer .drawer-info h2");
+      var drawerCloseBox = drawerClose.getBoundingClientRect();
+      var drawerNameBox = drawerName.getBoundingClientRect();
+      var drawerNameRight = drawerNameBox.right - parseFloat(getComputedStyle(drawerName).paddingRight);
+      var drawerNameHitsClose = drawerNameRight > drawerCloseBox.left + 1 && drawerNameBox.bottom > drawerCloseBox.top + 1 && drawerNameBox.top < drawerCloseBox.bottom - 1;
+      check("drawer-close-clear", drawerClose.getAttribute("aria-label") === "Close details" && drawerCloseBox.width >= 44 && drawerCloseBox.height >= 44 && !drawerNameHitsClose);
       document.getElementById("drawer").close();
       document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey'] [data-action='open']").click();
       check("markdown-drawer", document.querySelector("#drawer .price").textContent === "$103" && document.querySelector("#drawer .price-was").textContent === "$148" && document.querySelector("#drawer .price-off").textContent === "-30%");
@@ -6413,6 +6438,28 @@
           focusOpener.click();
           document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           check("escape", !document.getElementById("drawer").open);
+          var savedScanApi = window.__museSessionApi;
+          var savedLocal = window.MUSE_LOCAL;
+          function rejectWith(message) {
+            var error = new Error("scan");
+            error.payload = { message: message };
+            return { then: function (_ok, fail) { fail(error); } };
+          }
+          window.__museSessionApi = {
+            mode: "supabase",
+            session: function () { return { email: "mya@example.com", userId: "11111111-1111-4111-8111-111111111111" }; },
+            saveScanWebhook: function () { return rejectWith("Muse is busy today. Try again tomorrow."); },
+            requestScan: function () { return rejectWith("The scan service is down."); }
+          };
+          document.getElementById("scan-webhook-url").value = "https://api2.cursor.sh/automations/webhook/abc";
+          document.getElementById("scan-webhook-key").value = "sender-key-value";
+          saveScanWebhook();
+          check("webhook-error-message", document.getElementById("account-scan-status").textContent === "Muse is busy today. Try again tomorrow.");
+          window.MUSE_LOCAL = { hosted: true, present: false, scan_url: false, sync: false };
+          startHostedScan({ count: 5, category: "", max_price: null, stores: [], note: "" });
+          check("scan-error-message", document.getElementById("scan-status").textContent === "The scan service is down.");
+          window.__museSessionApi = savedScanApi;
+          window.MUSE_LOCAL = savedLocal;
           setTimeout(function () {
             try {
               var live = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
@@ -6791,12 +6838,18 @@
     setup.appendChild(h("div", { class: "about-copy-row" }, [
       h("button", { type: "button", class: "btn-secondary", id: "about-copy", "data-action": "copy-prompt", text: "Copy" })
     ]));
-    setup.appendChild(h("h3", { class: "about-scan-title", text: "Optional: wake your bot from Scan for more" }));
-    setup.appendChild(h("p", { text: "In your bot, create a routine with a webhook trigger. Copy the POST URL and the sender key into Account, under Connect Scan to your bot. Muse stores the key on the server and does not show it again. Without that webhook, Scan for more waits until the next time your bot runs." }));
+    setup.appendChild(h("h3", { class: "about-scan-title", text: "Connect Scan to your bot" }));
+    setup.appendChild(h("p", { text: "In your bot, create a routine with a webhook trigger. Paste the POST URL and the sender key here. Muse stores the key on the server and does not show it again. Without that webhook, Scan for more waits until the next time your bot runs." }));
     setup.appendChild(h("pre", { id: "about-scan-prompt", class: "about-prompt", text: SCAN_ROUTINE_PROMPT }));
     setup.appendChild(h("div", { class: "about-copy-row" }, [
       h("button", { type: "button", class: "btn-secondary", id: "about-copy-scan", "data-action": "copy-scan-prompt", text: "Copy" })
     ]));
+    if (signedIn() && accountApi() && accountApi().mode !== "fixture") {
+      var scanConnect = document.getElementById("account-scan");
+      if (scanConnect) setup.appendChild(scanConnect);
+    } else {
+      setup.appendChild(h("p", { id: "about-scan-signin", text: "Sign in to connect Scan." }));
+    }
     page.appendChild(setup);
     var tips = aboutSection("about-tips", "Tips and tricks");
     var tipList = h("ul", { class: "about-notes" });
@@ -7406,7 +7459,7 @@
     var section = document.getElementById("account-scan");
     if (!section) return;
     var api = accountApi();
-    var show = signedIn() && api && api.mode !== "fixture";
+    var show = signedIn() && api && api.mode !== "fixture" && !!section.closest("#about");
     section.hidden = !show;
     if (!show) return;
     var form = document.getElementById("account-scan-form");
@@ -7458,9 +7511,9 @@
       scanLink.editing = false;
       if (status) status.textContent = "Saved. The key stays on the server.";
       fillScanLink();
-    }, function () {
+    }, function (error) {
       sent = "";
-      if (status) status.textContent = "That webhook was not saved.";
+      if (status) status.textContent = serverErrorMessage(error, "That webhook was not saved.");
     });
   }
 
@@ -7479,8 +7532,8 @@
       if (keyInput) keyInput.value = "";
       if (status) status.textContent = "Removed.";
       fillScanLink();
-    }, function () {
-      if (status) status.textContent = "That webhook was not removed.";
+    }, function (error) {
+      if (status) status.textContent = serverErrorMessage(error, "That webhook was not removed.");
     });
   }
 

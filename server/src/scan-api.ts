@@ -1,3 +1,4 @@
+import { boundFetch } from "./bound-fetch.ts";
 import { dailyCallCap, dailyCapsEnabled, dailyItemCap, expectedAccounts } from "./quota.ts";
 import { AuthTokenError, verifySupabaseAccessToken } from "./supabase-auth.ts";
 import { decryptWebhookKey, encryptWebhookKey, WebhookKeyError } from "./webhook-crypto.ts";
@@ -94,7 +95,7 @@ export async function handleScanRequest(request: Request, env: ScanEnv, deps: Sc
     throw error;
   }
 
-  const fetchImpl = deps.fetch ?? fetch;
+  const fetchImpl = boundFetch(deps.fetch);
   const repository = (deps.repository ?? ((user) => createSupabaseScanRepository({ ...user, env, fetch: fetchImpl })))({
     userId,
     accessToken: token,
