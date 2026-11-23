@@ -864,3 +864,63 @@ test("updateContext patches the note and rejects an empty or long note", async (
   await assert.rejects(() => api.updateContext("evt-1", "   "), /context/);
   await assert.rejects(() => api.updateContext("evt-1", "x".repeat(501)), /context/);
 });
+
+test("scan webhook sends the key to the worker once and listState reads the pending request", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const SENDER = "sender-key-value";
+  const fetchImpl = async (url, init) => {
+    const target = new URL(url);
+    calls.push({ url: target.toString(), method: (init && init.method) || "GET", body: init && init.body, headers: init && init.headers });
+    if (target.pathname === "/auth/v1/token") {
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+      });
+    }
+    if (target.pathname === "/scan-webhook" && (init && init.method) === "PUT") {
+      return jsonResponse(200, { connected: true, webhook_url: "https://api2.cursor.sh/automations/webhook/abc" });
+    }
+    if (target.pathname === "/scan" && (init && init.method) === "POST") {
+      return jsonResponse(200, { status: "pending", message: "No webhook is connected. Your request is waiting until the next time your bot runs.", requested_at: "2026-11-23T05:00:00.000Z" });
+    }
+    if (target.pathname === "/rest/v1/scan_requests") {
+      return jsonResponse(200, [{
+        requested_at: "2026-11-23T05:00:00.000Z",
+        count: 3,
+        category: "Dresses",
+        max_price: 80,
+        stores: ["Vuori"],
+        note: "A blue knit",
+        fulfilled_at: null,
+      }]);
+    }
+    return jsonResponse(200, []);
+  };
+  const api = account.create({
+    mode: "supabase",
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+    workerOrigin: "https://muse-mcp.example",
+    payments: "not_configured",
+    affiliate_feed: "not_configured",
+  }, { fetch: fetchImpl, storage });
+  await api.signIn("muse@example.com", PASSWORD);
+  const saved = await api.saveScanWebhook("https://api2.cursor.sh/automations/webhook/abc", SENDER);
+  assert.deepEqual(saved, { connected: true, webhook_url: "https://api2.cursor.sh/automations/webhook/abc" });
+  const put = calls.find((row) => row.url === "https://muse-mcp.example/scan-webhook" && row.method === "PUT");
+  assert.equal(put.headers.authorization, "Bearer access-token-value");
+  assert.equal(put.headers.apikey, undefined);
+  assert.deepEqual(JSON.parse(put.body), { webhook_url: "https://api2.cursor.sh/automations/webhook/abc", key: SENDER });
+  assert.equal(JSON.stringify(storage.dump()).includes(SENDER), false);
+  const scan = await api.requestScan({ count: 3, category: "Dresses", max_price: 80, stores: ["Vuori"], note: "A blue knit" });
+  assert.equal(scan.status, "pending");
+  const posted = calls.find((row) => row.url === "https://muse-mcp.example/scan");
+  assert.equal(JSON.parse(posted.body).key, undefined);
+  const state = await api.listState();
+  assert.equal(state.scan_request.requested_at, "2026-11-23T05:00:00.000Z");
+  assert.equal(state.scan_request.note, "A blue knit");
+  assert.equal(JSON.stringify(state).includes(SENDER), false);
+});

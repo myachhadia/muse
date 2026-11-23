@@ -128,6 +128,16 @@ export interface StorefrontItem extends UserItem {
   buyable: { ok: false; reason: "availability_unknown" };
 }
 
+/** A scan the person asked for and the bot has not answered with new picks yet. */
+export interface PendingScan {
+  requested_at: string;
+  count: number;
+  category: string;
+  max_price: number | null;
+  stores: string[];
+  note: string;
+}
+
 export interface Storefront {
   taste_summary: string;
   brands: string[];
@@ -136,6 +146,8 @@ export interface Storefront {
   feed: "recommendations";
   empty: boolean;
   items: StorefrontItem[];
+  /** Set until add_recommendations writes the picks this person asked for. */
+  pending_scan: PendingScan | null;
   notes: {
     price: "null means unknown";
     stock: "unknown";

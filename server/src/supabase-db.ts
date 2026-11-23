@@ -408,6 +408,76 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
         recommendationItems: Number(payload?.recommendation_items ?? 0),
       };
     },
+    async getPendingScan() {
+      try {
+        const rows = await rest<ScanRequestRow[]>(
+          "scan_requests?select=requested_at,count,category,max_price,stores,note,fulfilled_at&fulfilled_at=is.null&limit=1",
+        );
+        const row = rows[0];
+        if (!row || row.fulfilled_at) return null;
+        return scanRequestView(row);
+      } catch (error) {
+        if (error instanceof QueryError) return null;
+        throw error;
+      }
+    },
+    async savePendingScan(input) {
+      const rows = await rest<ScanRequestRow[]>("scan_requests?on_conflict=user_id", {
+        body: {
+          requested_at: input.requested_at,
+          count: input.count,
+          category: input.category,
+          max_price: input.max_price,
+          stores: input.stores,
+          note: input.note,
+          fulfilled_at: null,
+        },
+        prefer: "resolution=merge-duplicates,return=representation",
+      });
+      return scanRequestView(one(rows));
+    },
+    async fulfillPendingScan(fulfilledAt) {
+      try {
+        const rows = await rest<ScanRequestRow[]>("scan_requests?fulfilled_at=is.null", {
+          method: "PATCH",
+          body: { fulfilled_at: fulfilledAt },
+          prefer: "return=representation",
+        });
+        return rows.length > 0;
+      } catch (error) {
+        if (error instanceof QueryError) return false;
+        throw error;
+      }
+    },
+  };
+}
+
+interface ScanRequestRow {
+  requested_at: string;
+  count: number;
+  category: string;
+  max_price: string | number | null;
+  stores: string[] | null;
+  note: string | null;
+  fulfilled_at?: string | null;
+}
+
+function scanRequestView(row: ScanRequestRow): {
+  requested_at: string;
+  count: number;
+  category: string;
+  max_price: number | null;
+  stores: string[];
+  note: string;
+} {
+  const amount = row.max_price == null || row.max_price === "" ? null : Number(row.max_price);
+  return {
+    requested_at: row.requested_at,
+    count: Number.isFinite(Number(row.count)) ? Number(row.count) : 5,
+    category: row.category ?? "",
+    max_price: amount != null && Number.isFinite(amount) ? amount : null,
+    stores: Array.isArray(row.stores) ? row.stores.filter((store) => typeof store === "string") : [],
+    note: row.note ?? "",
   };
 }
 

@@ -1,9 +1,9 @@
 import type { UserDb } from "./db.ts";
 
 /** Free-tier KV allows 1,000 writes a day for the whole account, so counters live in Postgres. */
-export const DAILY_TOOL_CALL_LIMIT = 500;
-export const DAILY_RECOMMENDATION_ITEM_LIMIT = 100;
-export const DAILY_LIMIT_MESSAGE = "Daily limit reached for this account; try again tomorrow";
+export const DAILY_TOOL_CALL_LIMIT = 250;
+export const DAILY_RECOMMENDATION_ITEM_LIMIT = 40;
+export const DAILY_LIMIT_MESSAGE = "You've reached today's Muse limit. Try again tomorrow. Nothing else was saved.";
 
 export class DailyLimitError extends Error {
   constructor() {

@@ -6,6 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 const migration = readFileSync(new URL("../../supabase/migrations/20261120120000_init_user_state.sql", import.meta.url), "utf8");
 const recommendations = readFileSync(new URL("../../supabase/migrations/20261120143000_bot_recommendations.sql", import.meta.url), "utf8");
 const dailyCaps = readFileSync(new URL("../../supabase/migrations/20261122120000_daily_caps.sql", import.meta.url), "utf8");
+const dailyCapsGenerous = readFileSync(new URL("../../supabase/migrations/20261123050000_daily_caps_generous.sql", import.meta.url), "utf8");
 const feedbackReads = readFileSync(new URL("../../supabase/migrations/20261122200000_feedback_reads.sql", import.meta.url), "utf8");
 const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000_item_image_urls.sql", import.meta.url), "utf8");
 const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122230000_feedback_context.sql", import.meta.url), "utf8");
@@ -33,6 +34,17 @@ describe("migration text", () => {
     assert.match(dailyCaps, /create policy usage_daily_owner on public\.usage_daily[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
     assert.match(dailyCaps, /v_calls \+ p_tool_calls > 500/);
     assert.match(dailyCaps, /v_items \+ p_recommendation_items > 100/);
+    assert.match(dailyCapsGenerous, /drop constraint if exists usage_daily_calls_range/);
+    assert.match(dailyCapsGenerous, /v_calls \+ p_tool_calls > 250/);
+    assert.match(dailyCapsGenerous, /v_items \+ p_recommendation_items > 40/);
+    assert.match(dailyCapsGenerous, /alter table public\.scan_requests enable row level security/);
+    assert.match(dailyCapsGenerous, /alter table public\.scan_requests force row level security/);
+    assert.match(dailyCapsGenerous, /create policy scan_requests_owner on public\.scan_requests[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(dailyCapsGenerous, /alter table public\.scan_webhooks enable row level security/);
+    assert.match(dailyCapsGenerous, /alter table public\.scan_webhooks force row level security/);
+    assert.match(dailyCapsGenerous, /create policy scan_webhooks_owner on public\.scan_webhooks[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(dailyCapsGenerous, /key_ciphertext/);
+    assert.doesNotMatch(dailyCapsGenerous, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /using\s*\(\s*true\s*\)/i);
     assert.match(feedbackReads, /agent_read_at timestamptz/);
@@ -139,6 +151,7 @@ describe("row level security in postgres", () => {
     await db.exec(migration);
     await db.exec(recommendations);
     await db.exec(dailyCaps);
+    await db.exec(dailyCapsGenerous);
     await db.exec(`
       grant authenticated to current_user;
       grant anon to current_user;
@@ -147,32 +160,53 @@ describe("row level security in postgres", () => {
       insert into auth.users (id) values ('${USER_A}'), ('${USER_B}');
     `);
 
-    const under = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 99) as quota"))[0]);
+    const under = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 39) as quota"))[0]);
     assert.equal(under.allowed, true);
     assert.equal(under.tool_calls, 1);
-    assert.equal(under.recommendation_items, 99);
+    assert.equal(under.recommendation_items, 39);
     const filled = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 1) as quota"))[0]);
     assert.equal(filled.allowed, true);
-    assert.equal(filled.recommendation_items, 100);
+    assert.equal(filled.recommendation_items, 40);
     const overItems = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 1) as quota"))[0]);
     assert.equal(overItems.allowed, false);
     assert.equal(overItems.tool_calls, 2);
-    assert.equal(overItems.recommendation_items, 100);
+    assert.equal(overItems.recommendation_items, 40);
 
-    const other = quotaOf((await asUser(db, USER_B, "select public.consume_daily_quota(500, 0) as quota"))[0]);
+    const other = quotaOf((await asUser(db, USER_B, "select public.consume_daily_quota(250, 0) as quota"))[0]);
     assert.equal(other.allowed, true);
-    assert.equal(other.tool_calls, 500);
+    assert.equal(other.tool_calls, 250);
     assert.equal(other.recommendation_items, 0);
     const overCalls = quotaOf((await asUser(db, USER_B, "select public.consume_daily_quota(1, 0) as quota"))[0]);
     assert.equal(overCalls.allowed, false);
-    assert.equal(overCalls.tool_calls, 500);
+    assert.equal(overCalls.tool_calls, 250);
 
     const stillA = await asUser(db, USER_A, "select tool_calls, recommendation_items from public.usage_daily");
-    assert.deepEqual(stillA, [{ tool_calls: 2, recommendation_items: 100 }]);
+    assert.deepEqual(stillA, [{ tool_calls: 2, recommendation_items: 40 }]);
     const hidden = await asUser(db, USER_B, "select tool_calls, recommendation_items from public.usage_daily");
-    assert.deepEqual(hidden, [{ tool_calls: 500, recommendation_items: 0 }]);
+    assert.deepEqual(hidden, [{ tool_calls: 250, recommendation_items: 0 }]);
     await assert.rejects(() => asUser(db, USER_A, "update public.usage_daily set tool_calls = 0"));
     await assert.rejects(() => db.exec("set role anon; select public.consume_daily_quota(1, 0)"));
+    await db.exec("reset role");
+
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.scan_requests (count, category, note, stores) values (5, 'Dresses', 'A blue knit', array['Vuori'])`,
+    );
+    const ownScan = await asUser(db, USER_A, "select count, category, note from public.scan_requests");
+    assert.deepEqual(ownScan, [{ count: 5, category: "Dresses", note: "A blue knit" }]);
+    assert.deepEqual(await asUser(db, USER_B, "select count from public.scan_requests"), []);
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.scan_webhooks (webhook_url, key_ciphertext, key_iv)
+       values ('https://api2.cursor.sh/automations/webhook/abc', 'ciphertext-value-0123456789', 'iv-value-0123')`,
+    );
+    assert.deepEqual(await asUser(db, USER_A, "select webhook_url from public.scan_webhooks"), [
+      { webhook_url: "https://api2.cursor.sh/automations/webhook/abc" },
+    ]);
+    assert.deepEqual(await asUser(db, USER_B, "select webhook_url, key_ciphertext from public.scan_webhooks"), []);
+    await assert.rejects(() => db.exec("set role anon; select * from public.scan_webhooks"));
     await db.exec("reset role");
   });
 });

@@ -76,6 +76,29 @@
         <p id="account-signed-in"></p>
       </div>
     </div>
+    <section id="account-scan" hidden>
+      <h3>Connect Scan to your bot</h3>
+      <p class="meta">Optional. Paste the webhook URL and sender key from a routine on your bot. The key is saved on the server and is not shown again.</p>
+      <div id="account-scan-form">
+        <div class="form-row">
+          <label for="scan-webhook-url">Webhook URL</label>
+          <input id="scan-webhook-url" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://api2.cursor.sh/automations/webhook/…">
+        </div>
+        <div class="form-row">
+          <label for="scan-webhook-key">Sender key</label>
+          <input id="scan-webhook-key" type="password" autocomplete="off" spellcheck="false">
+        </div>
+        <button type="button" class="btn-primary" id="scan-webhook-save" data-action="save-scan-webhook">Save</button>
+      </div>
+      <div id="account-scan-saved" hidden>
+        <p class="account-kicker">Webhook</p>
+        <p id="scan-webhook-url-shown"></p>
+        <p>Key saved</p>
+        <button type="button" class="btn-secondary" id="scan-webhook-replace" data-action="replace-scan-webhook">Replace</button>
+        <button type="button" class="texty" id="scan-webhook-remove" data-action="remove-scan-webhook">Remove</button>
+      </div>
+      <p id="account-scan-status" class="meta" role="status"></p>
+    </section>
     <p id="account-error" class="meta account-status" role="alert"></p>
     <div class="stack">
       <button type="submit" class="btn-primary" id="account-submit">Continue</button>

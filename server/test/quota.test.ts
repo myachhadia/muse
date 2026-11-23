@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { createMemoryDatabase } from "../src/memory-db.ts";
-import { DAILY_LIMIT_MESSAGE, DailyLimitError, callWithQuota, dailyCapsEnabled } from "../src/quota.ts";
+import { DAILY_LIMIT_MESSAGE, DAILY_RECOMMENDATION_ITEM_LIMIT, DAILY_TOOL_CALL_LIMIT, DailyLimitError, callWithQuota, dailyCapsEnabled } from "../src/quota.ts";
 import { createSupabaseDb } from "../src/supabase-db.ts";
 import { addRecommendations, getStorefront } from "../src/tools.ts";
 
@@ -29,7 +29,7 @@ describe("daily caps", () => {
       addRecommendations(db, { items: [recommendation("https://shop.example/one")] }),
     );
     assert.equal(first.items.length, 1);
-    await db.consumeQuota({ toolCalls: 0, recommendationItems: 99 });
+    await db.consumeQuota({ toolCalls: 0, recommendationItems: DAILY_RECOMMENDATION_ITEM_LIMIT - 1 });
     let wrote = false;
     await assert.rejects(
       () =>
@@ -43,16 +43,16 @@ describe("daily caps", () => {
     assert.deepEqual((await db.listItems()).map((item) => item.url), ["https://shop.example/one"]);
   });
 
-  it("rejects the 501st tool call and leaves the other account's counter alone", async () => {
+  it("rejects the tool call that would pass the daily cap and leaves the other account's counter alone", async () => {
     const database = createMemoryDatabase();
     const a = database.forUser(USER_A);
     const b = database.forUser(USER_B);
-    const filled = await a.consumeQuota({ toolCalls: 500, recommendationItems: 0 });
+    const filled = await a.consumeQuota({ toolCalls: DAILY_TOOL_CALL_LIMIT, recommendationItems: 0 });
     assert.equal(filled.allowed, true);
-    assert.equal(filled.toolCalls, 500);
+    assert.equal(filled.toolCalls, DAILY_TOOL_CALL_LIMIT);
     await assert.rejects(
       () => callWithQuota(a, "get_storefront", {}, async () => "should not run"),
-      (error: unknown) => error instanceof DailyLimitError && error.message === "Daily limit reached for this account; try again tomorrow",
+      (error: unknown) => error instanceof DailyLimitError && error.message === DAILY_LIMIT_MESSAGE,
     );
     const other = await callWithQuota(b, "add_recommendations", { items: [recommendation("https://shop.example/b")] }, () =>
       addRecommendations(b, { items: [recommendation("https://shop.example/b")] }),
@@ -62,7 +62,7 @@ describe("daily caps", () => {
     assert.equal((await b.listItems()).length, 1);
     const blocked = await a.consumeQuota({ toolCalls: 1, recommendationItems: 0 });
     assert.equal(blocked.allowed, false);
-    assert.equal(blocked.toolCalls, 500);
+    assert.equal(blocked.toolCalls, DAILY_TOOL_CALL_LIMIT);
     const open = await b.consumeQuota({ toolCalls: 1, recommendationItems: 0 });
     assert.equal(open.allowed, true);
     assert.equal(open.toolCalls, 2);
@@ -110,7 +110,7 @@ describe("daily caps", () => {
     assert.equal(dailyCapsEnabled(" true"), false);
     assert.equal(dailyCapsEnabled("true"), true);
     const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
-    assert.match(wrangler, /"DAILY_CAPS_ENABLED": "false"/);
+    assert.match(wrangler, /"DAILY_CAPS_ENABLED": "true"/);
   });
 
   it("skips the quota RPC when the flag is off or missing and still runs the tool", async () => {
@@ -138,7 +138,7 @@ describe("daily caps", () => {
 
     const database = createMemoryDatabase();
     const db = database.forUser(USER_A);
-    await db.consumeQuota({ toolCalls: 500, recommendationItems: 100 });
+    await db.consumeQuota({ toolCalls: DAILY_TOOL_CALL_LIMIT, recommendationItems: DAILY_RECOMMENDATION_ITEM_LIMIT });
     let quotaCalls = 0;
     const original = db.consumeQuota.bind(db);
     db.consumeQuota = async (input) => {

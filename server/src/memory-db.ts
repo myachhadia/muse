@@ -5,6 +5,7 @@ import {
   type NewClosetItem,
   type NewFeedback,
   type NewItem,
+  type PendingScanRow,
   type QuotaSnapshot,
   type RecommendationWrite,
   type UserDb,
@@ -30,6 +31,11 @@ interface UsageRow {
   recommendationItems: number;
 }
 
+interface MemoryScan extends PendingScanRow {
+  userId: string;
+  fulfilled_at: string | null;
+}
+
 export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
   const data: MemoryData = {
     profiles: new Map(),
@@ -44,6 +50,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
     batches: [],
   };
   const usage = new Map<string, UsageRow>();
+  const scans = new Map<string, MemoryScan>();
 
   function forUser(userId: string): UserDb {
     return {
@@ -307,6 +314,31 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         usage.set(userId, next);
         return { allowed: true, toolCalls: next.toolCalls, recommendationItems: next.recommendationItems };
       },
+      async getPendingScan() {
+        const row = scans.get(userId);
+        if (!row || row.fulfilled_at) return null;
+        return scanView(row);
+      },
+      async savePendingScan(input) {
+        const row: MemoryScan = {
+          userId,
+          requested_at: input.requested_at,
+          count: input.count,
+          category: input.category,
+          max_price: input.max_price,
+          stores: input.stores.slice(),
+          note: input.note,
+          fulfilled_at: null,
+        };
+        scans.set(userId, row);
+        return scanView(row);
+      },
+      async fulfillPendingScan(fulfilledAt) {
+        const row = scans.get(userId);
+        if (!row || row.fulfilled_at) return false;
+        row.fulfilled_at = fulfilledAt;
+        return true;
+      },
     };
   }
 
@@ -331,6 +363,17 @@ function recommendationRow(userId: string, id: string, input: RecommendationWrit
     recommendation_source: input.recommendation_source,
     expires_at: input.expires_at,
     created_at: new Date().toISOString(),
+  };
+}
+
+function scanView(row: MemoryScan): PendingScanRow {
+  return {
+    requested_at: row.requested_at,
+    count: row.count,
+    category: row.category,
+    max_price: row.max_price,
+    stores: row.stores.slice(),
+    note: row.note,
   };
 }
 

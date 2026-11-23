@@ -93,10 +93,25 @@ Checked 2026-11-20.
 
     Wrangler uses the Cloudflare account you are logged in to. This checklist does not record that account id.
 
+## Daily caps and Scan for more
+
+Do these in order. Do not run the SQL from the app, and do not put the webhook secret in the repo.
+
+1. In the Supabase SQL editor, run `supabase/migrations/20261123050000_daily_caps_generous.sql`. It is safe to run more than once. It sets the daily cap at 250 tool calls and 40 recommendation items, and adds `public.scan_requests` and `public.scan_webhooks` with owner-only row level security.
+2. From `server/`, create the encryption secret. Paste the value when asked. Do not print it or commit it.
+
+   ```bash
+   openssl rand -base64 32
+   npx wrangler secret put WEBHOOK_ENC_KEY
+   ```
+
+3. Redeploy `muse-mcp` so `DAILY_CAPS_ENABLED` is `"true"` and `/scan` is live.
+4. Rebuild and redeploy `muse-app`. The rack content security policy adds `https://muse-mcp.mya-chhadia.workers.dev` to `connect-src`. It does not add `api2.cursor.sh`. The browser talks only to the rack, Supabase, and the Muse Worker. The Worker calls the webhook.
+
 ## Still open
 
 - Supabase Free pauses after a week idle.
-- Workers Free KV allows 100,000 reads and 1,000 writes a day, then fails rather than bills. Daily caps stay off until `DAILY_CAPS_ENABLED` is `"true"`. Turning them on uses the Supabase table from step 22, not KV.
+- Workers Free KV allows 100,000 reads and 1,000 writes a day, then fails rather than bills. Daily caps live in Supabase, not KV. The current cap is 250 tool calls and 40 recommendation items per account per UTC day, after the migration in Daily caps and Scan for more.
 - Durable Objects were skipped, so there is no duration charge.
 - Magic link, social login, Stripe, and affiliate feeds are not built. Stripe and affiliate feeds are seams only.
 - A purchase record is an approval note. It does not place an order or take payment.
