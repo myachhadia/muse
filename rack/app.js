@@ -1918,10 +1918,35 @@
     return categoryHash(loc.category, loc.subcategory);
   }
 
+  function keywordHits(text, keyword) {
+    var escaped = String(keyword).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(^|[^a-z0-9])" + escaped + "(?:s|es|d|ed)?(?![a-z0-9])", "i").test(text);
+  }
+
+  function inferSubcategory(category, title) {
+    var name = canonicalCategory(category) || "";
+    var entry = categoryByName(name);
+    if (!entry || !title) return "";
+    var text = String(title).toLowerCase();
+    var best = null;
+    (entry.subcategories || []).forEach(function (sub) {
+      if (sub.name === (taxonomy().fallbackSubcategory || "Other")) return;
+      (sub.keywords || []).forEach(function (keyword) {
+        if (!keywordHits(text, keyword)) return;
+        var weight = sub.weight || keyword.length;
+        var length = keyword.length;
+        if (!best || weight > best.weight || (weight === best.weight && length > best.length)) {
+          best = { name: sub.name, weight: weight, length: length };
+        }
+      });
+    });
+    return best ? best.name : "";
+  }
+
   function resolvedSubcategory(p) {
     var raw = p && p.subcategory;
-    if (!raw || !String(raw).trim()) return "";
-    return canonicalSubcategory(canonicalCategory(p.category) || ui.category, raw);
+    if (raw && String(raw).trim()) return canonicalSubcategory(canonicalCategory(p.category) || ui.category, raw);
+    return inferSubcategory(canonicalCategory(p.category) || "", (p && (p.name || p.title)) || "");
   }
 
   function inSub(p, sub) {
@@ -2496,10 +2521,9 @@
   function styleLearned() {
     if (!styleReadsOn() || !state.learningBatch || !state.learningBatch.learned_at) return null;
     var batch = state.learningBatch;
-    var count = batch.event_count || (batch.event_ids || []).length;
     var details = h("details", { id: "style-callout", class: "style-callout" });
     details.appendChild(h("summary", {
-      text: "Your bot picked up " + count + (count === 1 ? " reason" : " reasons") + " on " + learnedWhen(batch.learned_at) + "."
+      text: "Your bot last picked up reasons on " + learnedWhen(batch.learned_at) + "."
     }));
     var picked = h("ul", { class: "style-batch" });
     (batch.event_ids || []).forEach(function (eventId) {
@@ -3214,12 +3238,39 @@
     });
   }
 
+  var catOpenTimer = 0;
+  var catCloseTimer = 0;
+
   function closeCatMenus() {
+    window.clearTimeout(catOpenTimer);
+    window.clearTimeout(catCloseTimer);
     document.querySelectorAll(".cat-item.open").forEach(function (el) {
       el.classList.remove("open");
       var tog = el.querySelector("[data-action='toggle-cat']");
       if (tog) tog.setAttribute("aria-expanded", "false");
     });
+  }
+
+  function flipCatMenu(item) {
+    var menu = item && item.querySelector(".cat-menu");
+    if (!menu) return;
+    menu.classList.remove("is-flip");
+    var rect = menu.getBoundingClientRect();
+    if (rect.right > window.innerWidth - 8) menu.classList.add("is-flip");
+  }
+
+  function openOnlyCatItem(item) {
+    if (!item) return;
+    document.querySelectorAll("#cat-nav > .cat-item.open").forEach(function (el) {
+      if (el === item) return;
+      el.classList.remove("open");
+      var other = el.querySelector("[data-action='toggle-cat']");
+      if (other) other.setAttribute("aria-expanded", "false");
+    });
+    item.classList.add("open");
+    var tog = item.querySelector("[data-action='toggle-cat']");
+    if (tog) tog.setAttribute("aria-expanded", "true");
+    flipCatMenu(item);
   }
 
   function syncChrome() {
@@ -3232,9 +3283,7 @@
       document.querySelectorAll("#cat-nav > .cat-item").forEach(function (item) {
         var main = item.querySelector(":scope > [data-action='cat']");
         if (!main || main.getAttribute("data-cat") !== ui.category) return;
-        item.classList.add("open");
-        var tog = item.querySelector("[data-action='toggle-cat']");
-        if (tog) tog.setAttribute("aria-expanded", "true");
+        openOnlyCatItem(item);
       });
     }
     document.querySelectorAll("#store-nav [data-action='nav'], .utilities [data-action='nav']").forEach(function (btn) {
@@ -3279,6 +3328,9 @@
     var outlet = root.querySelector("#outlet");
     var node = checkOutlet();
     outlet.replaceChildren(node);
+    placeLoopArrows();
+    var aboutRoot = document.getElementById("about");
+    if (aboutRoot) aboutRoot.addEventListener("toggle", placeLoopArrows, true);
     var bar = undoBar();
     if (bar) outlet.appendChild(bar);
     updateSyncNote();
@@ -3902,6 +3954,7 @@
   function resetDemo() {
     var keepMemory = memoryMode;
     state = blankState();
+    if (window.__muse) window.__muse.state = state;
     ui.q = "";
     ui.category = "All";
     ui.subcategory = "";
@@ -4152,10 +4205,7 @@
       if (!item) return;
       var willOpen = !item.classList.contains("open");
       closeCatMenus();
-      if (willOpen) {
-        item.classList.add("open");
-        t.setAttribute("aria-expanded", "true");
-      }
+      if (willOpen) openOnlyCatItem(item);
     } else if (action === "color" || action === "occasion") {
       var list = action === "color" ? ui.colors : ui.occasions;
       var value = t.getAttribute("data-value");
@@ -4408,6 +4458,9 @@
         closeCatFilterMenu();
         var catOpener = document.querySelector("[data-action='open-cat-filters']");
         if (catOpener) catOpener.focus();
+      } else if (document.querySelector("#cat-nav > .cat-item.open")) {
+        e.preventDefault();
+        closeCatMenus();
       } else if (ui.menuOpen) {
         e.preventDefault();
         ui.menuOpen = false;
@@ -4548,6 +4601,7 @@
     try {
       localStorage.removeItem(KEY);
       state = blankState();
+    if (window.__muse) window.__muse.state = state;
       ui = blankUi();
       go("#store/discover");
       var factSnapOrder = ORDER.length;
@@ -4653,7 +4707,7 @@
       });
       state.learningBatch = { learned_at: "2026-11-21T18:00:00Z", event_count: 2, event_ids: ["style-save", "style-dismiss"] };
       go("#style");
-      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("picked up 2 reasons") !== -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Dismissed") !== -1 && document.getElementById("style").lastElementChild === document.getElementById("style-callout"));
+      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("last picked up reasons") !== -1 && text("#style-callout").indexOf("picked up 2") === -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Dismissed") !== -1 && document.getElementById("style").lastElementChild === document.getElementById("style-callout") && document.querySelectorAll("#style-callout").length === 1);
       state.feedbackEvents.forEach(function (ev) { ev.agent_read_at = "2026-11-21T18:00:00Z"; });
       go("#style");
       check("style-caught-up", text("#style-empty") === "Nothing new since your bot last checked." && !!document.getElementById("style-callout") && !document.querySelector(".style-row") && document.getElementById("style").lastElementChild === document.getElementById("style-callout"));
@@ -4708,7 +4762,7 @@
       contextEvent.agent_read_at = "2026-11-22T18:00:00Z";
       state.learningBatch = { learned_at: "2026-11-22T18:00:00Z", event_count: 1, event_ids: [contextEvent.event_id] };
       go("#style");
-      check("style-context-learned", text("#style-callout").indexOf("picked up 1 reason") !== -1 && text("#style-callout").indexOf("Context") !== -1 && !Array.prototype.some.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent === "Context"; }));
+      check("style-context-learned", text("#style-callout").indexOf("last picked up reasons") !== -1 && text("#style-callout").indexOf("Context") !== -1 && !Array.prototype.some.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent === "Context"; }));
       state.styleReadsAvailable = false;
       state.learningBatch = null;
       var previousApi = window.__museSessionApi;
@@ -4781,15 +4835,35 @@
         if (index === 0) return true;
         return (document.getElementById(sectionIds[index - 1]).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       });
-      var collapsed = sectionIds.every(function (id) { return !document.getElementById(id).open; });
+      var collapsed = document.getElementById("about-what").open && sectionIds.slice(1).every(function (id) { return !document.getElementById(id).open; });
       var chevrons = sectionIds.every(function (id) { return !!document.getElementById(id).querySelector("summary .about-chevron"); });
+      var summaryCenter = sectionIds.every(function (id) {
+        var summary = document.getElementById(id).querySelector("summary");
+        var titleBox = summary.querySelector("h2").getBoundingClientRect();
+        var chevronBox = summary.querySelector(".about-chevron").getBoundingClientRect();
+        var rowBox = summary.getBoundingClientRect();
+        var above = titleBox.top - rowBox.top;
+        var below = rowBox.bottom - titleBox.bottom;
+        var groupLeft = Math.min(titleBox.left, chevronBox.left);
+        var groupRight = Math.max(titleBox.right, chevronBox.right);
+        var groupMid = (groupLeft + groupRight) / 2;
+        var rowMid = rowBox.left + rowBox.width / 2;
+        var chevronMid = chevronBox.top + chevronBox.height / 2;
+        var titleMid = titleBox.top + titleBox.height / 2;
+        return Math.abs(above - below) <= 1 && Math.abs(groupMid - rowMid) <= 1 && Math.abs(chevronMid - titleMid) <= 1;
+      });
       var connector = document.getElementById("about-connector");
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-step").length === 4 && collapsed && chevrons && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("Your bot learns from your feedback for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("You decide what stays.") === -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
-      var stepTops = Array.prototype.map.call(aboutFlow.querySelectorAll(".about-step"), function (node) { return node.getBoundingClientRect().top; });
-      var stepLefts = Array.prototype.map.call(aboutFlow.querySelectorAll(".about-step"), function (node) { return node.getBoundingClientRect().left; });
-      check("about-flow-horizontal", stepTops.length === 4 && Math.max.apply(null, stepTops) - Math.min.apply(null, stepTops) <= 4 && stepLefts[0] < stepLefts[stepLefts.length - 1]);
-      check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
+      var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
+      var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
+      var contextBox = stage.querySelector("[data-loop='context']").getBoundingClientRect();
+      var findsBox = stage.querySelector("[data-loop='finds']").getBoundingClientRect();
+      var readsBox = stage.querySelector("[data-loop='reads']").getBoundingClientRect();
+      var flowWide = !phoneLoop && Math.abs(contextBox.top - findsBox.top) <= 12 && contextBox.left < findsBox.left && readsBox.top > contextBox.top;
+      var flowStack = phoneLoop && contextBox.top < findsBox.top && findsBox.top < readsBox.top;
+      check("about-flow-horizontal", stage.querySelectorAll(".about-loop-node").length === 6 && (flowWide || flowStack) && !!stage.querySelector(".about-loop-return"));
+      check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       go("#discover");
       check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
       var savedLocalEarly = window.MUSE_LOCAL;
@@ -4993,6 +5067,10 @@
       var jeansToggle = document.querySelector("#cat-nav > .cat-item > [data-cat='Jeans']").parentElement.querySelector("[data-action='toggle-cat']");
       jeansToggle.click();
       check("cat-menu-open", jeansToggle.getAttribute("aria-expanded") === "true" && jeansToggle.closest(".cat-item").classList.contains("open") && jeansToggle.closest(".cat-item").textContent.indexOf("Shop all Jeans") !== -1);
+      var outerToggle = document.querySelector("#cat-nav > .cat-item > [data-cat='Outerwear']").parentElement.querySelector("[data-action='toggle-cat']");
+      outerToggle.click();
+      var shopAllOuter = outerToggle.closest(".cat-item").querySelector(".cat-menu button");
+      check("cat-menu-one", document.querySelectorAll("#cat-nav > .cat-item.open").length === 1 && outerToggle.getAttribute("aria-expanded") === "true" && jeansToggle.getAttribute("aria-expanded") === "false" && shopAllOuter.textContent === "Shop all Outerwear" && shopAllOuter.scrollWidth <= shopAllOuter.clientWidth + 1);
       document.getElementById("grid").click();
       check("cat-menu-closed", !document.querySelector(".cat-item.open") && jeansToggle.getAttribute("aria-expanded") === "false");
       var dressMenu = document.querySelector("#cat-nav > .cat-item > [data-cat='Dresses']").parentElement.querySelector(".cat-menu");
@@ -5087,6 +5165,40 @@
       check("jeans-other", ui.subcategory === "Other" && !!document.querySelector("#grid [data-product='bare-jean']") && !document.querySelector("#grid [data-product='boot-jean']"));
       document.querySelector("#subcats [data-sub='Bootcut']").click();
       check("jeans-bootcut", ui.subcategory === "Bootcut" && !!document.querySelector("#grid [data-product='boot-jean']") && !document.querySelector("#grid [data-product='bare-jean']"));
+      ["infer-fleece", "Black puffer fleece jacket", "infer-puffer", "Oversized puffer jacket", "infer-blazer", "Wool blazer", "infer-vest", "Cropped puffer vest"].forEach(function (value, index, list) {
+        if (index % 2) return;
+        var inferId = value;
+        FACTS[inferId] = {
+          id: inferId,
+          name: list[index + 1],
+          brand: "Mine",
+          source_name: "Mine",
+          product_url: "https://shop.example/" + inferId,
+          relationship: "muse_proposal",
+          category: "Outerwear",
+          subcategory: "",
+          price: 200,
+          currency: "USD",
+          image: null,
+          color: {},
+          reviews: { rating: null, count: null, note: "" },
+          buyable_for_user: false,
+          reference_only: true
+        };
+        ORDER.push(inferId);
+      });
+      document.querySelector("#cat-nav [data-cat='Outerwear']").click();
+      check("infer-outer-counts", !!document.querySelector("#subcats [data-sub='Jackets']") && !!document.querySelector("#subcats [data-sub='Vests']") && !!document.querySelector("#subcats [data-sub='Blazers']"));
+      document.querySelector("#subcats [data-sub='Jackets']").click();
+      check("infer-jackets", !!document.querySelector("[data-product='infer-fleece']") && !!document.querySelector("[data-product='infer-puffer']") && !document.querySelector("[data-product='infer-vest']") && !document.querySelector("[data-product='infer-blazer']"));
+      document.querySelector("#subcats [data-sub='Vests']").click();
+      check("infer-vest", !!document.querySelector("[data-product='infer-vest']") && !document.querySelector("[data-product='infer-fleece']"));
+      document.querySelector("#subcats [data-sub='Blazers']").click();
+      check("infer-blazer", !!document.querySelector("[data-product='infer-blazer']") && !document.querySelector("[data-product='infer-vest']"));
+      ["infer-fleece", "infer-puffer", "infer-blazer", "infer-vest"].forEach(function (inferId) {
+        ORDER.splice(ORDER.indexOf(inferId), 1);
+        delete FACTS[inferId];
+      });
       ORDER.splice(ORDER.indexOf(bareId), 1);
       ORDER.splice(ORDER.indexOf(bootId), 1);
       delete FACTS[bareId];
@@ -5924,33 +6036,238 @@
     return !!(api && api.session());
   }
 
+  function flowMark(kind) {
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "20");
+    svg.setAttribute("height", "20");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    var paths = {
+      connect: ["M9 7v3", "M15 7v3", "M8 11h8v2a4 4 0 0 1-8 0v-2Z", "M12 17v3"],
+      context: ["M8 7h11", "M8 12h11", "M8 17h11", "M4.5 7h.01", "M4.5 12h.01", "M4.5 17h.01"],
+      finds: ["M8 8h8v8H8Z", "M12 4v4", "M12 16v4", "M4 12h4", "M16 12h4"],
+      rack: ["M5 5h6v6H5Z", "M13 5h6v6h-6Z", "M5 13h6v6H5Z", "M13 13h6v6h-6Z"],
+      react: ["M12 19s-6.2-3.9-6.2-7.6A3.3 3.3 0 0 1 12 8.6 3.3 3.3 0 0 1 18.2 11.4C18.2 15.1 12 19 12 19Z"],
+      reads: ["M7 4.5h7l4 4V19.5H7Z", "M14 4.5V9h4.5", "M9.5 13h5", "M9.5 16h5"]
+    };
+    (paths[kind] || []).forEach(function (d) {
+      var path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+
+  function loopMarker(id) {
+    var marker = document.createElementNS(NS, "marker");
+    marker.setAttribute("id", id);
+    marker.setAttribute("viewBox", "0 0 8 8");
+    marker.setAttribute("refX", "7");
+    marker.setAttribute("refY", "4");
+    marker.setAttribute("markerWidth", "8");
+    marker.setAttribute("markerHeight", "8");
+    marker.setAttribute("markerUnits", "userSpaceOnUse");
+    marker.setAttribute("orient", "auto");
+    var head = document.createElementNS(NS, "path");
+    head.setAttribute("d", "M 0 0.6 L 7 4 L 0 7.4 z");
+    head.setAttribute("class", "about-loop-head");
+    marker.appendChild(head);
+    return marker;
+  }
+
+  function loopArrowSvg(className, viewBox, d, markerId, dashed) {
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", className);
+    svg.setAttribute("viewBox", viewBox);
+    svg.setAttribute("aria-hidden", "true");
+    var defs = document.createElementNS(NS, "defs");
+    defs.appendChild(loopMarker(markerId));
+    svg.appendChild(defs);
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", "about-loop-arrow" + (dashed ? " about-loop-return" : ""));
+    path.setAttribute("marker-end", "url(#" + markerId + ")");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  var loopArrowSerial = 0;
+  function straightArrow(vertical) {
+    loopArrowSerial += 1;
+    return loopArrowSvg(
+      vertical ? "about-loop-down" : "about-loop-gap",
+      vertical ? "0 0 16 36" : "0 0 36 16",
+      vertical ? "M 8 4 L 8 32" : "M 4 8 L 32 8",
+      "about-straight-" + loopArrowSerial
+    );
+  }
+
+  function straightPath(name, markerId) {
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("class", "about-loop-arrow about-loop-straight");
+    path.setAttribute("data-link", name);
+    path.setAttribute("marker-end", "url(#" + markerId + ")");
+    path.setAttribute("d", "M 0 0 L 28 0");
+    return path;
+  }
+
+  function loopNode(step) {
+    var card = h("div", { class: "about-loop-node", "data-loop": step[0] });
+    var iconWrap = h("span", { class: "about-loop-icon" });
+    iconWrap.appendChild(flowMark(step[0]));
+    card.appendChild(iconWrap);
+    card.appendChild(h("p", { class: "about-loop-title", text: step[1] }));
+    return card;
+  }
+
   function aboutFlow() {
-    var flow = h("div", {
-      id: "about-flow",
-      class: "about-flow",
-      role: "img",
-      "aria-label": "How Muse works. Sign in, then your bot, then private notes, then the rack. Feedback goes back to your bot."
-    });
-    var row = h("div", { class: "about-flow-row" });
     var steps = [
-      ["Sign in", "You sign in to Muse."],
-      ["Your bot", "Your bot connects with the same account."],
-      ["Private notes", "It writes brands, styles, taste, and picks."],
-      ["The rack", "The storefront shows those picks."]
+      ["connect", "Connect a shopping bot"],
+      ["context", "Your bot gets context"],
+      ["finds", "Your bot finds picks"],
+      ["rack", "Picks land on your rack"],
+      ["react", "You save, dismiss, buy, or add pieces, with reasons"],
+      ["reads", "Your bot learns from your feedback for better picks next time"]
     ];
-    steps.forEach(function (step, index) {
-      if (index) row.appendChild(h("span", { class: "about-flow-arrow", "aria-hidden": "true", text: "\u2192" }));
-      var card = h("div", { class: "about-step" });
-      card.appendChild(h("p", { class: "about-step-title", text: step[0] }));
-      card.appendChild(h("p", { class: "about-step-body", text: step[1] }));
-      row.appendChild(card);
+    var flow = h("div", { id: "about-flow", class: "about-flow" });
+    var hidden = h("ol", { class: "sr" });
+    steps.forEach(function (step) { hidden.appendChild(h("li", { text: step[1] })); });
+    hidden.appendChild(h("li", { text: "The arrow loops back to your bot getting context. Learns from you." }));
+    flow.appendChild(hidden);
+    var desk = h("div", {
+      class: "about-loop-stage about-loop-desk",
+      role: "img",
+      "aria-label": "How Muse learns. Connect a shopping bot. Your bot gets context. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot learns from your feedback for better picks next time, then the arrow returns to your bot getting context."
     });
-    flow.appendChild(row);
-    var loop = h("div", { class: "about-flow-loop" });
-    loop.appendChild(h("span", { class: "about-flow-arrow", "aria-hidden": "true", text: "\u2190" }));
-    loop.appendChild(h("p", { class: "about-step-body", text: "Your feedback goes back to your bot, and the next picks follow." }));
-    flow.appendChild(loop);
+    var deskArrows = loopArrowSvg("about-loop-arrows about-loop-return-layer", "0 0 520 360", "M 40 180 V 24 H 250 V 70", "about-loop-head-desk", true);
+    ["connect-context", "context-finds", "finds-rack", "rack-react", "react-reads"].forEach(function (name) {
+      deskArrows.appendChild(straightPath(name, "about-loop-head-desk"));
+    });
+    desk.appendChild(deskArrows);
+    ["connect", "context", "finds", "rack", "react", "reads"].forEach(function (key) {
+      desk.appendChild(loopNode(steps.filter(function (item) { return item[0] === key; })[0]));
+    });
+    desk.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
+    flow.appendChild(desk);
+    var phone = h("div", { class: "about-loop-stage about-loop-phone", "aria-hidden": "true" });
+    phone.appendChild(loopArrowSvg("about-loop-arrows about-loop-phone-arrows", "0 0 28 320", "M 22 280 C 4 280 4 48 22 48", "about-loop-head-phone", true));
+    steps.forEach(function (step, index) {
+      phone.appendChild(loopNode(step));
+      if (index === steps.length - 1) return;
+      phone.appendChild(straightArrow(true));
+    });
+    phone.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
+    flow.appendChild(phone);
     return flow;
+  }
+
+  function loopIconBox(root, key) {
+    var icon = root.querySelector("[data-loop='" + key + "'] .about-loop-icon");
+    return icon ? icon.getBoundingClientRect() : null;
+  }
+
+  function placeLoopArrows() {
+    var arrowLength = 28;
+    function pointArrow(x1, y1, x2, y2) {
+      var dx = x2 - x1;
+      var dy = y2 - y1;
+      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      var ux = dx / dist;
+      var uy = dy / dist;
+      var mx = (x1 + x2) / 2;
+      var my = (y1 + y2) / 2;
+      var half = arrowLength / 2;
+      return "M " + (mx - ux * half) + " " + (my - uy * half) + " L " + (mx + ux * half) + " " + (my + uy * half);
+    }
+    function iconPoint(icon, root) {
+      return {
+        x: icon.left + icon.width / 2 - root.left,
+        y: icon.top + icon.height / 2 - root.top
+      };
+    }
+    var desk = document.querySelector(".about-loop-desk");
+    if (desk && getComputedStyle(desk).display !== "none") {
+      var layer = desk.querySelector(".about-loop-return-layer");
+      var box = desk.getBoundingClientRect();
+      var context = loopIconBox(desk, "context");
+      var reads = loopIconBox(desk, "reads");
+      if (layer && context && reads && box.width > 40 && box.height > 40) {
+        layer.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
+        [
+          ["connect", "context"],
+          ["context", "finds"],
+          ["finds", "rack"],
+          ["rack", "react"],
+          ["react", "reads"]
+        ].forEach(function (pair) {
+          var fromIcon = loopIconBox(desk, pair[0]);
+          var toIcon = loopIconBox(desk, pair[1]);
+          var path = layer.querySelector("[data-link='" + pair[0] + "-" + pair[1] + "']");
+          if (!fromIcon || !toIcon || !path) return;
+          var from = iconPoint(fromIcon, box);
+          var to = iconPoint(toIcon, box);
+          var vertical = Math.abs(to.y - from.y) > Math.abs(to.x - from.x);
+          if (vertical) {
+            var topEdge = ["connect", "context", "finds"].reduce(function (edge, key) {
+              var node = desk.querySelector("[data-loop='" + key + "']").getBoundingClientRect();
+              return Math.max(edge, node.bottom);
+            }, 0);
+            var bottomEdge = ["reads", "react", "rack"].reduce(function (edge, key) {
+              var node = desk.querySelector("[data-loop='" + key + "']").getBoundingClientRect();
+              return Math.min(edge, node.top);
+            }, Infinity);
+            var midY = ((topEdge + bottomEdge) / 2) - box.top;
+            path.setAttribute("d", pointArrow(from.x, midY - 1, from.x, midY + 1));
+          } else {
+            var dir = to.x > from.x ? 1 : -1;
+            path.setAttribute("d", pointArrow(from.x + dir * 24, from.y, to.x - dir * 24, to.y));
+          }
+        });
+        var contextPoint = iconPoint(context, box);
+        var readsPoint = iconPoint(reads, box);
+        var left = 10;
+        var top = 8;
+        var r = 16;
+        var stem = readsPoint.y - 30;
+        var path = layer.querySelector(".about-loop-return");
+        if (path && readsPoint.x > left + r * 2 && contextPoint.x > left + r * 2 && stem - r > top + r) {
+          path.setAttribute("d", [
+            "M", readsPoint.x, readsPoint.y - 18,
+            "V", stem,
+            "H", left + r,
+            "A", r, r, 0, 0, 1, left, stem - r,
+            "V", top + r,
+            "A", r, r, 0, 0, 1, left + r, top,
+            "H", contextPoint.x - r,
+            "A", r, r, 0, 0, 1, contextPoint.x, top + r,
+            "V", Math.max(top + r + 8, contextPoint.y - 18)
+          ].join(" "));
+        }
+      }
+    }
+    var phone = document.querySelector(".about-loop-phone");
+    if (phone && getComputedStyle(phone).display !== "none") {
+      var rail = phone.querySelector(".about-loop-phone-arrows");
+      var contextPhone = loopIconBox(phone, "context");
+      var readsPhone = loopIconBox(phone, "reads");
+      var phoneBox = phone.getBoundingClientRect();
+      if (rail && contextPhone && readsPhone && phoneBox.width > 40 && phoneBox.height > 40) {
+        rail.setAttribute("viewBox", "0 0 " + phoneBox.width + " " + phoneBox.height);
+        var xStart = readsPhone.left - phoneBox.left - 2;
+        var yStart = readsPhone.top + readsPhone.height / 2 - phoneBox.top;
+        var xEnd = contextPhone.left - phoneBox.left - 6;
+        var yEnd = contextPhone.top + contextPhone.height / 2 - phoneBox.top;
+        var phonePath = rail.querySelector(".about-loop-return");
+        if (phonePath && yStart > yEnd + 24 && xStart > 16 && xEnd > 16) {
+          phonePath.setAttribute("d", "M " + xStart + " " + yStart + " C 6 " + yStart + " 6 " + yEnd + " " + xEnd + " " + yEnd);
+        }
+      }
+    }
   }
 
   function aboutView() {
@@ -5969,11 +6286,9 @@
       nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": item[0], text: item[1] }));
     });
     page.appendChild(nav);
-    var what = aboutSection("about-what", "What Muse is");
-    what.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks. You decide what stays." }));
+    var what = aboutSection("about-what", "What Muse is", true);
+    what.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse." }));
     what.appendChild(aboutFlow());
-    what.appendChild(h("p", { text: "Purchases happen on retailer sites, never in Muse." }));
-    what.appendChild(h("p", { text: "Occasion tags are tentative use, not a dress code. Photos on the rack are links to retailer images. Muse does not keep the photo files." }));
     page.appendChild(what);
     var setup = aboutSection("about-setup", "Set up my agent");
     setup.appendChild(h("p", { text: "Connect your bot to the Muse connector, then sign in with the same account you use here. If your bot does not list the Muse tools after an update, reconnect the connector." }));
@@ -5982,12 +6297,12 @@
     urlRow.appendChild(h("code", { id: "about-connector", class: "about-connector", text: MCP_URL }));
     urlRow.appendChild(h("button", { type: "button", class: "btn-secondary", id: "about-copy-url", "data-action": "copy-connector", text: "Copy" }));
     setup.appendChild(urlRow);
+    setup.appendChild(h("p", { class: "about-caption", id: "about-prompt-note", text: "Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like." }));
     setup.appendChild(h("p", { text: "Paste this into your bot. Replace each [bracket] with your own answer." }));
     setup.appendChild(h("pre", { id: "about-prompt", class: "about-prompt", text: SAMPLE_PROMPT }));
     setup.appendChild(h("div", { class: "about-copy-row" }, [
       h("button", { type: "button", class: "btn-secondary", id: "about-copy", "data-action": "copy-prompt", text: "Copy" })
     ]));
-    setup.appendChild(h("p", { class: "about-caption", id: "about-prompt-note", text: "Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like." }));
     page.appendChild(setup);
     var tips = aboutSection("about-tips", "Tips and tricks");
     var tipList = h("ul", { class: "about-notes" });
@@ -6033,15 +6348,17 @@
     return page;
   }
 
-  function aboutSection(id, title) {
-    var details = h("details", { id: id, class: "about-section" });
+  function aboutSection(id, title, open) {
+    var details = h("details", { id: id, class: "about-section", open: !!open });
     var summary = h("summary");
+    var row = h("span", { class: "about-summary-row" });
     var chevron = icon("chevron");
     chevron.setAttribute("class", "about-chevron");
     chevron.setAttribute("width", "16");
     chevron.setAttribute("height", "16");
-    summary.appendChild(chevron);
-    summary.appendChild(h("h2", { text: title }));
+    row.appendChild(h("h2", { text: title }));
+    row.appendChild(chevron);
+    summary.appendChild(row);
     details.appendChild(summary);
     return details;
   }
@@ -6625,6 +6942,7 @@
     if (api) api.signOut();
     clearMuseBrowserStorage();
     state = blankState();
+    if (window.__muse) window.__muse.state = state;
     memoryCopy = null;
     addedPieces = [];
     recommendationPieces = [];
@@ -6733,10 +7051,12 @@
     }
     CATALOG.products.forEach(function (p) { FACTS[p.id] = p; });
     state = load();
+    if (window.__muse) window.__muse.state = state;
     if (state.queueFolded) {
       delete state.queueFolded;
       persist();
     }
+    window.addEventListener("resize", placeLoopArrows);
     document.addEventListener("keydown", function (e) {
       if (e.key === "Tab") document.documentElement.classList.add("keyboard");
     }, true);
@@ -6751,6 +7071,31 @@
     bindDialog(document.getElementById("drawer"), "drawerOpener");
     bindDialog(document.getElementById("zoom"), "zoomOpener");
     bindDialog(document.getElementById("filters"), "filterOpener");
+    document.addEventListener("pointerover", function (e) {
+      var item = eventNode(e);
+      item = item && item.closest ? item.closest("#cat-nav > .cat-item") : null;
+      if (!item) return;
+      window.clearTimeout(catCloseTimer);
+      window.clearTimeout(catOpenTimer);
+      catOpenTimer = window.setTimeout(function () { openOnlyCatItem(item); }, 160);
+    });
+    document.addEventListener("pointerout", function (e) {
+      var item = eventNode(e);
+      item = item && item.closest ? item.closest("#cat-nav > .cat-item") : null;
+      if (!item) return;
+      var next = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("#cat-nav > .cat-item") : null;
+      if (next === item) return;
+      window.clearTimeout(catOpenTimer);
+      catCloseTimer = window.setTimeout(function () {
+        item.classList.remove("open");
+        var tog = item.querySelector("[data-action='toggle-cat']");
+        if (tog) tog.setAttribute("aria-expanded", "false");
+      }, 200);
+    });
+    document.addEventListener("focusin", function (e) {
+      var item = e.target && e.target.closest ? e.target.closest("#cat-nav > .cat-item") : null;
+      if (item) openOnlyCatItem(item);
+    });
     document.addEventListener("pointerdown", function (e) { catFilterPointerNode = eventNode(e); }, true);
     document.addEventListener("mousedown", function (e) { catFilterPointerNode = eventNode(e); }, true);
     bindDialog(document.getElementById("modal"), "modalOpener");

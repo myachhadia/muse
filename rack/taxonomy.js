@@ -7,15 +7,27 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Mini",
-          "slug": "mini"
+          "slug": "mini",
+          "keywords": [
+            "mini"
+          ],
+          "weight": 10
         },
         {
           "name": "Midi",
-          "slug": "midi"
+          "slug": "midi",
+          "keywords": [
+            "midi"
+          ],
+          "weight": 10
         },
         {
           "name": "Maxi",
-          "slug": "maxi"
+          "slug": "maxi",
+          "keywords": [
+            "maxi"
+          ],
+          "weight": 10
         },
         {
           "name": "Other",
@@ -29,23 +41,51 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "T-Shirts",
-          "slug": "t-shirts"
+          "slug": "t-shirts",
+          "keywords": [
+            "t-shirt",
+            "t shirt",
+            "tee"
+          ],
+          "weight": 25
         },
         {
           "name": "Tanks & Camis",
-          "slug": "tanks-and-camis"
+          "slug": "tanks-and-camis",
+          "keywords": [
+            "camisole",
+            "cami",
+            "tank"
+          ],
+          "weight": 30
         },
         {
           "name": "Blouses & Shirts",
-          "slug": "blouses-and-shirts"
+          "slug": "blouses-and-shirts",
+          "keywords": [
+            "blouse",
+            "button-down",
+            "button down",
+            "shirt"
+          ],
+          "weight": 15
         },
         {
           "name": "Bodysuits",
-          "slug": "bodysuits"
+          "slug": "bodysuits",
+          "keywords": [
+            "bodysuit"
+          ],
+          "weight": 30
         },
         {
           "name": "Long Sleeve",
-          "slug": "long-sleeve"
+          "slug": "long-sleeve",
+          "keywords": [
+            "long sleeve",
+            "long-sleeve"
+          ],
+          "weight": 28
         },
         {
           "name": "Other",
@@ -59,15 +99,29 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Pullovers",
-          "slug": "pullovers"
+          "slug": "pullovers",
+          "keywords": [
+            "pullover",
+            "crewneck",
+            "turtleneck"
+          ]
         },
         {
           "name": "Cardigans",
-          "slug": "cardigans"
+          "slug": "cardigans",
+          "keywords": [
+            "cardigan"
+          ],
+          "weight": 30
         },
         {
           "name": "Sweatshirts & Hoodies",
-          "slug": "sweatshirts-and-hoodies"
+          "slug": "sweatshirts-and-hoodies",
+          "keywords": [
+            "sweatshirt",
+            "hoodie"
+          ],
+          "weight": 25
         },
         {
           "name": "Other",
@@ -81,31 +135,62 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Skinny",
-          "slug": "skinny"
+          "slug": "skinny",
+          "keywords": [
+            "skinny"
+          ]
         },
         {
           "name": "Straight",
-          "slug": "straight"
+          "slug": "straight",
+          "keywords": [
+            "straight",
+            "stovepipe"
+          ]
         },
         {
           "name": "Bootcut",
-          "slug": "bootcut"
+          "slug": "bootcut",
+          "keywords": [
+            "bootcut",
+            "boot cut",
+            "boot-cut"
+          ],
+          "weight": 25
         },
         {
           "name": "Flare",
-          "slug": "flare"
+          "slug": "flare",
+          "keywords": [
+            "flared",
+            "flare"
+          ],
+          "weight": 20
         },
         {
           "name": "Wide Leg",
-          "slug": "wide-leg"
+          "slug": "wide-leg",
+          "keywords": [
+            "wide leg",
+            "wide-leg",
+            "wideleg"
+          ],
+          "weight": 25
         },
         {
           "name": "Mom",
-          "slug": "mom"
+          "slug": "mom",
+          "keywords": [
+            "mom jean",
+            "mom"
+          ]
         },
         {
           "name": "Baggy",
-          "slug": "baggy"
+          "slug": "baggy",
+          "keywords": [
+            "baggy"
+          ]
         },
         {
           "name": "Other",
@@ -119,27 +204,52 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Trousers",
-          "slug": "trousers"
+          "slug": "trousers",
+          "keywords": [
+            "trouser"
+          ]
         },
         {
           "name": "Wide Leg",
-          "slug": "wide-leg"
+          "slug": "wide-leg",
+          "keywords": [
+            "wide leg",
+            "wide-leg",
+            "wideleg"
+          ],
+          "weight": 25
         },
         {
           "name": "Bootcut & Flare",
-          "slug": "bootcut-and-flare"
+          "slug": "bootcut-and-flare",
+          "keywords": [
+            "bootcut",
+            "boot cut",
+            "flare"
+          ]
         },
         {
           "name": "Leggings",
-          "slug": "leggings"
+          "slug": "leggings",
+          "keywords": [
+            "legging"
+          ],
+          "weight": 30
         },
         {
           "name": "Joggers & Sweatpants",
-          "slug": "joggers-and-sweatpants"
+          "slug": "joggers-and-sweatpants",
+          "keywords": [
+            "sweatpant",
+            "jogger"
+          ]
         },
         {
           "name": "Cargo",
-          "slug": "cargo"
+          "slug": "cargo",
+          "keywords": [
+            "cargo"
+          ]
         },
         {
           "name": "Other",
@@ -153,15 +263,30 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Mini Skirts",
-          "slug": "mini-skirts"
+          "slug": "mini-skirts",
+          "keywords": [
+            "mini skirt",
+            "miniskirt"
+          ],
+          "weight": 25
         },
         {
           "name": "Midi & Maxi Skirts",
-          "slug": "midi-and-maxi-skirts"
+          "slug": "midi-and-maxi-skirts",
+          "keywords": [
+            "maxi skirt",
+            "midi skirt"
+          ],
+          "weight": 25
         },
         {
           "name": "Shorts",
-          "slug": "shorts"
+          "slug": "shorts",
+          "keywords": [
+            "shorts",
+            "skort"
+          ],
+          "weight": 20
         },
         {
           "name": "Other",
@@ -175,19 +300,40 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Jackets",
-          "slug": "jackets"
+          "slug": "jackets",
+          "keywords": [
+            "puffer",
+            "fleece",
+            "bomber",
+            "jacket"
+          ],
+          "weight": 10
         },
         {
           "name": "Coats",
-          "slug": "coats"
+          "slug": "coats",
+          "keywords": [
+            "trench",
+            "coat"
+          ],
+          "weight": 30
         },
         {
           "name": "Vests",
-          "slug": "vests"
+          "slug": "vests",
+          "keywords": [
+            "gilet",
+            "vest"
+          ],
+          "weight": 40
         },
         {
           "name": "Blazers",
-          "slug": "blazers"
+          "slug": "blazers",
+          "keywords": [
+            "blazer"
+          ],
+          "weight": 40
         },
         {
           "name": "Other",
@@ -201,23 +347,44 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Sports Bras",
-          "slug": "sports-bras"
+          "slug": "sports-bras",
+          "keywords": [
+            "sports bra",
+            "bra"
+          ],
+          "weight": 40
         },
         {
           "name": "Leggings",
-          "slug": "leggings"
+          "slug": "leggings",
+          "keywords": [
+            "legging"
+          ],
+          "weight": 30
         },
         {
           "name": "Tops",
-          "slug": "tops"
+          "slug": "tops",
+          "keywords": [
+            "hoodie",
+            "top"
+          ]
         },
         {
           "name": "Shorts",
-          "slug": "shorts"
+          "slug": "shorts",
+          "keywords": [
+            "shorts",
+            "skort"
+          ],
+          "weight": 20
         },
         {
           "name": "Sets",
-          "slug": "sets"
+          "slug": "sets",
+          "keywords": [
+            "set"
+          ]
         },
         {
           "name": "Other",
@@ -231,11 +398,19 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Lounge Sets",
-          "slug": "lounge-sets"
+          "slug": "lounge-sets",
+          "keywords": [
+            "lounge"
+          ]
         },
         {
           "name": "Two-Piece Sets",
-          "slug": "two-piece-sets"
+          "slug": "two-piece-sets",
+          "keywords": [
+            "two-piece",
+            "two piece",
+            "co-ord"
+          ]
         },
         {
           "name": "Other",
@@ -249,15 +424,27 @@ var MUSE_TAXONOMY = {
       "subcategories": [
         {
           "name": "Hats",
-          "slug": "hats"
+          "slug": "hats",
+          "keywords": [
+            "hat",
+            "cap",
+            "beanie"
+          ]
         },
         {
           "name": "Bags",
-          "slug": "bags"
+          "slug": "bags",
+          "keywords": [
+            "bag",
+            "tote"
+          ]
         },
         {
           "name": "Belts",
-          "slug": "belts"
+          "slug": "belts",
+          "keywords": [
+            "belt"
+          ]
         },
         {
           "name": "Other",
