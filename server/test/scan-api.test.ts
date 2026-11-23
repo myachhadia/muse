@@ -290,4 +290,31 @@ describe("scan webhook endpoint", () => {
     const repo = createSupabaseScanRepository({ env: env(), accessToken: "good-token", fetch: fetchImpl });
     assert.equal(typeof repo.readWebhook, "function");
   });
+
+  it("calls the default fetch with globalThis as this", async () => {
+    const original = globalThis.fetch;
+    let receiver: unknown = "missing";
+    globalThis.fetch = function (this: unknown) {
+      receiver = this;
+      if (this !== globalThis) {
+        throw new TypeError("Illegal invocation: function called with incorrect this reference");
+      }
+      return Promise.resolve(new Response("", { status: 201 }));
+    } as typeof fetch;
+    try {
+      const response = await handleScanRequest(
+        new Request("https://muse-mcp.example/scan-webhook", {
+          method: "PUT",
+          headers: { authorization: "Bearer good-token", origin: ORIGIN, "content-type": "application/json" },
+          body: JSON.stringify({ webhook_url: WEBHOOK, key: SENDER }),
+        }),
+        env(),
+        { verify },
+      );
+      assert.equal(response.status, 200);
+      assert.equal(receiver, globalThis);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });

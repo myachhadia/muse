@@ -909,6 +909,13 @@
     });
   }
 
+  function serverErrorMessage(error, fallback) {
+    var payload = error && error.payload;
+    var message = payload && typeof payload.message === "string" ? payload.message.replace(/\s+/g, " ").trim() : "";
+    if (!message || message.length > 240) return fallback;
+    return message;
+  }
+
   function setScanStatus(message) {
     var node = document.getElementById("scan-status");
     if (node) node.textContent = message || "";
@@ -952,9 +959,10 @@
       say(message);
       render();
       return result && result.status ? result.status : "failed";
-    }, function () {
-      setScanStatus("That scan request was not saved. Try again.");
-      say("That scan request was not saved. Try again.");
+    }, function (error) {
+      var message = serverErrorMessage(error, "That scan request was not saved. Try again.");
+      setScanStatus(message);
+      say(message);
       return "failed";
     });
   }
@@ -6413,6 +6421,28 @@
           focusOpener.click();
           document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           check("escape", !document.getElementById("drawer").open);
+          var savedScanApi = window.__museSessionApi;
+          var savedLocal = window.MUSE_LOCAL;
+          function rejectWith(message) {
+            var error = new Error("scan");
+            error.payload = { message: message };
+            return { then: function (_ok, fail) { fail(error); } };
+          }
+          window.__museSessionApi = {
+            mode: "supabase",
+            session: function () { return { email: "mya@example.com", userId: "11111111-1111-4111-8111-111111111111" }; },
+            saveScanWebhook: function () { return rejectWith("Muse is busy today. Try again tomorrow."); },
+            requestScan: function () { return rejectWith("The scan service is down."); }
+          };
+          document.getElementById("scan-webhook-url").value = "https://api2.cursor.sh/automations/webhook/abc";
+          document.getElementById("scan-webhook-key").value = "sender-key-value";
+          saveScanWebhook();
+          check("webhook-error-message", document.getElementById("account-scan-status").textContent === "Muse is busy today. Try again tomorrow.");
+          window.MUSE_LOCAL = { hosted: true, present: false, scan_url: false, sync: false };
+          startHostedScan({ count: 5, category: "", max_price: null, stores: [], note: "" });
+          check("scan-error-message", document.getElementById("scan-status").textContent === "The scan service is down.");
+          window.__museSessionApi = savedScanApi;
+          window.MUSE_LOCAL = savedLocal;
           setTimeout(function () {
             try {
               var live = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
@@ -7458,9 +7488,9 @@
       scanLink.editing = false;
       if (status) status.textContent = "Saved. The key stays on the server.";
       fillScanLink();
-    }, function () {
+    }, function (error) {
       sent = "";
-      if (status) status.textContent = "That webhook was not saved.";
+      if (status) status.textContent = serverErrorMessage(error, "That webhook was not saved.");
     });
   }
 
@@ -7479,8 +7509,8 @@
       if (keyInput) keyInput.value = "";
       if (status) status.textContent = "Removed.";
       fillScanLink();
-    }, function () {
-      if (status) status.textContent = "That webhook was not removed.";
+    }, function (error) {
+      if (status) status.textContent = serverErrorMessage(error, "That webhook was not removed.");
     });
   }
 

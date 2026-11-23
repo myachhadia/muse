@@ -18,6 +18,7 @@ import {
   type RecommendationWrite,
   type UserDb,
 } from "./db.ts";
+import { boundFetch } from "./bound-fetch.ts";
 
 interface ItemRow {
   id: string;
@@ -63,7 +64,7 @@ export interface SupabaseDbOptions {
 
 export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
   const base = options.supabaseUrl.replace(/\/$/, "");
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl = boundFetch(options.fetchImpl);
 
   async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}, allowImageFallback = true): Promise<T> {
     const headers = new Headers();
