@@ -4837,8 +4837,23 @@
       });
       var collapsed = document.getElementById("about-what").open && sectionIds.slice(1).every(function (id) { return !document.getElementById(id).open; });
       var chevrons = sectionIds.every(function (id) { return !!document.getElementById(id).querySelector("summary .about-chevron"); });
+      var summaryCenter = sectionIds.every(function (id) {
+        var summary = document.getElementById(id).querySelector("summary");
+        var titleBox = summary.querySelector("h2").getBoundingClientRect();
+        var chevronBox = summary.querySelector(".about-chevron").getBoundingClientRect();
+        var rowBox = summary.getBoundingClientRect();
+        var above = titleBox.top - rowBox.top;
+        var below = rowBox.bottom - titleBox.bottom;
+        var groupLeft = Math.min(titleBox.left, chevronBox.left);
+        var groupRight = Math.max(titleBox.right, chevronBox.right);
+        var groupMid = (groupLeft + groupRight) / 2;
+        var rowMid = rowBox.left + rowBox.width / 2;
+        var chevronMid = chevronBox.top + chevronBox.height / 2;
+        var titleMid = titleBox.top + titleBox.height / 2;
+        return Math.abs(above - below) <= 1 && Math.abs(groupMid - rowMid) <= 1 && Math.abs(chevronMid - titleMid) <= 1;
+      });
       var connector = document.getElementById("about-connector");
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
       var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
       var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
@@ -6051,14 +6066,15 @@
   function loopMarker(id) {
     var marker = document.createElementNS(NS, "marker");
     marker.setAttribute("id", id);
-    marker.setAttribute("viewBox", "0 0 10 10");
-    marker.setAttribute("refX", "8");
-    marker.setAttribute("refY", "5");
-    marker.setAttribute("markerWidth", "7");
-    marker.setAttribute("markerHeight", "7");
+    marker.setAttribute("viewBox", "0 0 8 8");
+    marker.setAttribute("refX", "7");
+    marker.setAttribute("refY", "4");
+    marker.setAttribute("markerWidth", "8");
+    marker.setAttribute("markerHeight", "8");
+    marker.setAttribute("markerUnits", "userSpaceOnUse");
     marker.setAttribute("orient", "auto");
     var head = document.createElementNS(NS, "path");
-    head.setAttribute("d", "M 0 1 L 9 5 L 0 9 z");
+    head.setAttribute("d", "M 0 0.6 L 7 4 L 0 7.4 z");
     head.setAttribute("class", "about-loop-head");
     marker.appendChild(head);
     return marker;
@@ -6080,16 +6096,24 @@
     return svg;
   }
 
-  function gapArrow(dir, gap) {
-    var horizontal = dir !== "down";
-    var svg = loopArrowSvg(
-      "about-loop-gap about-loop-gap-" + dir,
-      horizontal ? "0 0 36 20" : "0 0 20 56",
-      dir === "right" ? "M 2 10 H 26" : dir === "left" ? "M 34 10 H 10" : "M 10 2 V 46",
-      "about-gap-" + gap
+  var loopArrowSerial = 0;
+  function straightArrow(vertical) {
+    loopArrowSerial += 1;
+    return loopArrowSvg(
+      vertical ? "about-loop-down" : "about-loop-gap",
+      vertical ? "0 0 16 36" : "0 0 36 16",
+      vertical ? "M 8 4 L 8 32" : "M 4 8 L 32 8",
+      "about-straight-" + loopArrowSerial
     );
-    svg.setAttribute("data-gap", gap);
-    return svg;
+  }
+
+  function straightPath(name, markerId) {
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("class", "about-loop-arrow about-loop-straight");
+    path.setAttribute("data-link", name);
+    path.setAttribute("marker-end", "url(#" + markerId + ")");
+    path.setAttribute("d", "M 0 0 L 28 0");
+    return path;
   }
 
   function loopNode(step) {
@@ -6120,15 +6144,14 @@
       role: "img",
       "aria-label": "How Muse learns. You sign in and connect your bot. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot reads that feedback and updates your taste profile. Better picks next time, then the arrow returns to your bot finding picks."
     });
-    desk.appendChild(loopArrowSvg("about-loop-arrows about-loop-return-layer", "0 0 520 360", "M 40 180 V 24 H 250 V 70", "about-loop-head-desk", true));
+    var deskArrows = loopArrowSvg("about-loop-arrows about-loop-return-layer", "0 0 520 360", "M 40 180 V 24 H 250 V 70", "about-loop-head-desk", true);
+    ["sign-finds", "finds-rack", "rack-react", "react-reads", "reads-better"].forEach(function (name) {
+      deskArrows.appendChild(straightPath(name, "about-loop-head-desk"));
+    });
+    desk.appendChild(deskArrows);
     ["sign", "finds", "rack", "react", "reads", "better"].forEach(function (key) {
       desk.appendChild(loopNode(steps.filter(function (item) { return item[0] === key; })[0]));
     });
-    desk.appendChild(gapArrow("right", "sign"));
-    desk.appendChild(gapArrow("right", "finds"));
-    desk.appendChild(gapArrow("down", "rack"));
-    desk.appendChild(gapArrow("left", "react"));
-    desk.appendChild(gapArrow("left", "reads"));
     desk.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
     flow.appendChild(desk);
     var phone = h("div", { class: "about-loop-stage about-loop-phone", "aria-hidden": "true" });
@@ -6136,18 +6159,7 @@
     steps.forEach(function (step, index) {
       phone.appendChild(loopNode(step));
       if (index === steps.length - 1) return;
-      var down = document.createElementNS(NS, "svg");
-      down.setAttribute("class", "about-loop-down");
-      down.setAttribute("viewBox", "0 0 20 28");
-      down.setAttribute("aria-hidden", "true");
-      var shaft = document.createElementNS(NS, "path");
-      shaft.setAttribute("d", "M10 2 V20");
-      shaft.setAttribute("class", "about-loop-arrow");
-      var tip = document.createElementNS(NS, "path");
-      tip.setAttribute("d", "M4 16 L10 24 L16 16");
-      tip.setAttribute("class", "about-loop-arrow");
-      down.append(shaft, tip);
-      phone.appendChild(down);
+      phone.appendChild(straightArrow(true));
     });
     phone.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
     flow.appendChild(phone);
@@ -6160,6 +6172,24 @@
   }
 
   function placeLoopArrows() {
+    var arrowLength = 28;
+    function pointArrow(x1, y1, x2, y2) {
+      var dx = x2 - x1;
+      var dy = y2 - y1;
+      var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+      var ux = dx / dist;
+      var uy = dy / dist;
+      var mx = (x1 + x2) / 2;
+      var my = (y1 + y2) / 2;
+      var half = arrowLength / 2;
+      return "M " + (mx - ux * half) + " " + (my - uy * half) + " L " + (mx + ux * half) + " " + (my + uy * half);
+    }
+    function iconPoint(icon, root) {
+      return {
+        x: icon.left + icon.width / 2 - root.left,
+        y: icon.top + icon.height / 2 - root.top
+      };
+    }
     var desk = document.querySelector(".about-loop-desk");
     if (desk && getComputedStyle(desk).display !== "none") {
       var layer = desk.querySelector(".about-loop-return-layer");
@@ -6168,26 +6198,47 @@
       var better = loopIconBox(desk, "better");
       if (layer && finds && better && box.width > 40 && box.height > 40) {
         layer.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
-        var fx = finds.left + finds.width / 2 - box.left;
-        var fy = finds.top - box.top;
-        var bx = better.left + better.width / 2 - box.left;
-        var by = better.top - box.top;
-        var left = 8;
-        var top = 6;
-        var r = 14;
-        var stem = by - 18;
+        [
+          ["sign", "finds"],
+          ["finds", "rack"],
+          ["rack", "react"],
+          ["react", "reads"],
+          ["reads", "better"]
+        ].forEach(function (pair) {
+          var fromIcon = loopIconBox(desk, pair[0]);
+          var toIcon = loopIconBox(desk, pair[1]);
+          var path = layer.querySelector("[data-link='" + pair[0] + "-" + pair[1] + "']");
+          if (!fromIcon || !toIcon || !path) return;
+          var from = iconPoint(fromIcon, box);
+          var to = iconPoint(toIcon, box);
+          var vertical = Math.abs(to.y - from.y) > Math.abs(to.x - from.x);
+          if (vertical) {
+            var fromNode = desk.querySelector("[data-loop='" + pair[0] + "']").getBoundingClientRect();
+            var toNode = desk.querySelector("[data-loop='" + pair[1] + "']").getBoundingClientRect();
+            path.setAttribute("d", pointArrow(from.x, fromNode.bottom - box.top + 2, to.x, toNode.top - box.top - 2));
+          } else {
+            var dir = to.x > from.x ? 1 : -1;
+            path.setAttribute("d", pointArrow(from.x + dir * 24, from.y, to.x - dir * 24, to.y));
+          }
+        });
+        var findsPoint = iconPoint(finds, box);
+        var betterPoint = iconPoint(better, box);
+        var left = 10;
+        var top = 8;
+        var r = 16;
+        var stem = betterPoint.y - 22;
         var path = layer.querySelector(".about-loop-return");
-        if (path && bx > left + r * 2 && fx > left + r * 2 && stem - r > top + r) {
+        if (path && betterPoint.x > left + r * 2 && findsPoint.x > left + r * 2 && stem - r > top + r) {
           path.setAttribute("d", [
-            "M", bx, by - 1,
+            "M", betterPoint.x, betterPoint.y - 20,
             "V", stem,
             "H", left + r,
             "A", r, r, 0, 0, 1, left, stem - r,
             "V", top + r,
             "A", r, r, 0, 0, 1, left + r, top,
-            "H", fx - r,
-            "A", r, r, 0, 0, 1, fx, top + r,
-            "V", Math.max(top + r + 8, fy - 8)
+            "H", findsPoint.x - r,
+            "A", r, r, 0, 0, 1, findsPoint.x, top + r,
+            "V", Math.max(top + r + 8, findsPoint.y - 22)
           ].join(" "));
         }
       }
@@ -6295,12 +6346,14 @@
   function aboutSection(id, title, open) {
     var details = h("details", { id: id, class: "about-section", open: !!open });
     var summary = h("summary");
+    var row = h("span", { class: "about-summary-row" });
     var chevron = icon("chevron");
     chevron.setAttribute("class", "about-chevron");
     chevron.setAttribute("width", "16");
     chevron.setAttribute("height", "16");
-    summary.appendChild(h("h2", { text: title }));
-    summary.appendChild(chevron);
+    row.appendChild(h("h2", { text: title }));
+    row.appendChild(chevron);
+    summary.appendChild(row);
     details.appendChild(summary);
     return details;
   }

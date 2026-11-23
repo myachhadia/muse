@@ -1157,26 +1157,39 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin: var(--about-space) 0 0;
+  margin: 0;
   padding: 0;
   border-top: 1px solid var(--rule);
 }
+.about-section:last-child { border-bottom: 1px solid var(--rule); }
 .about-section > summary {
+  align-self: stretch;
+  box-sizing: border-box;
   width: 100%;
+  height: 56px;
   min-height: 56px;
+  margin: 0;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 8px 0;
   cursor: pointer;
   text-align: center;
   list-style: none;
 }
 .about-section > summary::-webkit-details-marker { display: none; }
-.about-section > summary h2 { flex: 0 1 auto; text-align: center; }
+.about-section > summary::marker { content: none; }
+.about-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+.about-section > summary h2 { flex: 0 1 auto; margin: 0; padding: 0; text-align: center; }
 .about-section > :not(summary) { width: min(100%, 34rem); text-align: left; }
-.about-chevron { flex: 0 0 auto; margin: 0; transform: rotate(90deg); transition: transform 160ms ease; }
+.about-chevron { flex: 0 0 auto; display: block; margin: 0; padding: 0; transform: rotate(90deg); transition: transform 160ms ease; }
 .about-section[open] > summary .about-chevron { transform: rotate(270deg); }
 .about-prompt {
   margin: 0 0 var(--about-space);
@@ -1214,16 +1227,17 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .about-loop-desk {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) 28px minmax(0, 1fr);
   grid-template-areas:
-    "sign ah1 finds ah2 rack"
-    ". . core . down"
-    "better ah3 reads ah4 react";
+    "sign . finds . rack"
+    ". . core . ."
+    "better . reads . react";
+  grid-template-rows: auto 40px auto;
   height: auto;
-  padding: 28px 0 0 32px;
+  padding: 40px 4px 4px 44px;
   align-items: start;
 }
-.about-loop-phone { display: none; position: relative; padding-left: 32px; }
+.about-loop-phone { display: none; position: relative; padding-left: 40px; }
 .about-loop-arrows { color: var(--accent); overflow: visible; }
 .about-loop-return-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .about-loop-phone .about-loop-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -1242,8 +1256,15 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   text-transform: uppercase;
   text-align: center;
 }
-.about-loop-node { margin: 0; text-align: center; }
-.about-loop-desk .about-loop-node { position: relative; width: auto; transform: none; }
+.about-loop-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  text-align: center;
+}
+.about-loop-desk .about-loop-node { position: relative; width: 100%; transform: none; }
 .about-loop-desk [data-loop="sign"] { grid-area: sign; }
 .about-loop-desk [data-loop="finds"] { grid-area: finds; }
 .about-loop-desk [data-loop="rack"] { grid-area: rack; }
@@ -1256,29 +1277,20 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   justify-content: center;
   width: 36px;
   height: 36px;
-  margin: 0 auto 6px;
+  margin: 0 0 6px;
   border: 1px solid var(--rule);
   border-radius: 50%;
   background: var(--surface);
   color: var(--accent);
 }
-.about-loop-title { margin: 0; font-size: 14px; line-height: 18px; font-weight: 500; text-wrap: balance; }
-.about-loop-gap { display: block; overflow: visible; color: var(--accent); }
-.about-loop-gap-right, .about-loop-gap-left { width: 36px; height: 20px; margin-top: 8px; }
-.about-loop-gap[data-gap="sign"] { grid-area: ah1; }
-.about-loop-gap[data-gap="finds"] { grid-area: ah2; }
-.about-loop-gap[data-gap="reads"] { grid-area: ah3; }
-.about-loop-gap[data-gap="react"] { grid-area: ah4; }
-.about-loop-gap-down { grid-area: down; width: 20px; height: 56px; justify-self: center; align-self: center; }
-.about-loop-phone .about-loop-node { position: relative; left: auto; top: auto; width: auto; transform: none; text-align: left; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; align-items: center; }
-.about-loop-phone .about-loop-icon { grid-row: 1 / span 2; margin: 0; }
-.about-loop-phone .about-loop-title { grid-column: 2; text-align: left; }
-.about-loop-phone .about-loop-core { position: static; transform: none; margin: 14px 0 0; text-align: left; letter-spacing: .06em; }
-.about-loop-down { display: block; width: 20px; height: 28px; margin: 4px 0 4px 8px; color: var(--accent); }
+.about-loop-title { width: 100%; margin: 0; font-size: 14px; line-height: 18px; font-weight: 500; text-align: center; text-wrap: balance; }
+.about-loop-phone .about-loop-node { position: relative; left: auto; top: auto; width: min(100%, 18rem); transform: none; }
+.about-loop-phone .about-loop-core { position: static; transform: none; width: min(100%, 18rem); margin: 16px 0 0; text-align: center; letter-spacing: .06em; }
+.about-loop-down { display: block; width: 16px; height: 36px; margin: 8px 0; color: var(--accent); overflow: visible; }
 @keyframes about-loop-dash { to { stroke-dashoffset: -78; } }
 @media (max-width: 720px) {
   .about-loop-desk { display: none; }
-  .about-loop-phone { display: block; }
+  .about-loop-phone { display: flex; flex-direction: column; align-items: center; }
 }
 .about-notes { margin: 0 0 var(--about-space); padding-left: 18px; }
 .about-notes li { margin: 0 0 var(--about-space-sm); }
