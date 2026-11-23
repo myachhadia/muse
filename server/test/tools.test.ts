@@ -284,6 +284,25 @@ describe("recommendations and feedback", () => {
     assert.equal((await getStorefront(db)).items[0]?.id, first.items[0]?.id);
   });
 
+  it("shows a pending scan on the storefront and clears it when picks are written", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const requested = {
+      requested_at: "2026-11-23T05:00:00.000Z",
+      count: 3,
+      category: "Dresses",
+      max_price: 80,
+      stores: ["Vuori"],
+      note: "A blue knit",
+    };
+    await db.savePendingScan(requested);
+    const before = await getStorefront(db);
+    assert.deepEqual(before.pending_scan, requested);
+    await addRecommendations(db, { items: [recommendation()] });
+    const after = await getStorefront(db);
+    assert.equal(after.pending_scan, null);
+    assert.equal(after.items.length, 1);
+  });
+
   it("returns only newer reactions and groups reasons for the next round", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
     const written = await addRecommendations(db, {

@@ -79,6 +79,8 @@ class HostedPublishTest(unittest.TestCase):
             headers = (out / "_headers").read_text(encoding="utf-8")
             self.assertIn("default-src 'self'", headers)
             self.assertIn("connect-src 'self' https://abc-project.supabase.co", headers)
+            self.assertIn("https://muse-mcp.mya-chhadia.workers.dev", headers)
+            self.assertNotIn("api2.cursor.sh", headers)
             self.assertIn("img-src https: data:", headers)
             self.assertIn("script-src 'self'", headers)
             self.assertIn("style-src 'self' 'unsafe-inline'", headers)

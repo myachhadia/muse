@@ -7,6 +7,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
 import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
+import { handleScanRequest } from "./scan-api.ts";
 import { affiliateFeed, paymentProvider } from "./seams.ts";
 import { assertSupabaseConfigured, refreshSupabaseSession, type AuthProps } from "./supabase-auth.ts";
 
@@ -71,6 +72,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const path = url.pathname;
   console.log(JSON.stringify({ message: "request", method: request.method, path }));
   const { auth, resource } = getServers(env);
+  if (path === "/scan" || path === "/scan-webhook") {
+    return handleScanRequest(request, env);
+  }
   if (path === "/mcp" || path.startsWith("/.well-known/oauth-protected-resource")) {
     return resource.fetch(request, env, ctx);
   }

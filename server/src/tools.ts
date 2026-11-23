@@ -170,13 +170,14 @@ export async function listSaved(db: UserDb): Promise<{
 }
 
 export async function getStorefront(db: UserDb, limit?: number): Promise<Storefront> {
-  const [taste, brands, styles, items, saves, dismissals] = await Promise.all([
+  const [taste, brands, styles, items, saves, dismissals, pending] = await Promise.all([
     getTasteSummary(db),
     listBrands(db),
     listStyles(db),
     db.listItems(),
     db.listSaves(),
     db.listDismissals(),
+    db.getPendingScan(),
   ]);
   const now = Date.now();
   const recommendations = items.filter((item) => item.source === "user" || (item.source === "bot" && !isExpired(item, now)));
@@ -195,6 +196,7 @@ export async function getStorefront(db: UserDb, limit?: number): Promise<Storefr
     feed: "recommendations",
     empty: ranked.length === 0,
     items: ranked,
+    pending_scan: pending,
     notes: storefrontNotes,
   };
 }
@@ -204,6 +206,7 @@ export async function addRecommendations(
   input: AddRecommendationsInput,
 ): Promise<{ items: UserItem[] }> {
   const items: UserItem[] = [];
+  let wrote = false;
   for (const entry of input.items) {
     const existing = await db.findItemByUrl(entry.url);
     if (existing?.source === "user") {
@@ -212,8 +215,10 @@ export async function addRecommendations(
     }
     const write = recommendationWrite(entry, existing);
     const row = existing ? await db.updateRecommendation(existing.id, write) : await db.insertRecommendation(write);
+    wrote = true;
     items.push(row);
   }
+  if (wrote) await db.fulfillPendingScan(new Date().toISOString());
   return { items };
 }
 

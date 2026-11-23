@@ -547,6 +547,48 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
 .scan-row button:disabled { color: var(--muted); }
 .scan-trigger { display: inline-flex; }
 #last-scan:empty { display: none; }
+.scan-notice {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  box-sizing: border-box;
+  max-width: 28rem;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.scan-notice p { margin: 0; }
+.scan-notice-title { font-weight: 500; }
+.scan-notice-note { color: var(--muted); font-size: 13px; line-height: 18px; }
+.scan-spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 1.5px solid var(--rule);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: scan-spin 0.9s linear infinite;
+}
+@keyframes scan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .scan-spinner { animation: none; }
+}
+#account-scan {
+  margin: 8px 0 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+#account-scan h3 { margin: 0 0 8px; font-size: 16px; line-height: 22px; font-weight: 500; }
+#account-scan .meta { margin: 0 0 12px; text-align: left; }
+#account-scan .btn-primary,
+#account-scan .btn-secondary { width: 100%; margin-top: 4px; }
+#scan-webhook-url-shown { margin: 0 0 8px; overflow-wrap: anywhere; text-align: left; }
+#account-scan-saved .account-kicker { margin-bottom: 4px; }
+#account-scan-status:empty { display: none; }
+.about-scan-title { margin: 28px 0 8px; font-size: 16px; line-height: 22px; font-weight: 500; }
 #scan {
   width: min(440px, calc(100vw - 32px));
   margin: auto;

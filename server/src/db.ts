@@ -86,6 +86,15 @@ export interface QuotaSnapshot extends QuotaUse {
   allowed: boolean;
 }
 
+export interface PendingScanRow {
+  requested_at: string;
+  count: number;
+  category: string;
+  max_price: number | null;
+  stores: string[];
+  note: string;
+}
+
 /** Per-user data access. Implementations must not bypass row level security. */
 export interface UserDb {
   getProfile(): Promise<{ taste_summary: string; updated_at: string } | null>;
@@ -122,4 +131,9 @@ export interface UserDb {
   insertCloset(input: NewClosetItem): Promise<ClosetItem>;
   /** Reserve today's UTC cap for this account. Over the cap, the row is unchanged. */
   consumeQuota(input: QuotaUse): Promise<QuotaSnapshot>;
+  /** The unanswered scan request, or null when the bot has already written picks. */
+  getPendingScan(): Promise<PendingScanRow | null>;
+  savePendingScan(input: PendingScanRow): Promise<PendingScanRow>;
+  /** Mark the open scan answered. Returns false when nothing was pending. */
+  fulfillPendingScan(fulfilledAt: string): Promise<boolean>;
 }

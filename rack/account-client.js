@@ -216,7 +216,8 @@
       occasions_tentative: [],
       evidence: { provenance: item.recommendation_source || "Recommendation" },
       user_feedback: "",
-      why_muse_picked: item.why_picked || ""
+      why_muse_picked: item.why_picked || "",
+      added_at: item.created_at || ""
     };
   }
 
@@ -470,6 +471,59 @@
     function one(rows) {
       if (!rows || !rows[0]) throw new Error("empty");
       return rows[0];
+    }
+
+    function workerBase() {
+      var value = config && config.workerOrigin;
+      if (typeof value === "string" && /^https:\/\//.test(value)) return value.replace(/\/$/, "");
+      return "https://muse-mcp.mya-chhadia.workers.dev";
+    }
+
+    function publicWebhook(payload) {
+      return {
+        connected: !!(payload && payload.connected),
+        webhook_url: payload && typeof payload.webhook_url === "string" ? payload.webhook_url : ""
+      };
+    }
+
+    function normalizeScan(row) {
+      if (!row || typeof row.requested_at !== "string" || !row.requested_at) return null;
+      var price = row.max_price == null || row.max_price === "" ? null : Number(row.max_price);
+      return {
+        requested_at: row.requested_at,
+        count: Number(row.count) || 5,
+        category: typeof row.category === "string" ? row.category : "",
+        max_price: isFinite(price) ? price : null,
+        stores: Array.isArray(row.stores) ? row.stores.filter(function (store) { return typeof store === "string"; }) : [],
+        note: typeof row.note === "string" ? row.note : "",
+        fulfilled_at: row.fulfilled_at || null
+      };
+    }
+
+    function workerJson(path, init) {
+      init = init || {};
+      return ensureSession().then(function () {
+        if (!session || !session.accessToken) return Promise.reject(new Error("signed_out"));
+        return fetchImpl(workerBase() + path, {
+          method: init.method || "GET",
+          headers: {
+            authorization: "Bearer " + session.accessToken,
+            accept: "application/json",
+            "content-type": "application/json"
+          },
+          body: init.body === undefined ? undefined : JSON.stringify(init.body)
+        }).then(function (response) {
+          return readPayload(response).then(function (payload) {
+            if (!response.ok) {
+              var error = new Error("scan");
+              error.status = response.status;
+              error.payload = payload;
+              throw error;
+            }
+            return payload || {};
+          });
+        });
+      });
     }
 
     function listAll(path) {
@@ -863,6 +917,38 @@
           throw error;
         });
       },
+      scanWebhookStatus: function () {
+        return workerJson("/scan-webhook", { method: "GET" }).then(publicWebhook);
+      },
+      saveScanWebhook: function (url, key) {
+        return workerJson("/scan-webhook", {
+          method: "PUT",
+          body: { webhook_url: url, key: key }
+        }).then(publicWebhook);
+      },
+      removeScanWebhook: function () {
+        return workerJson("/scan-webhook", { method: "DELETE" }).then(publicWebhook);
+      },
+      requestScan: function (input) {
+        input = input || {};
+        return workerJson("/scan", {
+          method: "POST",
+          body: {
+            count: input.count,
+            category: input.category,
+            max_price: input.max_price,
+            stores: input.stores,
+            note: input.note
+          }
+        }).then(function (payload) {
+          return {
+            status: payload && payload.status,
+            message: payload && typeof payload.message === "string" ? payload.message : "",
+            requested_at: payload && payload.requested_at,
+            woken: payload && payload.woken === true
+          };
+        });
+      },
       listState: function () {
         function items() {
           return listAll("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc").catch(function () {
@@ -896,6 +982,11 @@
             return rows || [];
           }, function () {
             return [];
+          }),
+          rest("scan_requests?select=requested_at,count,category,max_price,stores,note,fulfilled_at&limit=1").then(function (rows) {
+            return rows && rows[0] ? rows[0] : null;
+          }, function () {
+            return null;
           })
         ]).then(function (rows) {
           var profile = rows[6] && rows[6][0];
@@ -910,6 +1001,7 @@
             taste_summary: profile && typeof profile.taste_summary === "string" ? profile.taste_summary : "",
             style_reads: eventPack.reads === true,
             learning_batch: batch,
+            scan_request: normalizeScan(rows[8]),
             events: (eventPack.rows || []).map(function (row) {
               return {
                 id: row.id,
