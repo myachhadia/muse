@@ -80,6 +80,9 @@ export interface NewClosetItem {
 export interface QuotaUse {
   toolCalls: number;
   recommendationItems: number;
+  /** When set, today's counter stops at this number instead of the memory default. */
+  callLimit?: number;
+  itemLimit?: number;
 }
 
 export interface QuotaSnapshot extends QuotaUse {
@@ -106,6 +109,14 @@ export interface UserDb {
   insertStyle(name: string): Promise<Style>;
   deleteStyle(id: string): Promise<boolean>;
   listItems(): Promise<UserItem[]>;
+  /** Newest non-dismissed pieces that have not expired, at most `limit`, plus the count. */
+  listActiveItems(limit: number): Promise<{ items: UserItem[]; totalActive: number }>;
+  findItemsByIds(ids: string[]): Promise<UserItem[]>;
+  countBotItems(): Promise<number>;
+  /** Oldest dismissed bot items that are not saved and not in the closet. */
+  listPrunableDismissed(limit: number): Promise<string[]>;
+  /** Deletes only the ids passed in. Callers must not pass saved or closet ids. */
+  deleteItems(ids: string[]): Promise<number>;
   findItemById(id: string): Promise<UserItem | null>;
   findItemByUrl(url: string): Promise<UserItem | null>;
   insertItem(input: NewItem): Promise<UserItem>;
@@ -122,12 +133,15 @@ export interface UserDb {
   }): Promise<{ marked: number; event_ids: string[]; item_ids: string[]; learned_at: string | null }>;
   latestLearningBatch(): Promise<{ learned_at: string; event_count: number; event_ids: string[]; item_ids: string[] } | null>;
   listSaves(): Promise<{ item_id: string; created_at: string }[]>;
+  listSavesFor(ids: string[]): Promise<{ item_id: string; created_at: string }[]>;
+  listSavedPage(offset: number, limit: number): Promise<{ rows: { item_id: string; created_at: string }[]; total: number }>;
   insertSave(itemId: string): Promise<void>;
   listDismissals(): Promise<Dismissal[]>;
   upsertDismissal(itemId: string, reason: string): Promise<Dismissal>;
   insertPurchase(itemId: string, note: string): Promise<PurchaseRecordRow>;
   findPurchase(id: string): Promise<{ id: string } | null>;
   listCloset(): Promise<ClosetItem[]>;
+  listClosetPage(offset: number, limit: number): Promise<{ items: ClosetItem[]; total: number }>;
   insertCloset(input: NewClosetItem): Promise<ClosetItem>;
   /** Reserve today's UTC cap for this account. Over the cap, the row is unchanged. */
   consumeQuota(input: QuotaUse): Promise<QuotaSnapshot>;

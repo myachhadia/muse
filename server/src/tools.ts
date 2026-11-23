@@ -14,6 +14,13 @@ import type {
 import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory, inferSubcategory } from "./categories.ts";
 import { NotFoundError, type RecommendationWrite, type UserDb } from "./db.ts";
 import {
+  FEEDBACK_READ_LIMIT,
+  RACK_PAGE_SIZE,
+  STOREFRONT_READ_LIMIT,
+  StorageFullError,
+  storedItemCap,
+} from "./quota.ts";
+import {
   normalizeLabel,
   type AddRecommendationsInput,
   type ClosetItemInput,
@@ -150,11 +157,17 @@ export async function dismissItem(
 
 export async function listSaved(db: UserDb): Promise<{
   items: (UserItem & { saved: true; dismissed: boolean; dismissal_reason: string | null })[];
+  total: number;
+  has_more: boolean;
 }> {
-  const [items, saves, dismissals] = await Promise.all([db.listItems(), db.listSaves(), db.listDismissals()]);
+  const page = await db.listSavedPage(0, RACK_PAGE_SIZE);
+  const [items, dismissals] = await Promise.all([
+    db.findItemsByIds(page.rows.map((row) => row.item_id)),
+    db.listDismissals(),
+  ]);
   const byId = new Map(items.map((item) => [item.id, item]));
   const dismissed = new Map(dismissals.map((row) => [row.item_id, row.reason]));
-  const saved = saves
+  const saved = page.rows
     .map((row) => {
       const item = byId.get(row.item_id);
       if (!item) return null;
@@ -166,28 +179,26 @@ export async function listSaved(db: UserDb): Promise<{
       };
     })
     .filter((item) => item !== null);
-  return { items: saved };
+  return { items: saved, total: page.total, has_more: page.total > saved.length };
 }
 
 export async function getStorefront(db: UserDb, limit?: number): Promise<Storefront> {
-  const [taste, brands, styles, items, saves, dismissals, pending] = await Promise.all([
+  const cap = Math.min(limit ?? STOREFRONT_READ_LIMIT, STOREFRONT_READ_LIMIT);
+  const page = await db.listActiveItems(cap);
+  const [taste, brands, styles, saves, pending] = await Promise.all([
     getTasteSummary(db),
     listBrands(db),
     listStyles(db),
-    db.listItems(),
-    db.listSaves(),
-    db.listDismissals(),
+    db.listSavesFor(page.items.map((item) => item.id)),
     db.getPendingScan(),
   ]);
-  const now = Date.now();
-  const recommendations = items.filter((item) => item.source === "user" || (item.source === "bot" && !isExpired(item, now)));
   const ranked = rankStorefront({
-    items: recommendations,
+    items: page.items,
     savedIds: new Set(saves.map((row) => row.item_id)),
-    dismissedIds: new Set(dismissals.map((row) => row.item_id)),
+    dismissedIds: new Set(),
     brands: brands.map((brand) => brand.name),
     styles: styles.map((style) => style.name),
-    limit: limit ?? Number.MAX_SAFE_INTEGER,
+    limit: cap,
   });
   return {
     taste_summary: taste.summary,
@@ -196,15 +207,37 @@ export async function getStorefront(db: UserDb, limit?: number): Promise<Storefr
     feed: "recommendations",
     empty: ranked.length === 0,
     items: ranked,
+    total_active_items: page.totalActive,
     pending_scan: pending,
     notes: storefrontNotes,
   };
+}
+
+async function makeRoom(db: UserDb, extra: number): Promise<void> {
+  let pending = extra;
+  for (let round = 0; round < 6 && pending > 0; round += 1) {
+    const ids = await db.listPrunableDismissed(Math.min(pending, 100));
+    if (!ids.length) return;
+    const deleted = await db.deleteItems(ids);
+    if (!deleted) return;
+    pending -= deleted;
+  }
 }
 
 export async function addRecommendations(
   db: UserDb,
   input: AddRecommendationsInput,
 ): Promise<{ items: UserItem[] }> {
+  let incoming = 0;
+  for (const entry of input.items) {
+    if (!(await db.findItemByUrl(entry.url))) incoming += 1;
+  }
+  const cap = storedItemCap();
+  const stored = await db.countBotItems();
+  if (stored + incoming > cap) {
+    await makeRoom(db, stored + incoming - cap);
+    if ((await db.countBotItems()) + incoming > cap) throw new StorageFullError();
+  }
   const items: UserItem[] = [];
   let wrote = false;
   for (const entry of input.items) {
@@ -252,16 +285,14 @@ export async function listFeedback(
     typeof sinceOrOptions === "string" || sinceOrOptions == null
       ? { since: sinceOrOptions ?? undefined, unreadOnly: false }
       : sinceOrOptions;
-  const [events, items] = await Promise.all([
-    db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true),
-    db.listItems(),
-  ]);
+  const events = await db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true);
+  const page = events.slice(0, FEEDBACK_READ_LIMIT);
+  const items = await db.findItemsByIds(page.flatMap((event) => (event.item_id ? [event.item_id] : [])));
   const byId = new Map(items.map((item) => [item.id, item]));
-  const page = events.slice(0, 100);
   const last = page[page.length - 1];
   return {
     cursor: last?.created_at ?? options.since ?? null,
-    has_more: events.length > 100,
+    has_more: events.length > FEEDBACK_READ_LIMIT,
     events: page.map((event) => {
       const item = event.item_id ? byId.get(event.item_id) : undefined;
       const context = event.action === "context";
@@ -360,8 +391,9 @@ export async function addClosetItem(db: UserDb, input: ClosetItemInput): Promise
   return closet;
 }
 
-export async function listClosetItems(db: UserDb): Promise<{ items: ClosetItem[] }> {
-  return { items: await db.listCloset() };
+export async function listClosetItems(db: UserDb): Promise<{ items: ClosetItem[]; total: number; has_more: boolean }> {
+  const page = await db.listClosetPage(0, RACK_PAGE_SIZE);
+  return { items: page.items, total: page.total, has_more: page.total > page.items.length };
 }
 
 async function resolveItem(
@@ -463,16 +495,11 @@ function normalizeLabelOrNull(value: string | null): string | null {
   return normalizeLabel(value);
 }
 
-function isExpired(item: UserItem, now: number): boolean {
-  if (!item.expires_at) return false;
-  const time = Date.parse(item.expires_at);
-  return !Number.isNaN(time) && time <= now;
-}
-
 async function learnedPreferences(db: UserDb): Promise<LearnedPreferences> {
-  const [events, items] = await Promise.all([db.listFeedbackEvents(null), db.listItems()]);
-  const byId = new Map(items.map((item) => [item.id, item]));
+  const events = await db.listFeedbackEvents(null);
   const recent = events.slice(-50);
+  const items = await db.findItemsByIds(recent.flatMap((event) => (event.item_id ? [event.item_id] : [])));
+  const byId = new Map(items.map((item) => [item.id, item]));
   const brands = new Map<string, { signals: Set<string>; count: number }>();
   const categories = new Map<string, { signals: Set<string>; count: number }>();
   const prices = new Map<string, { signals: Set<string>; count: number }>();

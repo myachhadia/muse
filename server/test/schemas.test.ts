@@ -131,9 +131,11 @@ describe("tool input schemas", () => {
     assert.match(toolDescriptions.get_storefront, /strong like/);
     assert.match(toolDescriptions.add_recommendations, /Do not set source to bot/);
     assert.match(toolDescriptions.list_feedback, /user_added true/);
-    assert.match(toolDescriptions.get_storefront, /no lifetime cap/i);
+    assert.match(toolDescriptions.get_storefront, /newest 120/);
+    assert.match(toolDescriptions.get_storefront, /500 bot recommendations/);
     assert.match(toolDescriptions.add_recommendations, /1 to 25/);
-    assert.match(toolDescriptions.add_recommendations, /no lifetime cap/i);
+    assert.match(toolDescriptions.add_recommendations, /at most 500 bot recommendations/);
+    assert.match(toolDescriptions.add_recommendations, /never removed/);
     assert.match(toolDescriptions.add_recommendations, /denim, jean, and jeans are stored as Jeans/);
     const denim = addRecommendationsSchema.safeParse({
       items: [{
@@ -210,7 +212,8 @@ describe("tool input schemas", () => {
         source: "nightly",
       }],
     }).success, false);
-    assert.equal(storefrontSchema.safeParse({ limit: 250 }).success, true);
+    assert.equal(storefrontSchema.safeParse({ limit: 120 }).success, true);
+    assert.equal(storefrontSchema.safeParse({ limit: 121 }).success, false);
     assert.equal(storefrontSchema.safeParse({}).success, true);
     assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);
     assert.match(toolDescriptions.get_taste_summary, /one or two sentences/);

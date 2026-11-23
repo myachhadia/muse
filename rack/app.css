@@ -1385,6 +1385,7 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   .about-loop-desk { display: none; }
   .about-loop-phone { display: flex; flex-direction: column; align-items: center; }
 }
+.load-more-row { display: flex; justify-content: center; margin: 8px 0 28px; }
 .about-notes { margin: 0 0 var(--about-space); padding-left: 18px; }
 .about-notes li { margin: 0 0 var(--about-space-sm); }
 .about-setup {

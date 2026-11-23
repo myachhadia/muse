@@ -1,4 +1,4 @@
-import { dailyCapsEnabled } from "./quota.ts";
+import { dailyCallCap, dailyCapsEnabled, dailyItemCap, expectedAccounts } from "./quota.ts";
 import { AuthTokenError, verifySupabaseAccessToken } from "./supabase-auth.ts";
 import { decryptWebhookKey, encryptWebhookKey, WebhookKeyError } from "./webhook-crypto.ts";
 
@@ -27,6 +27,7 @@ export interface ScanEnv {
   SUPABASE_ANON_KEY: string;
   SUPABASE_JWT_SECRET?: string;
   DAILY_CAPS_ENABLED?: string;
+  EXPECTED_ACCOUNTS?: string;
   WEBHOOK_ENC_KEY?: string;
   SCAN_COOLDOWN_SECONDS?: string;
   WEBHOOK_HOSTS?: string;
@@ -288,9 +289,15 @@ export function createSupabaseScanRepository(options: {
       await rest("scan_webhooks", { method: "DELETE", prefer: "return=minimal" });
     },
     async reserveScanCall() {
+      const accounts = expectedAccounts(options.env.EXPECTED_ACCOUNTS);
       const payload = await rest<{ allowed?: boolean }>("rpc/consume_daily_quota", {
         method: "POST",
-        body: { p_tool_calls: 1, p_recommendation_items: 0 },
+        body: {
+          p_tool_calls: 1,
+          p_recommendation_items: 0,
+          p_call_limit: dailyCallCap(accounts),
+          p_item_limit: dailyItemCap(accounts),
+        },
       });
       return payload?.allowed === true;
     },

@@ -83,6 +83,8 @@ describe("daily caps", () => {
         const body = JSON.parse(String(init?.body));
         assert.equal(body.p_tool_calls, 1);
         assert.equal(body.p_recommendation_items, 1);
+        assert.equal(body.p_call_limit, DAILY_TOOL_CALL_LIMIT);
+        assert.equal(body.p_item_limit, DAILY_RECOMMENDATION_ITEM_LIMIT);
         assert.equal(JSON.stringify(body).includes("service_role"), false);
         return new Response(JSON.stringify({ allowed: false, tool_calls: 500, recommendation_items: 100 }), {
           status: 200,
@@ -111,6 +113,7 @@ describe("daily caps", () => {
     assert.equal(dailyCapsEnabled("true"), true);
     const wrangler = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
     assert.match(wrangler, /"DAILY_CAPS_ENABLED": "true"/);
+    assert.match(wrangler, /"EXPECTED_ACCOUNTS": "10"/);
   });
 
   it("skips the quota RPC when the flag is off or missing and still runs the tool", async () => {

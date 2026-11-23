@@ -146,6 +146,8 @@ export interface Storefront {
   feed: "recommendations";
   empty: boolean;
   items: StorefrontItem[];
+  /** Active pieces on the account. `items` is only the newest page. */
+  total_active_items: number;
   /** Set until add_recommendations writes the picks this person asked for. */
   pending_scan: PendingScan | null;
   notes: {
