@@ -6213,9 +6213,16 @@
           var to = iconPoint(toIcon, box);
           var vertical = Math.abs(to.y - from.y) > Math.abs(to.x - from.x);
           if (vertical) {
-            var fromNode = desk.querySelector("[data-loop='" + pair[0] + "']").getBoundingClientRect();
-            var toNode = desk.querySelector("[data-loop='" + pair[1] + "']").getBoundingClientRect();
-            path.setAttribute("d", pointArrow(from.x, fromNode.bottom - box.top + 2, to.x, toNode.top - box.top - 2));
+            var topEdge = ["connect", "context", "finds"].reduce(function (edge, key) {
+              var node = desk.querySelector("[data-loop='" + key + "']").getBoundingClientRect();
+              return Math.max(edge, node.bottom);
+            }, 0);
+            var bottomEdge = ["reads", "react", "rack"].reduce(function (edge, key) {
+              var node = desk.querySelector("[data-loop='" + key + "']").getBoundingClientRect();
+              return Math.min(edge, node.top);
+            }, Infinity);
+            var midY = ((topEdge + bottomEdge) / 2) - box.top;
+            path.setAttribute("d", pointArrow(from.x, midY - 1, from.x, midY + 1));
           } else {
             var dir = to.x > from.x ? 1 : -1;
             path.setAttribute("d", pointArrow(from.x + dir * 24, from.y, to.x - dir * 24, to.y));
@@ -6226,11 +6233,11 @@
         var left = 10;
         var top = 8;
         var r = 16;
-        var stem = readsPoint.y - 22;
+        var stem = readsPoint.y - 30;
         var path = layer.querySelector(".about-loop-return");
         if (path && readsPoint.x > left + r * 2 && contextPoint.x > left + r * 2 && stem - r > top + r) {
           path.setAttribute("d", [
-            "M", readsPoint.x, readsPoint.y - 20,
+            "M", readsPoint.x, readsPoint.y - 18,
             "V", stem,
             "H", left + r,
             "A", r, r, 0, 0, 1, left, stem - r,
@@ -6238,7 +6245,7 @@
             "A", r, r, 0, 0, 1, left + r, top,
             "H", contextPoint.x - r,
             "A", r, r, 0, 0, 1, contextPoint.x, top + r,
-            "V", Math.max(top + r + 8, contextPoint.y - 22)
+            "V", Math.max(top + r + 8, contextPoint.y - 18)
           ].join(" "));
         }
       }

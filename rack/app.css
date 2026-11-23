@@ -1232,7 +1232,7 @@ button.purchased-badge { min-height: 44px; text-align: left; }
     "connect . context . finds"
     ". . core . ."
     "reads . react . rack";
-  grid-template-rows: auto 40px auto;
+  grid-template-rows: auto 72px auto;
   height: auto;
   padding: 40px 4px 4px 44px;
   align-items: start;
@@ -1244,7 +1244,7 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .about-loop-arrow { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .about-loop-head { fill: var(--accent); }
 .about-loop-return { stroke-dasharray: 7 6; animation: about-loop-dash 16s linear infinite; }
-.about-loop-core {
+.about .about-loop-core {
   grid-area: core;
   align-self: center;
   justify-self: center;
