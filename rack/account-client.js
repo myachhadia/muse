@@ -740,6 +740,17 @@
           });
         });
       },
+      updateFeedbackReason: function (id, reason) {
+        var text = String(reason || "").replace(/\s+/g, " ").trim();
+        if (!id || !text || text.length > 500 || /[<>]/.test(text)) return Promise.reject(new Error("reason"));
+        return ensureSession().then(function () {
+          return rest("feedback_events?id=eq." + encodeURIComponent(id), {
+            method: "PATCH",
+            body: { reason: text, note: text, reason_chips: [] },
+            prefer: "return=minimal"
+          });
+        });
+      },
       updateContext: function (id, note) {
         var text = String(note || "").replace(/\s+/g, " ").trim();
         if (!id || !text || text.length > 500 || /[<>]/.test(text)) return Promise.reject(new Error("context"));

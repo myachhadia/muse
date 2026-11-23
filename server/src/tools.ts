@@ -285,7 +285,7 @@ export async function listFeedback(
     typeof sinceOrOptions === "string" || sinceOrOptions == null
       ? { since: sinceOrOptions ?? undefined, unreadOnly: false }
       : sinceOrOptions;
-  const events = await db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true);
+  const events = withSaveReasons(await db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true));
   const page = events.slice(0, FEEDBACK_READ_LIMIT);
   const items = await db.findItemsByIds(page.flatMap((event) => (event.item_id ? [event.item_id] : [])));
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -517,6 +517,36 @@ async function learnedPreferences(db: UserDb): Promise<LearnedPreferences> {
     categories: topLearned(categories).map((row) => ({ category: row.name, signals: row.signals, count: row.count })),
     prices: topLearned(prices).map((row) => ({ price: row.name, signals: row.signals, count: row.count })),
   };
+}
+
+function reasonForAgent(event: FeedbackEvent): string {
+  const reason = event.reason.trim();
+  if (reason && reason !== "No reason given") return event.reason;
+  if ((event.action === "save" || event.action === "like") && event.note.trim()) return event.note.trim();
+  return event.reason;
+}
+
+function withSaveReasons(events: FeedbackEvent[]): FeedbackEvent[] {
+  const loves = new Map<string, string[]>();
+  for (const event of events) {
+    if (event.action !== "like" || !event.item_id) continue;
+    const text = event.reason.trim() || event.note.trim();
+    if (!text || text === "No reason given") continue;
+    const list = loves.get(event.item_id) ?? [];
+    if (!list.includes(text)) list.push(text);
+    loves.set(event.item_id, list);
+  }
+  return events.map((event) => {
+    let reason = reasonForAgent(event);
+    if (event.action === "save" && event.item_id) {
+      const extra = (loves.get(event.item_id) ?? []).filter((text) => !reason.includes(text));
+      if (extra.length) {
+        const base = reason.trim().replace(/[.\s]+$/, "");
+        reason = [base, ...extra].filter(Boolean).join(". ");
+      }
+    }
+    return reason === event.reason ? event : { ...event, reason };
+  });
 }
 
 function feedbackSignals(event: FeedbackEvent): string[] {

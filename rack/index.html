@@ -66,7 +66,12 @@
       </div>
       <div class="form-row">
         <label for="account-password">Password</label>
-        <input id="account-password" type="password" autocomplete="current-password" required>
+        <div class="password-field">
+          <input id="account-password" type="password" autocomplete="current-password" required>
+          <span id="caps-lock" class="caps-lock" hidden aria-label="Caps lock is on">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5 3.5 7.5H6v6h4v-6h2.5L8 2.5Z"></path></svg>
+          </span>
+        </div>
       </div>
     </div>
     <div id="account-person" class="account-person" hidden>
@@ -88,7 +93,7 @@
 <dialog id="add-piece" aria-labelledby="add-piece-title">
   <form id="add-piece-form">
     <h2 id="add-piece-title">Add a piece</h2>
-    <p>Save a page you found: link, title, price, and an image URL. Leave the price blank when it is unknown. This does not look up stock or place an order. Affiliate feeds are not connected.</p>
+    <p>Save a page you found: link, title, price, and an image URL. Leave the price blank when it is unknown. It shows in your closet, tagged Added by you, and on your rack. This does not look up stock or place an order. Affiliate feeds are not connected.</p>
     <div class="form-row">
       <label for="piece-url">Link</label>
       <input id="piece-url" type="url" required maxlength="2000" autocomplete="off">
@@ -119,7 +124,7 @@
     </div>
     <p id="add-piece-error" class="meta" role="alert"></p>
     <div class="stack">
-      <button type="submit" class="btn-primary">Add to rack</button>
+      <button type="submit" class="btn-primary">Add to closet</button>
       <button type="button" class="texty" data-action="close-add-piece">Cancel</button>
     </div>
   </form>

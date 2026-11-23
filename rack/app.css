@@ -578,7 +578,17 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
 }
 .style-mark svg { display: block; }
 .style-kind { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: uppercase; }
-.style-title { display: inline-block; margin: 2px 0; font-size: 18px; line-height: 26px; color: inherit; }
+.style-title {
+  display: inline-block;
+  margin: 2px 0;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 400;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: auto;
+  text-underline-offset: auto;
+}
 .style-reason { margin: 0; }
 .connect-bot {
   width: min(40rem, 100%);
@@ -1097,6 +1107,7 @@ dialog::backdrop { background: rgba(25, 25, 25, .36); }
 }
 #account input {
   width: 100%;
+  height: 44px;
   min-height: 44px;
   border: 1px solid var(--rule);
   border-radius: 4px;
@@ -1104,6 +1115,33 @@ dialog::backdrop { background: rgba(25, 25, 25, .36); }
   padding: 0 12px;
   font-size: 15px;
   line-height: 22px;
+}
+#account input#account-password {
+  padding-right: 40px;
+}
+.password-field { position: relative; display: block; }
+.caps-lock {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+.caps-lock[hidden] { display: none !important; }
+.caps-lock svg { display: block; width: 16px; height: 16px; }
+#account input#account-password::-webkit-caps-lock-indicator {
+  content: none !important;
+  width: 16px !important;
+  height: 16px !important;
+  max-width: 16px !important;
+  max-height: 16px !important;
+  visibility: hidden !important;
 }
 #account .stack {
   flex-direction: column;
@@ -1175,7 +1213,13 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .purchase-because { margin-top: 8px; }
 .purchase-because h3 { margin: 0 0 8px; font-size: 15px; line-height: 22px; font-weight: 500; }
 .purchase-because p { margin: 0 0 8px; }
-.closet-stats { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 8px 0 0; }
+.closet-add-row { display: flex; justify-content: center; margin: 16px 0 0; }
+.closet-added { margin-top: 32px; }
+.closet-added h2 { margin: 0 0 16px; font-size: 16px; line-height: 24px; font-weight: 500; text-align: center; }
+#add-piece { text-align: center; }
+#add-piece p, #add-piece .form-row { text-align: left; }
+#add-piece .stack { justify-content: center; }
+.closet-stats { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0 0; }
 .closet-stats p { margin: 0; }
 .closet-stats .meta { display: block; }
 .closet-stats .stat-value { display: block; color: var(--ink); font-size: 16px; line-height: 24px; }
@@ -1204,7 +1248,6 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .owned-add { margin-top: 32px; }
 .owned-add h2 { margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 500; }
 #closet-empty { margin-top: 24px; max-width: 36rem; }
-.love-note { min-height: 44px; padding: 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 #feedback-sync { margin-top: 12px; }
 #feedback-sync button { min-height: 44px; color: var(--muted); }
 
@@ -1359,11 +1402,12 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .about-q p { margin: 0; text-decoration: none; }
 .about-flow { margin: 0 0 var(--about-space); }
 .about-section > .about-flow {
-  width: min(920px, calc(100vw - (var(--page-inset) * 2)));
-  max-width: none;
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
   position: relative;
-  left: 50%;
-  transform: translateX(-50%);
+  left: auto;
+  transform: none;
 }
 .about-loop-stage { position: relative; }
 .about-loop-desk {
@@ -1376,10 +1420,10 @@ button.purchased-badge { min-height: 44px; text-align: left; }
     "reads . react . rack";
   grid-template-rows: auto 72px auto;
   height: auto;
-  padding: 40px 4px 4px 44px;
+  padding: 36px 0 8px;
   align-items: start;
 }
-.about-loop-phone { display: none; position: relative; padding-left: 40px; }
+.about-loop-phone { display: none; position: relative; width: 100%; padding: 0; align-items: center; }
 .about-loop-arrows { color: var(--accent); overflow: visible; }
 .about-loop-return-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .about-loop-phone .about-loop-arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -1436,9 +1480,9 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   text-align: center;
   text-wrap: balance;
 }
-.about-loop-phone .about-loop-node { position: relative; left: auto; top: auto; width: min(100%, 18rem); transform: none; }
+.about-loop-phone .about-loop-node { position: relative; left: auto; top: auto; width: min(100%, 16rem); transform: none; align-items: center; }
 .about-loop-phone .about-loop-core { position: static; transform: none; width: min(100%, 18rem); margin: 16px 0 0; text-align: center; letter-spacing: .06em; }
-.about-loop-down { display: block; width: 16px; height: 36px; margin: 8px 0; color: var(--accent); overflow: visible; }
+.about-loop-down { display: block; width: 16px; height: 36px; margin: 8px auto; color: var(--accent); overflow: visible; }
 @keyframes about-loop-dash { to { stroke-dashoffset: -78; } }
 @media (max-width: 720px) {
   .about-loop-desk { display: none; }

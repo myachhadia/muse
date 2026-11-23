@@ -839,6 +839,37 @@ test("list state returns one page and listPage returns the next", async () => {
   assert.equal(itemCalls, 2);
 });
 
+test("updateFeedbackReason patches the owner row and rejects an empty reason", async () => {
+  const storage = memoryStorage();
+  const patches = [];
+  const fetchImpl = async (url, init) => {
+    const target = new URL(url);
+    if (target.pathname === "/auth/v1/token") {
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+      });
+    }
+    patches.push({ path: target.pathname + target.search, method: (init && init.method) || "GET", body: init && init.body });
+    return jsonResponse(200, []);
+  };
+  const api = account.create({
+    mode: "supabase",
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+    payments: "not_configured",
+    affiliate_feed: "not_configured",
+  }, { fetch: fetchImpl, storage });
+  await api.signIn("muse@example.com", PASSWORD);
+  await api.updateFeedbackReason("evt-1", "  The waist is easy.  ");
+  const patch = patches.find((row) => row.method === "PATCH");
+  assert.equal(patch.path, "/rest/v1/feedback_events?id=eq.evt-1");
+  assert.deepEqual(JSON.parse(patch.body), { reason: "The waist is easy.", note: "The waist is easy.", reason_chips: [] });
+  await assert.rejects(() => api.updateFeedbackReason("evt-1", "   "), /reason/);
+});
+
 test("updateContext patches the note and rejects an empty or long note", async () => {
   const storage = memoryStorage();
   const patches = [];

@@ -337,6 +337,31 @@ describe("recommendations and feedback", () => {
     assert.equal(taste.learned.categories[0]?.category, "Tops");
     assert.equal(taste.learned.prices[0]?.price, "48.00 USD");
   });
+
+  it("puts a typed save reason on the saved row and keeps an older love note", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const saved = await saveItem(db, { url: "https://shop.example/tee", title: "Cobalt tee" });
+    await db.insertFeedback({
+      item_id: saved.item.id,
+      action: "save",
+      reason: "The blue.",
+      note: "The blue.",
+      reasons: ["Color"],
+    });
+    await db.insertFeedback({
+      item_id: saved.item.id,
+      action: "like",
+      reason: "",
+      note: "The waist is easy.",
+      reasons: [],
+    });
+    const page = await listFeedback(db);
+    const typed = page.events.find((event) => event.action === "save" && event.reason.includes("The blue."));
+    assert.ok(typed);
+    assert.match(typed.reason, /The waist is easy/);
+    const like = page.events.find((event) => event.action === "like");
+    assert.equal(like?.reason, "The waist is easy.");
+  });
 });
 
 describe("rankStorefront", () => {
