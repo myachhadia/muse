@@ -4853,7 +4853,7 @@
         return Math.abs(above - below) <= 1 && Math.abs(groupMid - rowMid) <= 1 && Math.abs(chevronMid - titleMid) <= 1;
       });
       var connector = document.getElementById("about-connector");
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("updates its context for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("Your bot learns from your feedback for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
       var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
       var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
@@ -6132,7 +6132,7 @@
       ["finds", "Your bot finds picks"],
       ["rack", "Picks land on your rack"],
       ["react", "You save, dismiss, buy, or add pieces, with reasons"],
-      ["reads", "Your bot reads your feedback and updates its context for better picks next time"]
+      ["reads", "Your bot learns from your feedback for better picks next time"]
     ];
     var flow = h("div", { id: "about-flow", class: "about-flow" });
     var hidden = h("ol", { class: "sr" });
@@ -6142,7 +6142,7 @@
     var desk = h("div", {
       class: "about-loop-stage about-loop-desk",
       role: "img",
-      "aria-label": "How Muse learns. Connect a shopping bot. Your bot gets context. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot reads your feedback and updates its context for better picks next time, then the arrow returns to your bot getting context."
+      "aria-label": "How Muse learns. Connect a shopping bot. Your bot gets context. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot learns from your feedback for better picks next time, then the arrow returns to your bot getting context."
     });
     var deskArrows = loopArrowSvg("about-loop-arrows about-loop-return-layer", "0 0 520 360", "M 40 180 V 24 H 250 V 70", "about-loop-head-desk", true);
     ["connect-context", "context-finds", "finds-rack", "rack-react", "react-reads"].forEach(function (name) {

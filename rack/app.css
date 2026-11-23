@@ -1222,7 +1222,13 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .about-q { margin: 0 0 var(--about-space); }
 .about-q p { margin: 0; }
 .about-flow { margin: 0 0 var(--about-space); }
-.about-section > .about-flow { width: min(100%, 40rem); }
+.about-section > .about-flow {
+  width: min(920px, calc(100vw - (var(--page-inset) * 2)));
+  max-width: none;
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+}
 .about-loop-stage { position: relative; }
 .about-loop-desk {
   position: relative;
@@ -1285,7 +1291,7 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 }
 .about .about-loop-title {
   box-sizing: border-box;
-  width: 11.5rem;
+  width: 220px;
   max-width: 100%;
   margin: 0;
   font-size: 14px;
