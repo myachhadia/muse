@@ -1220,8 +1220,9 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   margin: 0;
   padding: 0;
 }
-.about-section > summary h2 { flex: 0 1 auto; margin: 0; padding: 0; text-align: center; }
+.about-section > summary h2 { flex: 0 1 auto; margin: 0; padding: 0; text-align: center; font-weight: 600; }
 .about-section > :not(summary) { width: min(100%, 34rem); text-align: left; }
+.about .about-intro { text-align: center; }
 .about-chevron { flex: 0 0 auto; display: block; margin: 0; padding: 0; transform: rotate(90deg); transform-origin: center; transition: transform 160ms ease; }
 .about-section[open] > summary .about-chevron { transform: rotate(-90deg); }
 .about-prompt {
@@ -1253,7 +1254,8 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   text-align: left;
 }
 .about-q { margin: 0 0 var(--about-space); }
-.about-q p { margin: 0; }
+.about-q h3 { text-decoration: underline; text-underline-offset: 0.15em; }
+.about-q p { margin: 0; text-decoration: none; }
 .about-flow { margin: 0 0 var(--about-space); }
 .about-section > .about-flow {
   width: min(920px, calc(100vw - (var(--page-inset) * 2)));

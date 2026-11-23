@@ -4886,6 +4886,13 @@
         return Math.abs(above - below) <= 1 && Math.abs(groupMid - rowMid) <= 1 && Math.abs(chevronMid - titleMid) <= 1;
       });
       var connector = document.getElementById("about-connector");
+      var aboutIntro = document.querySelector("#about-what > p.about-intro");
+      var aboutSetupCopy = document.querySelector("#about-setup > p");
+      var aboutTitleWeight = getComputedStyle(document.querySelector("#about-what summary h2")).fontWeight;
+      check("about-intro-center", !!aboutIntro && getComputedStyle(aboutIntro).textAlign === "center" && !!aboutSetupCopy && getComputedStyle(aboutSetupCopy).textAlign === "left" && (aboutTitleWeight === "600" || aboutTitleWeight === "bold") && ["#about-setup", "#about-tips", "#about-faq", "#about-privacy-section"].every(function (sel) { return getComputedStyle(document.querySelector(sel + " summary h2")).fontWeight === aboutTitleWeight; }));
+      var faqQuestion = document.querySelector("#about-faq .about-q h3");
+      var faqAnswer = document.querySelector("#about-faq .about-q p");
+      check("about-faq-underline", !!faqQuestion && !!faqAnswer && getComputedStyle(faqQuestion).textDecorationLine === "underline" && getComputedStyle(faqAnswer).textDecorationLine === "none" && document.querySelectorAll("#about-faq .about-q h3").length >= 11);
       check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("Your bot learns from your feedback for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("You decide what stays.") === -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
       var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
@@ -6372,7 +6379,7 @@
     });
     page.appendChild(nav);
     var what = aboutSection("about-what", "What Muse is", true);
-    what.appendChild(h("p", { text: "Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse." }));
+    what.appendChild(h("p", { class: "about-intro", text: "Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse." }));
     what.appendChild(aboutFlow());
     page.appendChild(what);
     var setup = aboutSection("about-setup", "Set up my agent");
