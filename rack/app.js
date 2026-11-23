@@ -7460,7 +7460,52 @@
       rackLoading = false;
       render();
       replayShot();
-    }).catch(function () { replayShot(); });
+      applyLoadedPreview();
+    }).catch(function () {
+      replayShot();
+      applyLoadedPreview();
+    });
+  }
+
+  function previewHost() {
+    return location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  }
+
+  function applyPreviewFixtures(preview) {
+    if (!preview || !window.MuseAccount || catalogFeed || isHosted() || INSTANT) return;
+    showRecommendationFeed(preview.items || []);
+    state.saved = {};
+    state.dismissed = {};
+    (preview.saved || []).forEach(function (id) { state.saved[id] = true; });
+    var dismissed = preview.dismissed || {};
+    Object.keys(dismissed).forEach(function (id) {
+      var row = dismissed[id] || {};
+      state.dismissed[id] = { reasons: row.reasons || [], note: row.note || "" };
+    });
+    state.showPurchased = true;
+    (preview.closet || []).forEach(function (id) {
+      if (byId(id) && !isPurchased(id)) appendPurchaseEvent(id, ["Already own similar"], "In the closet.", "");
+    });
+    render();
+  }
+
+  function applyLoadedPreview() {
+    var shot = new URLSearchParams(location.search).get("shot");
+    if (shot || INSTANT || isHosted() || !previewHost() || !window.MUSE_PREVIEW) return;
+    applyPreviewFixtures(window.MUSE_PREVIEW);
+  }
+
+  function loadPreviewFixtures() {
+    if (INSTANT || isHosted() || !previewHost()) return;
+    if (location.protocol !== "http:" && location.protocol !== "https:") return;
+    var script = document.createElement("script");
+    script.src = "preview-fixtures.js";
+    script.onload = function () {
+      applyLoadedPreview();
+      script.remove();
+    };
+    script.onerror = function () { script.remove(); };
+    document.body.appendChild(script);
   }
 
   function replayShot() {
@@ -7546,6 +7591,7 @@
     if (landed && landed.closest && landed.closest(".header-nav") && !document.documentElement.classList.contains("keyboard")) landed.blur();
     loadFeedbackHandle();
     loadAccount();
+    loadPreviewFixtures();
     window.__muse = { readyQuote: readyQuote, settle: settle, state: state, facts: FACTS };
     ensureScanPoll();
     if (location.hostname === "127.0.0.1" || location.hostname === "localhost") {
@@ -7567,9 +7613,16 @@
             return Promise.resolve({ status: "pending", message: "No webhook is connected. Your request is waiting until the next time your bot runs.", requested_at: "2026-11-23T05:00:00.000Z" });
           }
         };
-        var oldItem = { id: "shot-old", source: "bot", recommendation_source: "nightly", url: "https://shop.example/shot-old", title: "Ivory knit", category: "Tops", subcategory: "Long Sleeve", brand_name: "Example", price: { amount: "88.00", currency: "USD" }, image_url: null, why_picked: "The knit.", created_at: "2026-11-22T00:00:00.000Z" };
-        var newItem = { id: "shot-new", source: "bot", recommendation_source: "nightly", url: "https://shop.example/shot-new", title: "Cobalt dress", category: "Dresses", subcategory: "Mini", brand_name: "Example", price: { amount: "140.00", currency: "USD" }, image_url: null, why_picked: "The color.", created_at: "2026-11-23T02:00:00.000Z" };
-        showRecommendationFeed(kind === "new" || kind === "filtered" ? [oldItem, newItem] : [oldItem]);
+        var samples = (window.MUSE_PREVIEW && window.MUSE_PREVIEW.items) || [];
+        var older = samples[2] || null;
+        var newer = samples[0] || null;
+        var feed = [];
+        if (kind === "new" || kind === "filtered") {
+          if (older) feed.push(older);
+          if (newer) feed.push(newer);
+        } else if (samples.length) feed = samples.slice();
+        else if (older) feed = [older];
+        showRecommendationFeed(feed);
         state.scanRequest = kind === "toolbar" ? null : {
           requested_at: "2026-11-23T01:00:00.000Z",
           count: 5,

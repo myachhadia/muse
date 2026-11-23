@@ -99,6 +99,12 @@ class HostedPublishTest(unittest.TestCase):
             self.assertIn("mark_feedback_learned", script)
             self.assertIn(build_hosted.PRIVACY, script)
             self.assertNotIn("fuzzy vest", script)
+            self.assertNotIn("Cobalt slip dress", joined)
+            self.assertNotIn("preview-dress", joined)
+            self.assertNotIn("photo-1515372039744", joined)
+            self.assertNotIn("Narrow leather belt", joined)
+            self.assertNotIn("Ivory knit", joined)
+            self.assertFalse((out / "preview-fixtures.js").exists())
 
     def test_account_config_rejects_service_role(self):
         os.environ["SUPABASE_URL"] = "https://abc-project.supabase.co"
