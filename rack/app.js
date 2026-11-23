@@ -508,7 +508,7 @@
   function updateSyncNote() {
     var node = document.getElementById("feedback-sync");
     if (!node) return;
-    if (!localConfig().sync) {
+    if (currentView === "home" || !localConfig().sync) {
       node.hidden = true;
       return;
     }
@@ -2025,10 +2025,15 @@
 
   function parseLocation(hash) {
     var raw = (hash || "").replace(/^#/, "");
-    if (!raw || raw === "overview") return { view: "discover", category: "All", subcategory: "" };
+    if (!raw || raw === "overview") {
+      if (!signedIn() && !peekedSession) return { view: "home", category: "All", subcategory: "" };
+      return { view: "discover", category: "All", subcategory: "" };
+    }
     if (raw.indexOf("store/") === 0) raw = raw.slice(6);
     var parts = raw.split("/");
     var view = parts[0] || "discover";
+    if (view === "home" || view === "landing") return { view: "home", category: "All", subcategory: "" };
+    if (view === "rack") return { view: "discover", category: "All", subcategory: "" };
     if (view === "queue") return { view: "saved", category: "All", subcategory: "" };
     if (view === "history" || view === "scenarios") return { view: "discover", category: "All", subcategory: "" };
     if (view === "purchased") return { view: "closet", category: "All", subcategory: "" };
@@ -2432,6 +2437,7 @@
   }
 
   function shopOutlet() {
+    if (currentView === "home") return homeView();
     if (currentView === "about") return aboutView();
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       return gridView(visibleProducts(), emptyCopy());
@@ -3613,12 +3619,12 @@
   function renderStore(view) {
     view = gate(view);
     currentView = view;
-    var mode = ["bag", "delivery", "payment", "review", "progress", "confirmed"].indexOf(view) !== -1 ? "check" : "shop";
+    var mode = view === "home" ? "home" : (["bag", "delivery", "payment", "review", "progress", "confirmed"].indexOf(view) !== -1 ? "check" : "shop");
     if (mode === "check") dismissDrawer();
     var root = document.getElementById("store-root");
     if (root.getAttribute("data-mode") !== mode) {
       root.setAttribute("data-mode", mode);
-      root.replaceChildren(mode === "shop" ? shopChrome() : checkChrome());
+      root.replaceChildren(mode === "home" ? homeChrome() : mode === "shop" ? shopChrome() : checkChrome());
     }
     if (view === "review") ensureQuote();
     syncChrome();
@@ -3651,7 +3657,7 @@
   function go(hash) {
     var next = canonicalHash(hash);
     var current = location.hash || "";
-    if (current === next || (current === "" && next === "#discover")) {
+    if (current === next) {
       render();
       return;
     }
@@ -4390,6 +4396,12 @@
     } else if (action === "nav") {
       ui.menuOpen = false;
       go("#store/" + t.getAttribute("data-view"));
+    } else if (action === "get-started") {
+      openSignUp(t);
+    } else if (action === "home-privacy") {
+      go("#about");
+      var privacy = document.getElementById("about-privacy-section");
+      if (privacy) privacy.open = true;
     } else if (action === "toggle-menu") {
       ui.menuOpen = !ui.menuOpen;
       var shop = document.querySelector(".shop-bar");
@@ -4990,6 +5002,34 @@
       var refs = ["real-cottonon-blue-top", "real-cottonon-bomber", "real-halo-tee", "real-alpine-vest", "real-maven-wideleg", "real-sander-trouser"];
       var originals = ["cottonon-blue-top", "cottonon-bomber", "halo-tee", "alpine-vest", "maven-wideleg", "sander-trouser"];
       check("count", refs.every(function (id) { return !!document.querySelector("[data-product='" + id + "']"); }) && document.querySelectorAll("#grid .card").length === ORDER.length);
+      var landingApi = window.__museSessionApi;
+      window.__museSessionApi = null;
+      location.hash = "";
+      render();
+      var landing = document.getElementById("landing");
+      check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent.indexOf("picked by your agent") !== -1 && landing.textContent.indexOf("never in Muse") !== -1 && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && !landing.querySelector("img") && !!document.getElementById("how-it-works") && document.querySelectorAll("#landing .home-card").length === 4 && document.querySelectorAll("#landing .home-step").length === 3);
+      document.querySelector("#landing [data-action='get-started']").click();
+      check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Create account");
+      document.getElementById("account").close();
+      document.querySelector(".home-bar [data-action='open-account']").click();
+      check("landing-sign-in", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in");
+      document.getElementById("account").close();
+      accountMode = "sign-in";
+      window.__museSessionApi = {
+        mode: "fixture",
+        session: function () { return { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
+      };
+      location.hash = "";
+      render();
+      check("landing-signed-in-root", currentView === "discover" && !!document.getElementById("store-nav") && !document.getElementById("landing"));
+      window.__museSessionApi = null;
+      go("#rack");
+      check("rack-deep-link", currentView === "discover" && !document.getElementById("landing"));
+      go("#about");
+      check("about-stays-signed-out", currentView === "about" && !!document.getElementById("about") && !document.getElementById("landing"));
+      check("about-home-link", !!document.querySelector("#about [data-action='nav'][data-view='home']"));
+      window.__museSessionApi = landingApi;
+      go("#store/discover");
       check("no-queue", !document.querySelector("[data-view='queue'], [data-action='queue']") && document.getElementById("store-nav").textContent.indexOf("Queue") === -1);
       localStorage.setItem(KEY, JSON.stringify({ saved: { "real-halo-tee": true }, queued: { "real-alpine-vest": true, "real-halo-tee": true } }));
       var migrated = load();
@@ -6988,12 +7028,101 @@
     }
   }
 
+  function homeChrome() {
+    var sticky = h("div", { class: "retail-sticky" });
+    var bar = h("div", { class: "retail-bar home-bar" });
+    bar.appendChild(h("button", { type: "button", class: "wordmark", "data-action": "nav", "data-view": "home", text: "MUSE" }));
+    var utils = h("div", { class: "utilities" });
+    if (signedIn() || peekedSession) {
+      utils.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "discover", text: "Your rack" }));
+    }
+    utils.appendChild(h("button", { type: "button", class: "texty", "data-action": "open-account", text: "Sign in" }));
+    bar.appendChild(utils);
+    sticky.appendChild(bar);
+    var shell = h("div", { class: "retail" });
+    shell.append(sticky, h("div", { class: "retail-main", id: "outlet" }));
+    return shell;
+  }
+
+  function homeTile(label, tone) {
+    return h("div", { class: "home-tile tone-" + tone }, [
+      h("span", { class: "home-tile-swatch", "aria-hidden": "true" }),
+      h("span", { class: "home-tile-label", text: label })
+    ]);
+  }
+
+  function homeCard(title, body) {
+    return h("article", { class: "home-card" }, [
+      h("h2", { text: title }),
+      h("p", { text: body })
+    ]);
+  }
+
+  function homeView() {
+    var page = h("div", { id: "landing", class: "home" });
+    var hero = h("header", { class: "home-hero" });
+    hero.appendChild(h("h1", { text: "Your own storefront, picked by your agent." }));
+    hero.appendChild(h("p", { class: "home-lead", text: "Purchases happen on retailer sites, never in Muse." }));
+    var cta = h("div", { class: "home-cta" });
+    cta.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Get started" }));
+    cta.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "about-jump", "data-target": "how-it-works", text: "See how it works" }));
+    hero.appendChild(cta);
+    var tiles = h("div", { class: "home-tiles", "aria-hidden": "true" });
+    [["Knit", "a"], ["Trouser", "b"], ["Coat", "c"]].forEach(function (pair) {
+      tiles.appendChild(homeTile(pair[0], pair[1]));
+    });
+    hero.appendChild(tiles);
+    page.appendChild(hero);
+
+    var features = h("section", { class: "home-features", "aria-label": "What you get" });
+    [
+      ["One-prompt setup", "Paste one prompt into your bot and you're live."],
+      ["Connect any agent", "Any shopping bot or assistant that can call a webhook or MCP."],
+      ["A storefront that's yours", "The rack shows the picks your agent writes for you."],
+      ["Learns from every save and dismiss", "The reasons you leave feed the next picks."]
+    ].forEach(function (card) { features.appendChild(homeCard(card[0], card[1])); });
+    page.appendChild(features);
+
+    var how = h("section", { id: "how-it-works", class: "home-block" });
+    how.appendChild(h("h2", { text: "How it works" }));
+    how.appendChild(h("p", { class: "home-lead", text: "Save what you want. Dismiss what you don't. Your agent learns from your feedback." }));
+    var diagram = h("div", { class: "about home-diagram" });
+    diagram.appendChild(aboutFlow());
+    how.appendChild(diagram);
+    page.appendChild(how);
+
+    var steps = h("ol", { class: "home-steps" });
+    [
+      "Create an account",
+      "Paste the one prompt into your agent",
+      "Your rack fills with picks"
+    ].forEach(function (step, index) {
+      steps.appendChild(h("li", { class: "home-step" }, [
+        h("span", { class: "home-step-num", text: String(index + 1) }),
+        h("p", { text: step })
+      ]));
+    });
+    page.appendChild(steps);
+
+    var band = h("section", { class: "home-band" });
+    band.appendChild(h("h2", { text: "Start with one prompt." }));
+    band.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Get started" }));
+    page.appendChild(band);
+
+    var footer = h("footer", { class: "home-footer" });
+    footer.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", text: "About" }));
+    footer.appendChild(h("button", { type: "button", class: "texty", "data-action": "home-privacy", text: "Privacy and data" }));
+    page.appendChild(footer);
+    return page;
+  }
+
   function aboutView() {
     var page = h("article", { id: "about", class: "about" });
     var title = h("header", { class: "about-title" });
     title.appendChild(h("h1", { text: "About Muse" }));
     page.appendChild(title);
     var nav = h("nav", { class: "about-nav", "aria-label": "On this page" });
+    nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "home", text: "Home" }));
     [
       ["about-what", "What Muse is"],
       ["about-setup", "Set up my agent"],
@@ -7772,6 +7901,15 @@
     if (rackLoading && !signedIn()) return;
     ui.accountOpener = opener || null;
     accountMode = "sign-in";
+    fillAccount();
+    var dialog = document.getElementById("account");
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function openSignUp(opener) {
+    if (rackLoading && !signedIn()) return;
+    ui.accountOpener = opener || null;
+    accountMode = "sign-up";
     fillAccount();
     var dialog = document.getElementById("account");
     if (!dialog.open) dialog.showModal();
