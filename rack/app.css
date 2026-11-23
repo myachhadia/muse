@@ -982,6 +982,36 @@ dialog::backdrop { background: rgba(25, 25, 25, .36); }
 #account { position: relative; text-align: left; }
 #account .account-close { position: absolute; top: 12px; right: 12px; }
 #account h2 { margin-right: 36px; }
+#account .form-row { margin: 0 0 12px; }
+#account .form-row label {
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 500;
+}
+#account input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--surface);
+  padding: 0 12px;
+  font-size: 15px;
+  line-height: 22px;
+}
+#account .stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+#account .stack .btn-primary,
+#account .stack .btn-secondary,
+#account .stack .texty {
+  width: 100%;
+  text-align: center;
+}
 #account .account-status {
   margin: 16px 0;
   text-align: center;

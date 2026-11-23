@@ -4781,6 +4781,18 @@
       };
       accountMode = "sign-up";
       fillAccount();
+      var accountDialog = document.getElementById("account");
+      if (!accountDialog.open) accountDialog.showModal();
+      var guestForm = document.getElementById("account-form").getBoundingClientRect();
+      var guestSubmit = document.getElementById("account-submit").getBoundingClientRect();
+      var guestCreate = document.getElementById("account-create").getBoundingClientRect();
+      var guestInput = getComputedStyle(document.getElementById("account-email"));
+      check("account-guest-layout", accountDialog.classList.contains("account-guest") && document.getElementById("account-title").textContent === "Create account" && document.getElementById("account-fixture").hidden && !document.querySelector("#account .account-close").hidden && document.querySelector("#account .account-text-close").hidden && guestInput.borderTopWidth === "1px" && guestInput.width !== "auto" && Math.abs(guestSubmit.width - guestForm.width) <= 2 && Math.abs(guestCreate.width - guestForm.width) <= 2 && document.getElementById("account-name-row").hidden === false);
+      accountMode = "sign-in";
+      fillAccount();
+      check("account-guest-signin", document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-name-row").hidden && document.getElementById("account-submit").textContent === "Continue" && document.getElementById("account-create").textContent === "Create account" && document.getElementById("account").classList.contains("account-guest"));
+      accountMode = "sign-up";
+      fillAccount();
       document.getElementById("account-name").value = "<b>Mya</b>";
       document.getElementById("account-email").value = "muse@example.com";
       document.getElementById("account-password").value = "long-enough-password";
@@ -6792,9 +6804,11 @@
     if (person) person.hidden = !signed;
     var accountClose = document.querySelector("#account .account-close");
     var textClose = document.querySelector("#account .account-text-close");
-    if (accountClose) accountClose.hidden = !signed;
-    if (textClose) textClose.hidden = !!signed;
-    if (fixture) fixture.hidden = !api || api.mode !== "fixture" || !!signed;
+    if (accountClose) accountClose.hidden = false;
+    if (textClose) textClose.hidden = true;
+    if (fixture) fixture.hidden = true;
+    var accountDialog = document.getElementById("account");
+    if (accountDialog) accountDialog.classList.toggle("account-guest", !signed);
     if (create) {
       create.hidden = !!signed || !api || api.mode === "fixture";
       create.textContent = accountMode === "sign-up" ? "Sign in" : "Create account";
