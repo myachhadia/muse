@@ -3328,6 +3328,9 @@
     var outlet = root.querySelector("#outlet");
     var node = checkOutlet();
     outlet.replaceChildren(node);
+    placeLoopArrows();
+    var aboutRoot = document.getElementById("about");
+    if (aboutRoot) aboutRoot.addEventListener("toggle", placeLoopArrows, true);
     var bar = undoBar();
     if (bar) outlet.appendChild(bar);
     updateSyncNote();
@@ -4835,13 +4838,16 @@
       var collapsed = document.getElementById("about-what").open && sectionIds.slice(1).every(function (id) { return !document.getElementById(id).open; });
       var chevrons = sectionIds.every(function (id) { return !!document.getElementById(id).querySelector("summary .about-chevron"); });
       var connector = document.getElementById("about-connector");
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-step").length === 4 && collapsed && chevrons && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
-      var stepTops = Array.prototype.map.call(aboutFlow.querySelectorAll(".about-step"), function (node) { return node.getBoundingClientRect().top; });
-      var stepLefts = Array.prototype.map.call(aboutFlow.querySelectorAll(".about-step"), function (node) { return node.getBoundingClientRect().left; });
-      var flowWide = Math.max.apply(null, stepTops) - Math.min.apply(null, stepTops) <= 8 && stepLefts[0] < stepLefts[stepLefts.length - 1];
-      var flowStack = Math.max.apply(null, stepLefts) - Math.min.apply(null, stepLefts) <= 16 && stepTops[0] < stepTops[stepTops.length - 1];
-      check("about-flow-horizontal", stepTops.length === 4 && (flowWide || flowStack) && aboutFlow.querySelectorAll(".about-step-index").length === 4);
+      var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
+      var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
+      var findsBox = stage.querySelector("[data-loop='finds']").getBoundingClientRect();
+      var rackBox = stage.querySelector("[data-loop='rack']").getBoundingClientRect();
+      var betterBox = stage.querySelector("[data-loop='better']").getBoundingClientRect();
+      var flowWide = !phoneLoop && Math.abs(findsBox.top - rackBox.top) <= 12 && findsBox.left < rackBox.left && betterBox.top > findsBox.top;
+      var flowStack = phoneLoop && findsBox.top < rackBox.top && rackBox.top < betterBox.top;
+      check("about-flow-horizontal", stage.querySelectorAll(".about-loop-node").length === 6 && (flowWide || flowStack) && !!stage.querySelector(".about-loop-return"));
       check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       go("#discover");
       check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
@@ -6028,9 +6034,11 @@
     svg.setAttribute("stroke-linejoin", "round");
     var paths = {
       sign: ["M12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M5 19.5c1.2-2.4 3.4-3.5 7-3.5s5.8 1.1 7 3.5"],
-      bot: ["M8 8h8v8H8Z", "M12 4v4", "M12 16v4", "M4 12h4", "M16 12h4"],
-      notes: ["M7 4.5h7l4 4V19.5H7Z", "M14 4.5V9h4.5", "M9.5 13h5", "M9.5 16h5"],
-      rack: ["M5 5h6v6H5Z", "M13 5h6v6h-6Z", "M5 13h6v6H5Z", "M13 13h6v6h-6Z"]
+      finds: ["M8 8h8v8H8Z", "M12 4v4", "M12 16v4", "M4 12h4", "M16 12h4"],
+      rack: ["M5 5h6v6H5Z", "M13 5h6v6h-6Z", "M5 13h6v6H5Z", "M13 13h6v6h-6Z"],
+      react: ["M12 19s-6.2-3.9-6.2-7.6A3.3 3.3 0 0 1 12 8.6 3.3 3.3 0 0 1 18.2 11.4C18.2 15.1 12 19 12 19Z"],
+      reads: ["M7 4.5h7l4 4V19.5H7Z", "M14 4.5V9h4.5", "M9.5 13h5", "M9.5 16h5"],
+      better: ["M5 12h12", "M13 6l6 6-6 6"]
     };
     (paths[kind] || []).forEach(function (d) {
       var path = document.createElementNS(NS, "path");
@@ -6040,33 +6048,168 @@
     return svg;
   }
 
+  function loopMarker(id) {
+    var marker = document.createElementNS(NS, "marker");
+    marker.setAttribute("id", id);
+    marker.setAttribute("viewBox", "0 0 10 10");
+    marker.setAttribute("refX", "8");
+    marker.setAttribute("refY", "5");
+    marker.setAttribute("markerWidth", "7");
+    marker.setAttribute("markerHeight", "7");
+    marker.setAttribute("orient", "auto");
+    var head = document.createElementNS(NS, "path");
+    head.setAttribute("d", "M 0 1 L 9 5 L 0 9 z");
+    head.setAttribute("class", "about-loop-head");
+    marker.appendChild(head);
+    return marker;
+  }
+
+  function loopArrowSvg(className, viewBox, d, markerId, dashed) {
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", className);
+    svg.setAttribute("viewBox", viewBox);
+    svg.setAttribute("aria-hidden", "true");
+    var defs = document.createElementNS(NS, "defs");
+    defs.appendChild(loopMarker(markerId));
+    svg.appendChild(defs);
+    var path = document.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", "about-loop-arrow" + (dashed ? " about-loop-return" : ""));
+    path.setAttribute("marker-end", "url(#" + markerId + ")");
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function gapArrow(dir, gap) {
+    var horizontal = dir !== "down";
+    var svg = loopArrowSvg(
+      "about-loop-gap about-loop-gap-" + dir,
+      horizontal ? "0 0 36 20" : "0 0 20 56",
+      dir === "right" ? "M 2 10 H 26" : dir === "left" ? "M 34 10 H 10" : "M 10 2 V 46",
+      "about-gap-" + gap
+    );
+    svg.setAttribute("data-gap", gap);
+    return svg;
+  }
+
+  function loopNode(step) {
+    var card = h("div", { class: "about-loop-node", "data-loop": step[0] });
+    var iconWrap = h("span", { class: "about-loop-icon" });
+    iconWrap.appendChild(flowMark(step[0]));
+    card.appendChild(iconWrap);
+    card.appendChild(h("p", { class: "about-loop-title", text: step[1] }));
+    return card;
+  }
+
   function aboutFlow() {
-    var flow = h("div", {
-      id: "about-flow",
-      class: "about-flow",
+    var steps = [
+      ["sign", "You sign in and connect your bot"],
+      ["finds", "Your bot finds picks"],
+      ["rack", "Picks land on your rack"],
+      ["react", "You save, dismiss, buy, or add pieces, with reasons"],
+      ["reads", "Your bot reads that feedback and updates your taste profile"],
+      ["better", "Better picks next time"]
+    ];
+    var flow = h("div", { id: "about-flow", class: "about-flow" });
+    var hidden = h("ol", { class: "sr" });
+    steps.forEach(function (step) { hidden.appendChild(h("li", { text: step[1] })); });
+    hidden.appendChild(h("li", { text: "The arrow loops back to your bot finding picks. Learns from you." }));
+    flow.appendChild(hidden);
+    var desk = h("div", {
+      class: "about-loop-stage about-loop-desk",
       role: "img",
-      "aria-label": "How Muse works. Sign in, then your bot, then private notes, then the rack. Your feedback goes back to your bot."
+      "aria-label": "How Muse learns. You sign in and connect your bot. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot reads that feedback and updates your taste profile. Better picks next time, then the arrow returns to your bot finding picks."
     });
-    var row = h("ol", { class: "about-flow-row" });
-    [
-      ["sign", "Sign in", "You sign in to Muse."],
-      ["bot", "Your bot", "Your bot connects with the same account."],
-      ["notes", "Private notes", "It writes your brands, styles, taste, and picks."],
-      ["rack", "The rack", "The storefront shows those picks."]
-    ].forEach(function (step, index) {
-      var card = h("li", { class: "about-step" });
-      var mark = h("span", { class: "about-step-index", "aria-hidden": "true", text: String(index + 1) });
-      var iconWrap = h("span", { class: "about-step-icon", "aria-hidden": "true" });
-      iconWrap.appendChild(flowMark(step[0]));
-      var copy = h("div", { class: "about-step-copy" });
-      copy.appendChild(h("p", { class: "about-step-title", text: step[1] }));
-      copy.appendChild(h("p", { class: "about-step-body", text: step[2] }));
-      card.append(mark, iconWrap, copy);
-      row.appendChild(card);
+    desk.appendChild(loopArrowSvg("about-loop-arrows about-loop-return-layer", "0 0 520 360", "M 40 180 V 24 H 250 V 70", "about-loop-head-desk", true));
+    ["sign", "finds", "rack", "react", "reads", "better"].forEach(function (key) {
+      desk.appendChild(loopNode(steps.filter(function (item) { return item[0] === key; })[0]));
     });
-    flow.appendChild(row);
-    flow.appendChild(h("p", { class: "about-flow-loop", text: "Your feedback goes back to your bot, and the next picks follow." }));
+    desk.appendChild(gapArrow("right", "sign"));
+    desk.appendChild(gapArrow("right", "finds"));
+    desk.appendChild(gapArrow("down", "rack"));
+    desk.appendChild(gapArrow("left", "react"));
+    desk.appendChild(gapArrow("left", "reads"));
+    desk.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
+    flow.appendChild(desk);
+    var phone = h("div", { class: "about-loop-stage about-loop-phone", "aria-hidden": "true" });
+    phone.appendChild(loopArrowSvg("about-loop-arrows about-loop-phone-arrows", "0 0 28 320", "M 22 280 C 4 280 4 48 22 48", "about-loop-head-phone", true));
+    steps.forEach(function (step, index) {
+      phone.appendChild(loopNode(step));
+      if (index === steps.length - 1) return;
+      var down = document.createElementNS(NS, "svg");
+      down.setAttribute("class", "about-loop-down");
+      down.setAttribute("viewBox", "0 0 20 28");
+      down.setAttribute("aria-hidden", "true");
+      var shaft = document.createElementNS(NS, "path");
+      shaft.setAttribute("d", "M10 2 V20");
+      shaft.setAttribute("class", "about-loop-arrow");
+      var tip = document.createElementNS(NS, "path");
+      tip.setAttribute("d", "M4 16 L10 24 L16 16");
+      tip.setAttribute("class", "about-loop-arrow");
+      down.append(shaft, tip);
+      phone.appendChild(down);
+    });
+    phone.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
+    flow.appendChild(phone);
     return flow;
+  }
+
+  function loopIconBox(root, key) {
+    var icon = root.querySelector("[data-loop='" + key + "'] .about-loop-icon");
+    return icon ? icon.getBoundingClientRect() : null;
+  }
+
+  function placeLoopArrows() {
+    var desk = document.querySelector(".about-loop-desk");
+    if (desk && getComputedStyle(desk).display !== "none") {
+      var layer = desk.querySelector(".about-loop-return-layer");
+      var box = desk.getBoundingClientRect();
+      var finds = loopIconBox(desk, "finds");
+      var better = loopIconBox(desk, "better");
+      if (layer && finds && better && box.width > 40 && box.height > 40) {
+        layer.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
+        var fx = finds.left + finds.width / 2 - box.left;
+        var fy = finds.top - box.top;
+        var bx = better.left + better.width / 2 - box.left;
+        var by = better.top - box.top;
+        var left = 8;
+        var top = 6;
+        var r = 14;
+        var stem = by - 18;
+        var path = layer.querySelector(".about-loop-return");
+        if (path && bx > left + r * 2 && fx > left + r * 2 && stem - r > top + r) {
+          path.setAttribute("d", [
+            "M", bx, by - 1,
+            "V", stem,
+            "H", left + r,
+            "A", r, r, 0, 0, 1, left, stem - r,
+            "V", top + r,
+            "A", r, r, 0, 0, 1, left + r, top,
+            "H", fx - r,
+            "A", r, r, 0, 0, 1, fx, top + r,
+            "V", Math.max(top + r + 8, fy - 8)
+          ].join(" "));
+        }
+      }
+    }
+    var phone = document.querySelector(".about-loop-phone");
+    if (phone && getComputedStyle(phone).display !== "none") {
+      var rail = phone.querySelector(".about-loop-phone-arrows");
+      var findsPhone = loopIconBox(phone, "finds");
+      var betterPhone = loopIconBox(phone, "better");
+      var phoneBox = phone.getBoundingClientRect();
+      if (rail && findsPhone && betterPhone && phoneBox.width > 40 && phoneBox.height > 40) {
+        rail.setAttribute("viewBox", "0 0 " + phoneBox.width + " " + phoneBox.height);
+        var xStart = betterPhone.left - phoneBox.left - 2;
+        var yStart = betterPhone.top + betterPhone.height / 2 - phoneBox.top;
+        var xEnd = findsPhone.left - phoneBox.left - 6;
+        var yEnd = findsPhone.top + findsPhone.height / 2 - phoneBox.top;
+        var phonePath = rail.querySelector(".about-loop-return");
+        if (phonePath && yStart > yEnd + 24 && xStart > 16 && xEnd > 16) {
+          phonePath.setAttribute("d", "M " + xStart + " " + yStart + " C 6 " + yStart + " 6 " + yEnd + " " + xEnd + " " + yEnd);
+        }
+      }
+    }
   }
 
   function aboutView() {
@@ -6855,6 +6998,7 @@
       delete state.queueFolded;
       persist();
     }
+    window.addEventListener("resize", placeLoopArrows);
     document.addEventListener("keydown", function (e) {
       if (e.key === "Tab") document.documentElement.classList.add("keyboard");
     }, true);
