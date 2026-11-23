@@ -1189,8 +1189,8 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 }
 .about-section > summary h2 { flex: 0 1 auto; margin: 0; padding: 0; text-align: center; }
 .about-section > :not(summary) { width: min(100%, 34rem); text-align: left; }
-.about-chevron { flex: 0 0 auto; display: block; margin: 0; padding: 0; transform: rotate(90deg); transition: transform 160ms ease; }
-.about-section[open] > summary .about-chevron { transform: rotate(270deg); }
+.about-chevron { flex: 0 0 auto; display: block; margin: 0; padding: 0; transform: rotate(90deg); transform-origin: center; transition: transform 160ms ease; }
+.about-section[open] > summary .about-chevron { transform: rotate(-90deg); }
 .about-prompt {
   margin: 0 0 var(--about-space);
   padding: 12px;
@@ -1283,7 +1283,17 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   background: var(--surface);
   color: var(--accent);
 }
-.about-loop-title { width: 100%; margin: 0; font-size: 14px; line-height: 18px; font-weight: 500; text-align: center; text-wrap: balance; }
+.about .about-loop-title {
+  box-sizing: border-box;
+  width: 11.5rem;
+  max-width: 100%;
+  margin: 0;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: center;
+  text-wrap: balance;
+}
 .about-loop-phone .about-loop-node { position: relative; left: auto; top: auto; width: min(100%, 18rem); transform: none; }
 .about-loop-phone .about-loop-core { position: static; transform: none; width: min(100%, 18rem); margin: 16px 0 0; text-align: center; letter-spacing: .06em; }
 .about-loop-down { display: block; width: 16px; height: 36px; margin: 8px 0; color: var(--accent); overflow: visible; }
