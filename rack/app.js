@@ -4853,15 +4853,15 @@
         return Math.abs(above - below) <= 1 && Math.abs(groupMid - rowMid) <= 1 && Math.abs(chevronMid - titleMid) <= 1;
       });
       var connector = document.getElementById("about-connector");
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("updates its context for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") !== -1 && aboutText.indexOf("Purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
       var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
       var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
+      var contextBox = stage.querySelector("[data-loop='context']").getBoundingClientRect();
       var findsBox = stage.querySelector("[data-loop='finds']").getBoundingClientRect();
-      var rackBox = stage.querySelector("[data-loop='rack']").getBoundingClientRect();
-      var betterBox = stage.querySelector("[data-loop='better']").getBoundingClientRect();
-      var flowWide = !phoneLoop && Math.abs(findsBox.top - rackBox.top) <= 12 && findsBox.left < rackBox.left && betterBox.top > findsBox.top;
-      var flowStack = phoneLoop && findsBox.top < rackBox.top && rackBox.top < betterBox.top;
+      var readsBox = stage.querySelector("[data-loop='reads']").getBoundingClientRect();
+      var flowWide = !phoneLoop && Math.abs(contextBox.top - findsBox.top) <= 12 && contextBox.left < findsBox.left && readsBox.top > contextBox.top;
+      var flowStack = phoneLoop && contextBox.top < findsBox.top && findsBox.top < readsBox.top;
       check("about-flow-horizontal", stage.querySelectorAll(".about-loop-node").length === 6 && (flowWide || flowStack) && !!stage.querySelector(".about-loop-return"));
       check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       go("#discover");
@@ -6048,12 +6048,12 @@
     svg.setAttribute("stroke-linecap", "round");
     svg.setAttribute("stroke-linejoin", "round");
     var paths = {
-      sign: ["M12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z", "M5 19.5c1.2-2.4 3.4-3.5 7-3.5s5.8 1.1 7 3.5"],
+      connect: ["M9 7v3", "M15 7v3", "M8 11h8v2a4 4 0 0 1-8 0v-2Z", "M12 17v3"],
+      context: ["M8 7h11", "M8 12h11", "M8 17h11", "M4.5 7h.01", "M4.5 12h.01", "M4.5 17h.01"],
       finds: ["M8 8h8v8H8Z", "M12 4v4", "M12 16v4", "M4 12h4", "M16 12h4"],
       rack: ["M5 5h6v6H5Z", "M13 5h6v6h-6Z", "M5 13h6v6H5Z", "M13 13h6v6h-6Z"],
       react: ["M12 19s-6.2-3.9-6.2-7.6A3.3 3.3 0 0 1 12 8.6 3.3 3.3 0 0 1 18.2 11.4C18.2 15.1 12 19 12 19Z"],
-      reads: ["M7 4.5h7l4 4V19.5H7Z", "M14 4.5V9h4.5", "M9.5 13h5", "M9.5 16h5"],
-      better: ["M5 12h12", "M13 6l6 6-6 6"]
+      reads: ["M7 4.5h7l4 4V19.5H7Z", "M14 4.5V9h4.5", "M9.5 13h5", "M9.5 16h5"]
     };
     (paths[kind] || []).forEach(function (d) {
       var path = document.createElementNS(NS, "path");
@@ -6127,29 +6127,29 @@
 
   function aboutFlow() {
     var steps = [
-      ["sign", "You sign in and connect your bot"],
+      ["connect", "Connect a shopping bot"],
+      ["context", "Your bot gets context"],
       ["finds", "Your bot finds picks"],
       ["rack", "Picks land on your rack"],
       ["react", "You save, dismiss, buy, or add pieces, with reasons"],
-      ["reads", "Your bot reads that feedback and updates your taste profile"],
-      ["better", "Better picks next time"]
+      ["reads", "Your bot reads your feedback and updates its context for better picks next time"]
     ];
     var flow = h("div", { id: "about-flow", class: "about-flow" });
     var hidden = h("ol", { class: "sr" });
     steps.forEach(function (step) { hidden.appendChild(h("li", { text: step[1] })); });
-    hidden.appendChild(h("li", { text: "The arrow loops back to your bot finding picks. Learns from you." }));
+    hidden.appendChild(h("li", { text: "The arrow loops back to your bot getting context. Learns from you." }));
     flow.appendChild(hidden);
     var desk = h("div", {
       class: "about-loop-stage about-loop-desk",
       role: "img",
-      "aria-label": "How Muse learns. You sign in and connect your bot. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot reads that feedback and updates your taste profile. Better picks next time, then the arrow returns to your bot finding picks."
+      "aria-label": "How Muse learns. Connect a shopping bot. Your bot gets context. Your bot finds picks. Picks land on your rack. You save, dismiss, buy, or add pieces, with reasons. Your bot reads your feedback and updates its context for better picks next time, then the arrow returns to your bot getting context."
     });
     var deskArrows = loopArrowSvg("about-loop-arrows about-loop-return-layer", "0 0 520 360", "M 40 180 V 24 H 250 V 70", "about-loop-head-desk", true);
-    ["sign-finds", "finds-rack", "rack-react", "react-reads", "reads-better"].forEach(function (name) {
+    ["connect-context", "context-finds", "finds-rack", "rack-react", "react-reads"].forEach(function (name) {
       deskArrows.appendChild(straightPath(name, "about-loop-head-desk"));
     });
     desk.appendChild(deskArrows);
-    ["sign", "finds", "rack", "react", "reads", "better"].forEach(function (key) {
+    ["connect", "context", "finds", "rack", "react", "reads"].forEach(function (key) {
       desk.appendChild(loopNode(steps.filter(function (item) { return item[0] === key; })[0]));
     });
     desk.appendChild(h("p", { class: "about-loop-core", text: "Learns from you" }));
@@ -6194,16 +6194,16 @@
     if (desk && getComputedStyle(desk).display !== "none") {
       var layer = desk.querySelector(".about-loop-return-layer");
       var box = desk.getBoundingClientRect();
-      var finds = loopIconBox(desk, "finds");
-      var better = loopIconBox(desk, "better");
-      if (layer && finds && better && box.width > 40 && box.height > 40) {
+      var context = loopIconBox(desk, "context");
+      var reads = loopIconBox(desk, "reads");
+      if (layer && context && reads && box.width > 40 && box.height > 40) {
         layer.setAttribute("viewBox", "0 0 " + box.width + " " + box.height);
         [
-          ["sign", "finds"],
+          ["connect", "context"],
+          ["context", "finds"],
           ["finds", "rack"],
           ["rack", "react"],
-          ["react", "reads"],
-          ["reads", "better"]
+          ["react", "reads"]
         ].forEach(function (pair) {
           var fromIcon = loopIconBox(desk, pair[0]);
           var toIcon = loopIconBox(desk, pair[1]);
@@ -6221,24 +6221,24 @@
             path.setAttribute("d", pointArrow(from.x + dir * 24, from.y, to.x - dir * 24, to.y));
           }
         });
-        var findsPoint = iconPoint(finds, box);
-        var betterPoint = iconPoint(better, box);
+        var contextPoint = iconPoint(context, box);
+        var readsPoint = iconPoint(reads, box);
         var left = 10;
         var top = 8;
         var r = 16;
-        var stem = betterPoint.y - 22;
+        var stem = readsPoint.y - 22;
         var path = layer.querySelector(".about-loop-return");
-        if (path && betterPoint.x > left + r * 2 && findsPoint.x > left + r * 2 && stem - r > top + r) {
+        if (path && readsPoint.x > left + r * 2 && contextPoint.x > left + r * 2 && stem - r > top + r) {
           path.setAttribute("d", [
-            "M", betterPoint.x, betterPoint.y - 20,
+            "M", readsPoint.x, readsPoint.y - 20,
             "V", stem,
             "H", left + r,
             "A", r, r, 0, 0, 1, left, stem - r,
             "V", top + r,
             "A", r, r, 0, 0, 1, left + r, top,
-            "H", findsPoint.x - r,
-            "A", r, r, 0, 0, 1, findsPoint.x, top + r,
-            "V", Math.max(top + r + 8, findsPoint.y - 22)
+            "H", contextPoint.x - r,
+            "A", r, r, 0, 0, 1, contextPoint.x, top + r,
+            "V", Math.max(top + r + 8, contextPoint.y - 22)
           ].join(" "));
         }
       }
@@ -6246,15 +6246,15 @@
     var phone = document.querySelector(".about-loop-phone");
     if (phone && getComputedStyle(phone).display !== "none") {
       var rail = phone.querySelector(".about-loop-phone-arrows");
-      var findsPhone = loopIconBox(phone, "finds");
-      var betterPhone = loopIconBox(phone, "better");
+      var contextPhone = loopIconBox(phone, "context");
+      var readsPhone = loopIconBox(phone, "reads");
       var phoneBox = phone.getBoundingClientRect();
-      if (rail && findsPhone && betterPhone && phoneBox.width > 40 && phoneBox.height > 40) {
+      if (rail && contextPhone && readsPhone && phoneBox.width > 40 && phoneBox.height > 40) {
         rail.setAttribute("viewBox", "0 0 " + phoneBox.width + " " + phoneBox.height);
-        var xStart = betterPhone.left - phoneBox.left - 2;
-        var yStart = betterPhone.top + betterPhone.height / 2 - phoneBox.top;
-        var xEnd = findsPhone.left - phoneBox.left - 6;
-        var yEnd = findsPhone.top + findsPhone.height / 2 - phoneBox.top;
+        var xStart = readsPhone.left - phoneBox.left - 2;
+        var yStart = readsPhone.top + readsPhone.height / 2 - phoneBox.top;
+        var xEnd = contextPhone.left - phoneBox.left - 6;
+        var yEnd = contextPhone.top + contextPhone.height / 2 - phoneBox.top;
         var phonePath = rail.querySelector(".about-loop-return");
         if (phonePath && yStart > yEnd + 24 && xStart > 16 && xEnd > 16) {
           phonePath.setAttribute("d", "M " + xStart + " " + yStart + " C 6 " + yStart + " 6 " + yEnd + " " + xEnd + " " + yEnd);

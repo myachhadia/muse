@@ -1229,9 +1229,9 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) 28px minmax(0, 1fr);
   grid-template-areas:
-    "sign . finds . rack"
+    "connect . context . finds"
     ". . core . ."
-    "better . reads . react";
+    "reads . react . rack";
   grid-template-rows: auto 40px auto;
   height: auto;
   padding: 40px 4px 4px 44px;
@@ -1265,12 +1265,12 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   text-align: center;
 }
 .about-loop-desk .about-loop-node { position: relative; width: 100%; transform: none; }
-.about-loop-desk [data-loop="sign"] { grid-area: sign; }
+.about-loop-desk [data-loop="connect"] { grid-area: connect; }
+.about-loop-desk [data-loop="context"] { grid-area: context; }
 .about-loop-desk [data-loop="finds"] { grid-area: finds; }
 .about-loop-desk [data-loop="rack"] { grid-area: rack; }
 .about-loop-desk [data-loop="react"] { grid-area: react; }
 .about-loop-desk [data-loop="reads"] { grid-area: reads; }
-.about-loop-desk [data-loop="better"] { grid-area: better; }
 .about-loop-icon {
   display: inline-flex;
   align-items: center;
