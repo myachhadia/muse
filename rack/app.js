@@ -3341,7 +3341,7 @@
     utils.append(
       h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", text: "About" }),
       h("button", { type: "button", class: "texty", "data-action": "add-piece", text: "Add a piece" }),
-      h("button", { type: "button", class: "texty", "data-action": "open-account", text: accountLabel() }),
+      accountNavButton(),
       h("button", {
         type: "button",
         class: "menu-btn",
@@ -3529,8 +3529,7 @@
     placeNavCount(closetCount, String(pageTotals.account ? Math.max(Object.keys(closetMap()).length, pageTotals.closet) : Object.keys(closetMap()).length));
     var bag = document.getElementById("bag-count");
     if (bag) bag.textContent = String(state.bag.length);
-    var accountBtn = document.querySelector("[data-action='open-account']");
-    if (accountBtn) accountBtn.textContent = accountLabel();
+    paintAccountButton(document.querySelector("[data-action='open-account']"));
     var catNav = document.getElementById("cat-nav");
     if (catNav) catNav.hidden = currentView !== "discover";
     syncCatFilter();
@@ -6379,9 +6378,17 @@
           ORDER = [];
           recommendationPieces = [];
           render();
+          check("account-signed-out", document.querySelector("[data-action='open-account']").textContent === "Sign in" && !document.querySelector(".account-nav"));
           window.__signedNow = true;
           render();
-          check("sign-in-hides-card", !document.getElementById("account").open && document.getElementById("rack-loading").textContent === "Loading your rack" && document.querySelectorAll(".rack-skeleton").length === 4 && document.querySelector("[data-action='open-account']").textContent === "Account" && document.getElementById("count").textContent === "" && document.getElementById("saved-count").classList.contains("count-hold") && document.getElementById("closet-count").classList.contains("count-hold"));
+          var accountNav = document.querySelector("[data-action='open-account']");
+          check("sign-in-hides-card", !document.getElementById("account").open && document.getElementById("rack-loading").textContent === "Loading your rack" && document.querySelectorAll(".rack-skeleton").length === 4 && accountNav.textContent === "Y" && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav") && accountNav.getBoundingClientRect().height === 44 && document.getElementById("count").textContent === "" && document.getElementById("saved-count").classList.contains("count-hold") && document.getElementById("closet-count").classList.contains("count-hold"));
+          personName = "Mya";
+          render();
+          accountNav = document.querySelector("[data-action='open-account']");
+          check("account-initial", accountNav.textContent === "M" && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav"));
+          personName = "";
+          render();
           sessionStorage.setItem("muse.account.session.v1", JSON.stringify({ accessToken: "t", refreshToken: "r", userId: "11111111-1111-4111-8111-111111111111", email: "you@example.com", expiresAt: Date.now() + 3600000 }));
           peekedSession = readStoredSession();
           check("stored-session", !!peekedSession && accountLabel() === "Account");
@@ -6452,10 +6459,49 @@
     return window.__museSessionApi || null;
   }
 
-  function accountLabel() {
+  function accountSession() {
     var api = accountApi();
-    if ((api && api.session()) || peekedSession) return "Account";
-    return "Sign in";
+    var live = api && api.session && api.session();
+    return live || peekedSession || null;
+  }
+
+  function accountSignedIn() {
+    return !!accountSession();
+  }
+
+  function accountLabel() {
+    return accountSignedIn() ? "Account" : "Sign in";
+  }
+
+  function accountInitial() {
+    var name = shownFirstName();
+    var session = accountSession();
+    if (!name && session && session.firstName) {
+      var clean = window.MuseAccount && window.MuseAccount.cleanFirstName;
+      name = clean ? clean(session.firstName) : String(session.firstName).replace(/\s+/g, " ").trim();
+    }
+    if (name) return name.slice(0, 1).toUpperCase();
+    var email = session && session.email ? String(session.email).trim() : "";
+    return email ? email.slice(0, 1).toUpperCase() : "";
+  }
+
+  function accountNavButton() {
+    var btn = h("button", { type: "button", "data-action": "open-account" });
+    paintAccountButton(btn);
+    return btn;
+  }
+
+  function paintAccountButton(btn) {
+    if (!btn) return;
+    if (!accountSignedIn()) {
+      btn.className = "texty";
+      btn.textContent = "Sign in";
+      btn.removeAttribute("aria-label");
+      return;
+    }
+    btn.className = "account-nav";
+    btn.textContent = accountInitial();
+    btn.setAttribute("aria-label", "Account");
   }
 
   function readStoredSession() {
