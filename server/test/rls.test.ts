@@ -7,6 +7,7 @@ const migration = readFileSync(new URL("../../supabase/migrations/20261120120000
 const recommendations = readFileSync(new URL("../../supabase/migrations/20261120143000_bot_recommendations.sql", import.meta.url), "utf8");
 const dailyCaps = readFileSync(new URL("../../supabase/migrations/20261122120000_daily_caps.sql", import.meta.url), "utf8");
 const dailyCapsGenerous = readFileSync(new URL("../../supabase/migrations/20261123050000_daily_caps_generous.sql", import.meta.url), "utf8");
+const boundedReads = readFileSync(new URL("../../supabase/migrations/20261123070000_bounded_reads.sql", import.meta.url), "utf8");
 const feedbackReads = readFileSync(new URL("../../supabase/migrations/20261122200000_feedback_reads.sql", import.meta.url), "utf8");
 const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000_item_image_urls.sql", import.meta.url), "utf8");
 const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122230000_feedback_context.sql", import.meta.url), "utf8");
@@ -45,6 +46,11 @@ describe("migration text", () => {
     assert.match(dailyCapsGenerous, /create policy scan_webhooks_owner on public\.scan_webhooks[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
     assert.match(dailyCapsGenerous, /key_ciphertext/);
     assert.doesNotMatch(dailyCapsGenerous, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.match(boundedReads, /p_call_limit integer/);
+    assert.match(boundedReads, /p_item_limit > 60/);
+    assert.match(boundedReads, /tool_calls between 0 and 2000/);
+    assert.match(boundedReads, /recommendation_items between 0 and 60/);
+    assert.doesNotMatch(boundedReads, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /using\s*\(\s*true\s*\)/i);
     assert.match(feedbackReads, /agent_read_at timestamptz/);
@@ -152,6 +158,7 @@ describe("row level security in postgres", () => {
     await db.exec(recommendations);
     await db.exec(dailyCaps);
     await db.exec(dailyCapsGenerous);
+    await db.exec(boundedReads);
     await db.exec(`
       grant authenticated to current_user;
       grant anon to current_user;
@@ -184,6 +191,15 @@ describe("row level security in postgres", () => {
     assert.deepEqual(stillA, [{ tool_calls: 2, recommendation_items: 40 }]);
     const hidden = await asUser(db, USER_B, "select tool_calls, recommendation_items from public.usage_daily");
     assert.deepEqual(hidden, [{ tool_calls: 250, recommendation_items: 0 }]);
+    const paced = quotaOf((await asUser(db, USER_B, "select public.consume_daily_quota(1, 20, 80, 60) as quota"))[0]);
+    assert.equal(paced.allowed, false);
+    assert.equal(paced.tool_calls, 250);
+    const roomy = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 20, 80, 60) as quota"))[0]);
+    assert.equal(roomy.allowed, true);
+    assert.equal(roomy.recommendation_items, 60);
+    const overPaced = quotaOf((await asUser(db, USER_A, "select public.consume_daily_quota(1, 1, 80, 60) as quota"))[0]);
+    assert.equal(overPaced.allowed, false);
+    assert.equal(overPaced.recommendation_items, 60);
     await assert.rejects(() => asUser(db, USER_A, "update public.usage_daily set tool_calls = 0"));
     await assert.rejects(() => db.exec("set role anon; select public.consume_daily_quota(1, 0)"));
     await db.exec("reset role");

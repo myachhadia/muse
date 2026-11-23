@@ -791,7 +791,7 @@ test("restore drops a stored password", () => {
   assert.equal(storage.getItem(account.storageKey), null);
 });
 
-test("list state pages items until the range is complete", async () => {
+test("list state returns one page and listPage returns the next", async () => {
   const storage = memoryStorage();
   let itemCalls = 0;
   const fetchImpl = async (url) => {
@@ -828,8 +828,14 @@ test("list state pages items until the range is complete", async () => {
   }, { fetch: fetchImpl, storage });
   await api.signIn("muse@example.com", PASSWORD);
   const state = await api.listState();
-  assert.equal(state.items.length, 2);
-  assert.deepEqual(state.items.map((item) => item.title), ["One", "Two"]);
+  assert.equal(state.items.length, 1);
+  assert.equal(state.items[0].title, "One");
+  assert.equal(state.items_total, 2);
+  assert.equal(itemCalls, 1);
+  const more = await api.listPage("items", 60);
+  assert.equal(more.items.length, 1);
+  assert.equal(more.items[0].title, "Two");
+  assert.equal(more.total, 2);
   assert.equal(itemCalls, 2);
 });
 

@@ -526,6 +526,37 @@
       });
     }
 
+    var PAGE = 60;
+    var EVENT_PAGE = 100;
+
+    function bounded(path, limit, offset) {
+      var sep = path.indexOf("?") === -1 ? "?" : "&";
+      return rest(path + sep + "limit=" + limit + "&offset=" + (offset || 0), { prefer: "count=exact", withRange: true }).then(function (result) {
+        var rows = result && result.rows ? result.rows : [];
+        var totalMatch = /\/(\d+)$/.exec((result && result.range) || "");
+        return { rows: rows, total: totalMatch ? Number(totalMatch[1]) : rows.length };
+      });
+    }
+
+    function itemPage(offset) {
+      return bounded("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc", PAGE, offset).catch(function () {
+        return bounded("items?select=" + ITEM_SELECT + "&order=created_at.desc", PAGE, offset);
+      });
+    }
+
+    function itemsByIds(ids) {
+      if (!ids.length) return Promise.resolve([]);
+      return rest("items?select=" + ITEM_SELECT_IMAGES + "&id=in.(" + ids.join(",") + ")").then(function (rows) {
+        return rows || [];
+      }, function () {
+        return rest("items?select=" + ITEM_SELECT + "&id=in.(" + ids.join(",") + ")").then(function (rows) {
+          return rows || [];
+        }, function () {
+          return [];
+        });
+      });
+    }
+
     function listAll(path) {
       var pageSize = 1000;
       var offset = 0;
@@ -949,29 +980,45 @@
           };
         });
       },
-      listState: function () {
-        function items() {
-          return listAll("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc").catch(function () {
-            return listAll("items?select=" + ITEM_SELECT + "&order=created_at.desc");
+      listPage: function (kind, offset) {
+        if (kind === "closet") {
+          return bounded("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc", PAGE, offset).then(function (page) {
+            var ids = page.rows.map(function (row) { return row.item_id; }).filter(Boolean);
+            return itemsByIds(ids).then(function (rows) {
+              return { closet: page.rows, items: rows.map(toItem), total: page.total };
+            });
           });
         }
+        if (kind === "saves") {
+          return bounded("saves?select=item_id,created_at&order=created_at.desc", PAGE, offset).then(function (page) {
+            var ids = page.rows.map(function (row) { return row.item_id; }).filter(Boolean);
+            return itemsByIds(ids).then(function (rows) {
+              return { items: rows.map(toItem), saves: page.rows, total: page.total };
+            });
+          });
+        }
+        return itemPage(offset).then(function (page) {
+          return { items: page.rows.map(toItem), total: page.total };
+        });
+      },
+      listState: function () {
         function events() {
-          return rest("feedback_events?select=" + EVENT_SELECT_READS + "&order=created_at.asc").then(function (rows) {
-            return { rows: rows || [], reads: true };
+          return bounded("feedback_events?select=" + EVENT_SELECT_READS + "&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
+            return { rows: page.rows, reads: true };
           }, function () {
-            return rest("feedback_events?select=" + EVENT_SELECT + "&order=created_at.asc").then(function (rows) {
-              return { rows: rows || [], reads: false };
+            return bounded("feedback_events?select=" + EVENT_SELECT + "&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
+              return { rows: page.rows, reads: false };
             }, function () {
               return { rows: [], reads: false };
             });
           });
         }
         return Promise.all([
-          items(),
-          rest("saves?select=item_id,created_at"),
-          rest("dismissals?select=id,item_id,reason,created_at"),
-          rest("purchase_records?select=id,item_id,note,recorded_at,kind&order=recorded_at.desc"),
-          rest("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc"),
+          itemPage(0),
+          bounded("saves?select=item_id,created_at&order=created_at.desc", PAGE, 0),
+          bounded("dismissals?select=id,item_id,reason,created_at&order=created_at.desc", PAGE, 0),
+          bounded("purchase_records?select=id,item_id,note,recorded_at,kind&order=recorded_at.desc", PAGE, 0),
+          bounded("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc", PAGE, 0),
           events(),
           rest("profiles?select=taste_summary,updated_at").then(function (rows) {
             return rows || [];
@@ -989,15 +1036,27 @@
             return null;
           })
         ]).then(function (rows) {
+          var itemPack = rows[0] || { rows: [], total: 0 };
+          var savePack = rows[1] || { rows: [], total: 0 };
+          var dismissalPack = rows[2] || { rows: [], total: 0 };
+          var purchasePack = rows[3] || { rows: [], total: 0 };
+          var closetPack = rows[4] || { rows: [], total: 0 };
+          var have = {};
+          (itemPack.rows || []).forEach(function (row) { if (row && row.id) have[row.id] = true; });
+          var missing = (savePack.rows || []).map(function (row) { return row.item_id; }).filter(function (id) { return id && !have[id]; });
+          return itemsByIds(missing).then(function (extra) {
           var profile = rows[6] && rows[6][0];
           var eventPack = rows[5] || { rows: [], reads: false };
           var batch = eventPack.reads === true ? (rows[7] && rows[7][0]) || null : null;
           return {
-            items: (rows[0] || []).map(toItem),
-            saves: rows[1] || [],
-            dismissals: rows[2] || [],
-            purchases: rows[3] || [],
-            closet: rows[4] || [],
+            items: (itemPack.rows || []).concat(extra).map(toItem),
+            items_total: itemPack.total,
+            saves: savePack.rows || [],
+            saves_total: savePack.total,
+            dismissals: dismissalPack.rows || [],
+            purchases: purchasePack.rows || [],
+            closet: closetPack.rows || [],
+            closet_total: closetPack.total,
             taste_summary: profile && typeof profile.taste_summary === "string" ? profile.taste_summary : "",
             style_reads: eventPack.reads === true,
             learning_batch: batch,
@@ -1015,6 +1074,7 @@
               };
             })
           };
+          });
         });
       }
     };

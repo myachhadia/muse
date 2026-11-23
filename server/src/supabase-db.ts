@@ -153,7 +153,12 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
     }
   }
 
-  function one<T>(rows: T[]): T {
+  function parseTotal(range: string | null): number {
+  const match = /\/(\d+)$/.exec(range ?? "");
+  return match ? Number(match[1]) : 0;
+}
+
+function one<T>(rows: T[]): T {
     const row = rows[0];
     if (!row) throw new QueryError(502, "empty_result");
     return row;
@@ -212,6 +217,65 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
         const rows = await listAll<ItemRow>(`items?select=${plain}&order=created_at.desc`);
         return rows.map(toItem);
       }
+    },
+    async listActiveItems(limit) {
+      const now = new Date().toISOString();
+      const filter = `or=(source.eq.user,and(source.eq.bot,or(expires_at.is.null,expires_at.gt.${encodeURIComponent(now)})))`;
+      const page = await restPage<ItemRow>(
+        `items?select=${itemSelect}&${filter}&order=created_at.desc&limit=${limit}`,
+        { prefer: "count=exact" },
+      );
+      const ids = page.rows.map((row) => row.id);
+      const dismissed = ids.length
+        ? await rest<{ item_id: string }[]>(`dismissals?select=item_id&item_id=in.(${ids.join(",")})`)
+        : [];
+      const dismissedIds = new Set(dismissed.map((row) => row.item_id));
+      const dismissalCount = parseTotal(
+        (await restPage<{ item_id: string }>("dismissals?select=item_id&limit=1", { prefer: "count=exact" })).range,
+      );
+      const activeCount = parseTotal(page.range);
+      return {
+        items: page.rows.filter((row) => !dismissedIds.has(row.id)).map(toItem),
+        totalActive: Math.max(0, activeCount - dismissalCount),
+      };
+    },
+    async findItemsByIds(ids) {
+      const unique = [...new Set(ids)].slice(0, 100);
+      if (!unique.length) return [];
+      const rows = await rest<ItemRow[]>(`items?select=${itemSelect}&id=in.(${unique.join(",")})`);
+      return rows.map(toItem);
+    },
+    async countBotItems() {
+      const page = await restPage<{ id: string }>("items?select=id&source=eq.bot&limit=1", { prefer: "count=exact" });
+      return parseTotal(page.range);
+    },
+    async listPrunableDismissed(limit) {
+      const bounded = Math.min(Math.max(limit, 0), 100);
+      if (!bounded) return [];
+      const dismissals = await rest<{ item_id: string }[]>(
+        `dismissals?select=item_id&order=created_at.asc&limit=${bounded}`,
+      );
+      const ids = dismissals.map((row) => row.item_id);
+      if (!ids.length) return [];
+      const list = ids.join(",");
+      const [items, saves, closet] = await Promise.all([
+        rest<{ id: string }[]>(`items?select=id&source=eq.bot&id=in.(${list})`),
+        rest<{ item_id: string }[]>(`saves?select=item_id&item_id=in.(${list})`),
+        rest<{ item_id: string | null }[]>(`closet_items?select=item_id&item_id=in.(${list})`),
+      ]);
+      const bot = new Set(items.map((row) => row.id));
+      const saved = new Set(saves.map((row) => row.item_id));
+      const kept = new Set(closet.map((row) => row.item_id).filter((id): id is string => Boolean(id)));
+      return ids.filter((id) => bot.has(id) && !saved.has(id) && !kept.has(id));
+    },
+    async deleteItems(ids) {
+      const unique = [...new Set(ids)].slice(0, 100);
+      if (!unique.length) return 0;
+      const rows = await rest<{ id: string }[]>(`items?id=in.(${unique.join(",")})`, {
+        method: "DELETE",
+        prefer: "return=representation",
+      });
+      return rows.length;
     },
     async findItemById(id) {
       const rows = await rest<ItemRow[]>(`items?select=${itemSelect}&id=eq.${encodeURIComponent(id)}`);
@@ -329,6 +393,20 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
     listSaves() {
       return rest<{ item_id: string; created_at: string }[]>("saves?select=item_id,created_at");
     },
+    async listSavesFor(ids) {
+      const unique = [...new Set(ids)].slice(0, 120);
+      if (!unique.length) return [];
+      return rest<{ item_id: string; created_at: string }[]>(
+        `saves?select=item_id,created_at&item_id=in.(${unique.join(",")})`,
+      );
+    },
+    async listSavedPage(offset, limit) {
+      const page = await restPage<{ item_id: string; created_at: string }>(
+        `saves?select=item_id,created_at&order=created_at.desc&limit=${limit}&offset=${offset}`,
+        { prefer: "count=exact" },
+      );
+      return { rows: page.rows, total: parseTotal(page.range) || page.rows.length };
+    },
     async insertSave(itemId) {
       try {
         await rest("saves", { body: { item_id: itemId }, prefer: "return=minimal" });
@@ -376,6 +454,13 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
         "closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc",
       );
     },
+    async listClosetPage(offset, limit) {
+      const page = await restPage<ClosetItem>(
+        `closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc&limit=${limit}&offset=${offset}`,
+        { prefer: "count=exact" },
+      );
+      return { items: page.rows, total: parseTotal(page.range) || page.rows.length };
+    },
     async insertCloset(input) {
       return one(
         await rest<ClosetItem[]>("closet_items", {
@@ -400,6 +485,8 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
         body: {
           p_tool_calls: input.toolCalls,
           p_recommendation_items: input.recommendationItems,
+          p_call_limit: input.callLimit,
+          p_item_limit: input.itemLimit,
         },
       });
       return {

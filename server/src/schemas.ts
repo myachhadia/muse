@@ -147,7 +147,7 @@ export const closetItemSchema = z.object({
 });
 
 export const storefrontSchema = z.object({
-  limit: z.number().int().min(1).optional(),
+  limit: z.number().int().min(1).max(120).optional(),
 });
 
 export type SaveItemInput = z.infer<typeof saveItemSchema>;

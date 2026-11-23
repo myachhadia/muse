@@ -2273,7 +2273,10 @@
     var crumb = breadcrumbNode();
     if (crumb) wrap.appendChild(crumb);
     var tools = h("div", { class: "toolbar" });
-    var count = h("p", { class: "count", id: "count", text: rackLoading ? "" : (list.length + " of " + ORDER.length) });
+    var countTotal = ORDER.length;
+    if (pageTotals.account && currentView === "discover" && pageTotals.items) countTotal = pageTotals.items;
+    if (pageTotals.account && currentView === "saved" && pageTotals.saves) countTotal = pageTotals.saves;
+    var count = h("p", { class: "count", id: "count", text: rackLoading ? "" : (list.length + " of " + countTotal) });
     if (rackLoading) count.setAttribute("aria-hidden", "true");
     tools.appendChild(count);
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
@@ -2327,7 +2330,23 @@
       list.forEach(function (p) { grid.appendChild(card(p)); });
     }
     wrap.appendChild(grid);
+    var more = moreKind();
+    if (more && currentView !== "closet") {
+      wrap.appendChild(h("div", { class: "load-more-row" }, [
+        h("button", { type: "button", class: "btn-secondary", id: "load-more", "data-action": "load-more", "data-kind": more, text: "Load more" })
+      ]));
+    }
     return wrap;
+  }
+
+  var pageTotals = { account: false, items: 0, itemsLoaded: 0, saves: 0, savesLoaded: 0, closet: 0, closetLoaded: 0 };
+
+  function moreKind() {
+    if (!pageTotals.account) return "";
+    if (currentView === "discover" && pageTotals.itemsLoaded < pageTotals.items) return "items";
+    if (currentView === "saved" && pageTotals.savesLoaded < pageTotals.saves) return "saves";
+    if (currentView === "closet" && pageTotals.closetLoaded < pageTotals.closet) return "closet";
+    return "";
   }
 
   function viewTitle(view) {
@@ -2898,6 +2917,11 @@
       if (!shown.length) grid.appendChild(h("p", { id: "closet-empty", text: "Nothing matches these filters." }));
       else shown.forEach(function (row) { grid.appendChild(closetCard(row)); });
       wrap.appendChild(grid);
+      if (moreKind() === "closet") {
+        wrap.appendChild(h("div", { class: "load-more-row" }, [
+          h("button", { type: "button", class: "btn-secondary", id: "load-more", "data-action": "load-more", "data-kind": "closet", text: "Load more" })
+        ]));
+      }
     }
     var owned = ORDER.map(byId).filter(function (piece) {
       return piece && piece.relationship === "user_owned" && !inCloset(piece.id) && !isPurchased(piece.id);
@@ -3406,8 +3430,8 @@
         node.removeAttribute("aria-hidden");
       }
     }
-    placeNavCount(saved, String(Object.keys(state.saved).length));
-    placeNavCount(closetCount, String(Object.keys(closetMap()).length));
+    placeNavCount(saved, String(pageTotals.account ? Math.max(Object.keys(state.saved).length, pageTotals.saves) : Object.keys(state.saved).length));
+    placeNavCount(closetCount, String(pageTotals.account ? Math.max(Object.keys(closetMap()).length, pageTotals.closet) : Object.keys(closetMap()).length));
     var bag = document.getElementById("bag-count");
     if (bag) bag.textContent = String(state.bag.length);
     var accountBtn = document.querySelector("[data-action='open-account']");
@@ -4155,6 +4179,8 @@
       openZoom(t);
     } else if (action === "close-zoom") {
       document.getElementById("zoom").close();
+    } else if (action === "load-more") {
+      loadMore(t.getAttribute("data-kind") || "");
     } else if (action === "open-filters") {
       openFilters(t);
     } else if (action === "close-filters") {
@@ -4163,8 +4189,9 @@
       var savedPiece = byId(id);
       if (!savedPiece) return;
       if (state.saved[id]) {
-        remember("Removed save " + savedPiece.name);
-        delete state.saved[id];
+      remember("Removed save " + savedPiece.name);
+      delete state.saved[id];
+      if (pageTotals.account && pageTotals.saves > 0) pageTotals.saves -= 1;
         persist();
         syncSave(id, false);
         say("Removed " + savedPiece.name + ".");
@@ -4174,6 +4201,7 @@
       }
       remember("Saved " + savedPiece.name);
       state.saved[id] = true;
+      if (pageTotals.account) pageTotals.saves += 1;
       appendFeedback(id, "save", [], "");
       syncSave(id, true);
       say("Saved " + savedPiece.name + ".");
@@ -5085,8 +5113,18 @@
       check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       var scanPrompt = document.getElementById("about-scan-prompt");
       check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1);
+      check("about-receipt-tip", aboutText.indexOf("Ask your agent to scan your email for past clothing receipts and add those pieces to your closet.") !== -1 && !!document.querySelector("#about-tips li"));
       go("#discover");
       check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
+      pageTotals.account = true;
+      pageTotals.items = 120;
+      pageTotals.itemsLoaded = 60;
+      render();
+      check("load-more", !!document.getElementById("load-more") && document.getElementById("load-more").textContent === "Load more" && document.getElementById("load-more").getAttribute("data-kind") === "items");
+      pageTotals.account = false;
+      pageTotals.items = 0;
+      pageTotals.itemsLoaded = 0;
+      render();
       var savedLocalEarly = window.MUSE_LOCAL;
       var earlyFetch = window.fetch;
       var earlyCalls = 0;
@@ -6590,6 +6628,7 @@
       "Use the Context box for something that is not about one piece: a trip, a new job, or a size change.",
       "Edit reason corrects a reason you already left.",
       "Mark Purchased so your bot learns what you actually buy. That note does not place an order.",
+      "Ask your agent to scan your email for past clothing receipts and add those pieces to your closet.",
       "Search and the category filters narrow the rack. On a phone, Filters sits in the search row.",
       "Ask your bot to save brands with add_brand, styles with add_style, and a short summary written to you with update_taste_summary. That summary is the text at the top of Style.",
       "You can ask your bot to refresh on a schedule, such as once a week. Muse does not run that schedule.",
@@ -6976,6 +7015,64 @@
     ORDER = addedPieces.map(function (piece) { return piece.id; }).concat(recommendationPieces.map(function (piece) { return piece.id; }));
   }
 
+  function appendRecommendationFeed(items) {
+    if (!window.MuseAccount || catalogFeed) return;
+    var active = window.MuseAccount.activeRecommendations(items || [], Date.now());
+    var added = (items || []).filter(function (item) { return item && item.source === "user"; });
+    active.forEach(function (item) {
+      if (byId(item.id)) return;
+      var piece = window.MuseAccount.recommendationPiece(item);
+      recommendationPieces.push(piece);
+      FACTS[piece.id] = piece;
+      ORDER.push(piece.id);
+    });
+    added.forEach(function (item) {
+      if (byId(item.id)) return;
+      var piece = window.MuseAccount.userPiece({
+        id: item.id,
+        url: item.url,
+        title: item.title,
+        price: item.price,
+        image_url: item.image_url,
+        brand_name: item.brand_name,
+        category: item.category,
+        subcategory: item.subcategory
+      });
+      addedPieces.push(piece);
+      FACTS[piece.id] = piece;
+      ORDER.push(piece.id);
+    });
+  }
+
+  function loadMore(kind) {
+    var api = accountApi();
+    if (!api || !api.listPage || !kind) return;
+    var offset = kind === "saves" ? pageTotals.savesLoaded : kind === "closet" ? pageTotals.closetLoaded : pageTotals.itemsLoaded;
+    var button = document.getElementById("load-more");
+    if (button) button.disabled = true;
+    api.listPage(kind, offset).then(function (page) {
+      if (kind === "closet") {
+        appendRecommendationFeed(page.items || []);
+        pageTotals.closetLoaded += (page.closet || []).length;
+        (page.closet || []).forEach(function (row) {
+          var id = row.item_id || "";
+          if (id && byId(id) && !inCloset(id)) appendPurchaseEvent(id, [], row.note || "", "");
+        });
+      } else {
+        appendRecommendationFeed(page.items || []);
+        (page.saves || []).forEach(function (row) {
+          if (row && row.item_id) state.saved[row.item_id] = true;
+        });
+        if (kind === "saves") pageTotals.savesLoaded += (page.saves || []).length;
+        else pageTotals.itemsLoaded += (page.items || []).length;
+      }
+      render();
+    }, function () {
+      if (button) button.disabled = false;
+      say("Couldn't load more.");
+    });
+  }
+
   function productForItem(item) {
     var found = null;
     ORDER.forEach(function (id) {
@@ -6998,6 +7095,13 @@
     applyingAccount = true;
     try {
       if (!catalogFeed) showRecommendationFeed(snapshot.items || []);
+      pageTotals.account = !catalogFeed;
+      pageTotals.items = snapshot.items_total || (snapshot.items || []).length;
+      pageTotals.itemsLoaded = (snapshot.items || []).length;
+      pageTotals.saves = snapshot.saves_total || (snapshot.saves || []).length;
+      pageTotals.savesLoaded = (snapshot.saves || []).length;
+      pageTotals.closet = snapshot.closet_total || (snapshot.closet || []).length;
+      pageTotals.closetLoaded = (snapshot.closet || []).length;
       var byItem = {};
       var latestDismiss = {};
       (snapshot.events || []).forEach(function (event) {

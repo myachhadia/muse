@@ -93,6 +93,44 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
       async listItems() {
         return data.items.filter((row) => row.userId === userId).map(stripUser);
       },
+      async listActiveItems(limit) {
+        const dismissed = new Set(data.dismissals.filter((row) => row.userId === userId).map((row) => row.item_id));
+        const now = Date.now();
+        const active = data.items
+          .filter((row) => row.userId === userId && !dismissed.has(row.id) && (row.source === "user" || !itemExpired(row.expires_at, now)))
+          .sort((left, right) => right.created_at.localeCompare(left.created_at));
+        return { items: active.slice(0, limit).map(stripUser), totalActive: active.length };
+      },
+      async findItemsByIds(ids) {
+        const want = new Set(ids);
+        return data.items.filter((row) => row.userId === userId && want.has(row.id)).map(stripUser);
+      },
+      async countBotItems() {
+        return data.items.filter((row) => row.userId === userId && row.source === "bot").length;
+      },
+      async listPrunableDismissed(limit) {
+        const saved = new Set(data.saves.filter((row) => row.userId === userId).map((row) => row.item_id));
+        const closet = new Set(
+          data.closet.filter((row) => row.userId === userId && row.item_id).map((row) => row.item_id as string),
+        );
+        const dismissed = new Set(data.dismissals.filter((row) => row.userId === userId).map((row) => row.item_id));
+        return data.items
+          .filter((row) => row.userId === userId && row.source === "bot" && dismissed.has(row.id) && !saved.has(row.id) && !closet.has(row.id))
+          .sort((left, right) => left.created_at.localeCompare(right.created_at))
+          .slice(0, limit)
+          .map((row) => row.id);
+      },
+      async deleteItems(ids) {
+        const saved = new Set(data.saves.filter((row) => row.userId === userId).map((row) => row.item_id));
+        const closet = new Set(
+          data.closet.filter((row) => row.userId === userId && row.item_id).map((row) => row.item_id as string),
+        );
+        const allowed = new Set(ids.filter((id) => !saved.has(id) && !closet.has(id)));
+        const before = data.items.length;
+        data.items = data.items.filter((row) => !(row.userId === userId && allowed.has(row.id)));
+        data.dismissals = data.dismissals.filter((row) => !(row.userId === userId && allowed.has(row.item_id)));
+        return before - data.items.length;
+      },
       async findItemById(id) {
         return stripMaybe(data.items.find((row) => row.userId === userId && row.id === id));
       },
@@ -157,7 +195,7 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           reason: input.reason,
           reasons: input.reasons,
           note: input.note,
-          created_at: new Date().toISOString(),
+          created_at: nextStamp(),
           agent_read_at: null,
         };
         data.feedback.push(row);
@@ -220,6 +258,21 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           .filter((row) => row.userId === userId)
           .map((row) => ({ item_id: row.item_id, created_at: row.created_at }));
       },
+      async listSavesFor(ids) {
+        const want = new Set(ids);
+        return data.saves
+          .filter((row) => row.userId === userId && want.has(row.item_id))
+          .map((row) => ({ item_id: row.item_id, created_at: row.created_at }));
+      },
+      async listSavedPage(offset, limit) {
+        const mine = data.saves
+          .filter((row) => row.userId === userId)
+          .sort((left, right) => right.created_at.localeCompare(left.created_at));
+        return {
+          rows: mine.slice(offset, offset + limit).map((row) => ({ item_id: row.item_id, created_at: row.created_at })),
+          total: mine.length,
+        };
+      },
       async insertSave(itemId) {
         if (!data.items.some((item) => item.userId === userId && item.id === itemId)) {
           throw new NotFoundError("Item");
@@ -271,6 +324,12 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
       async listCloset() {
         return data.closet.filter((row) => row.userId === userId).map(stripUser);
       },
+      async listClosetPage(offset, limit) {
+        const mine = data.closet
+          .filter((row) => row.userId === userId)
+          .sort((left, right) => right.created_at.localeCompare(left.created_at));
+        return { items: mine.slice(offset, offset + limit).map(stripUser), total: mine.length };
+      },
       async insertCloset(input: NewClosetItem) {
         if (input.item_id && !data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
           throw new NotFoundError("Item");
@@ -300,14 +359,16 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         const row = saved && saved.day === day ? saved : { day, toolCalls: 0, recommendationItems: 0 };
         const calls = input.toolCalls;
         const items = input.recommendationItems;
+        const callLimit = input.callLimit ?? DAILY_TOOL_CALL_LIMIT;
+        const itemLimit = input.itemLimit ?? DAILY_RECOMMENDATION_ITEM_LIMIT;
         const inRange =
           Number.isInteger(calls) &&
           Number.isInteger(items) &&
           calls >= 0 &&
           items >= 0 &&
-          calls <= DAILY_TOOL_CALL_LIMIT &&
-          items <= DAILY_RECOMMENDATION_ITEM_LIMIT;
-        if (!inRange || row.toolCalls + calls > DAILY_TOOL_CALL_LIMIT || row.recommendationItems + items > DAILY_RECOMMENDATION_ITEM_LIMIT) {
+          calls <= callLimit &&
+          items <= itemLimit;
+        if (!inRange || row.toolCalls + calls > callLimit || row.recommendationItems + items > itemLimit) {
           return { allowed: false, toolCalls: row.toolCalls, recommendationItems: row.recommendationItems };
         }
         const next = { day, toolCalls: row.toolCalls + calls, recommendationItems: row.recommendationItems + items };
@@ -385,4 +446,17 @@ function stripUser<T extends { userId: string }>(row: T): Omit<T, "userId"> {
 
 function stripMaybe<T extends { userId: string }>(row: T | undefined): Omit<T, "userId"> | null {
   return row ? stripUser(row) : null;
+}
+
+let stamp = 0;
+
+function nextStamp(): string {
+  stamp = Math.max(Date.now(), stamp + 1);
+  return new Date(stamp).toISOString();
+}
+
+function itemExpired(expiresAt: string | null, now: number): boolean {
+  if (!expiresAt) return false;
+  const time = Date.parse(expiresAt);
+  return !Number.isNaN(time) && time <= now;
 }

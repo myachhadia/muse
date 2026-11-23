@@ -12,6 +12,8 @@
     "MCP_SERVER_URL": "http://127.0.0.1:8787/mcp",
     // On after supabase/migrations/20261123050000_daily_caps_generous.sql is applied.
     "DAILY_CAPS_ENABLED": "true",
+    // Free-plan caps are divided across this many accounts. Change it and redeploy muse-mcp to rescale.
+    "EXPECTED_ACCOUNTS": "10",
     // One scan per account. The rack calls POST /scan. 600 seconds is 10 minutes.
     "SCAN_COOLDOWN_SECONDS": "600",
     // Webhook hosts the Worker will POST to. The browser never calls these.
