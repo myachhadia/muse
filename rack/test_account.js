@@ -161,6 +161,38 @@ test("sign-in sends the password only to the auth endpoint and does not store it
   assert.equal(stored.includes(PASSWORD), false);
 });
 
+test("sign-in keeps the token from the password response and listState does not call getUser", async () => {
+  const storage = memoryStorage();
+  const starts = [];
+  const backend = memoryApi();
+  const original = backend.fetchImpl;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  backend.fetchImpl = (url, init) => {
+    const target = String(url);
+    starts.push({ url: target, t: Date.now() });
+    assert.equal(target.includes("/auth/v1/user"), false);
+    if (target.includes("/rest/v1/")) return gate.then(() => original(url, init));
+    return original(url, init);
+  };
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, { fetch: backend.fetchImpl, storage });
+  await api.signIn("muse@example.com", PASSWORD);
+  assert.equal(backend.calls.filter((call) => call.url.includes("/auth/v1/user")).length, 0);
+  assert.equal(backend.calls.filter((call) => call.url.includes("/auth/v1/token")).length, 1);
+  const pending = api.listState();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const rest = starts.filter((row) => row.url.includes("/rest/v1/"));
+  assert.ok(rest.length >= 8);
+  const first = Math.min(...rest.map((row) => row.t));
+  assert.ok(rest.every((row) => row.t - first < 30));
+  release();
+  const state = await pending;
+  assert.equal(Array.isArray(state.items), true);
+});
+
 test("a refused sign-in leaves no session", async () => {
   const storage = memoryStorage();
   const api = account.create({

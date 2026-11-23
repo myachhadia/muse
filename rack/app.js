@@ -72,6 +72,8 @@
     "Save brands with add_brand and styles with add_style when I name them."
   ].join("\n");
   var accountMode = "sign-in";
+  var rackLoading = false;
+  var peekedSession = null;
   var REASONS = [
     ["color", "Color"],
     ["fit", "Fit/silhouette"],
@@ -2178,7 +2180,9 @@
     var crumb = breadcrumbNode();
     if (crumb) wrap.appendChild(crumb);
     var tools = h("div", { class: "toolbar" });
-    tools.appendChild(h("p", { class: "count", id: "count", text: list.length + " of " + ORDER.length }));
+    var count = h("p", { class: "count", id: "count", text: rackLoading ? "" : (list.length + " of " + ORDER.length) });
+    if (rackLoading) count.setAttribute("aria-hidden", "true");
+    tools.appendChild(count);
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       tools.appendChild(h("button", { type: "button", class: "texty", "data-action": "open-filters", text: filterLabel() }));
       if (latestProposalDate()) {
@@ -2215,7 +2219,12 @@
     var pills = subcategoryNode();
     if (pills) wrap.appendChild(pills);
     var grid = h("div", { class: "grid", id: "grid" });
-    if (!list.length) {
+    if (!list.length && rackLoading && currentView === "discover") {
+      grid.appendChild(h("p", { id: "rack-loading", text: "Loading your rack" }));
+      for (var skeleton = 0; skeleton < 4; skeleton += 1) {
+        grid.appendChild(h("div", { class: "rack-skeleton", "aria-hidden": "true" }));
+      }
+    } else if (!list.length) {
       var empty = h("div", { class: "empty", id: "empty" });
       empty.appendChild(h("p", { text: emptyText }));
       var filteredEmpty = !!(ui.q.trim() || activeChips().length || ui.inSize || ui.category !== "All" || ui.subcategory || ui.colors.length || ui.occasions.length || ui.relation || ui.newTonight || ui.priceMin || ui.priceMax);
@@ -2251,8 +2260,9 @@
   }
 
   function emptyCopy() {
+    if (rackLoading && currentView === "discover") return "Loading your rack";
     if (!catalogFeed && currentView === "discover" && !recommendationPieces.length && !ui.q.trim() && !activeChips().length && ui.category === "All" && !ui.inSize) {
-      if (isHosted() && !signedIn()) return "Sign in to see your rack.";
+      if (isHosted() && !signedIn() && !peekedSession) return "Sign in to see your rack.";
       return "Nothing from your bot yet.";
     }
     if (ui.inSize) {
@@ -3291,9 +3301,20 @@
       else btn.removeAttribute("aria-current");
     });
     var saved = document.getElementById("saved-count");
-    if (saved) saved.textContent = String(Object.keys(state.saved).length);
     var closetCount = document.getElementById("closet-count");
-    if (closetCount) closetCount.textContent = String(Object.keys(closetMap()).length);
+    function placeNavCount(node, value) {
+      if (!node) return;
+      node.textContent = rackLoading ? "0" : value;
+      if (rackLoading) {
+        node.classList.add("count-hold");
+        node.setAttribute("aria-hidden", "true");
+      } else {
+        node.classList.remove("count-hold");
+        node.removeAttribute("aria-hidden");
+      }
+    }
+    placeNavCount(saved, String(Object.keys(state.saved).length));
+    placeNavCount(closetCount, String(Object.keys(closetMap()).length));
     var bag = document.getElementById("bag-count");
     if (bag) bag.textContent = String(state.bag.length);
     var accountBtn = document.querySelector("[data-action='open-account']");
@@ -5979,6 +6000,42 @@
           check("scan-merge", mergedScan.length === 1 && mergedScan[0].type === "scan_request" && mergedScan[0].request_id === ev.request_id && JSON.stringify(mergedScan[0]).indexOf(secret) === -1);
           restoreScanTest();
           go("#store/discover");
+          var savedSignInApi = window.__museSessionApi;
+          window.__signedNow = false;
+          window.__museSessionApi = {
+            mode: "supabase",
+            session: function () {
+              return window.__signedNow ? { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111", firstName: "" } : null;
+            },
+            signIn: function () { return new Promise(function () {}); },
+            listState: function () { return new Promise(function () {}); }
+          };
+          accountMode = "sign-in";
+          document.getElementById("account").showModal();
+          document.getElementById("account-email").value = "you@example.com";
+          document.getElementById("account-password").value = "long-enough-password";
+          submitAccount();
+          var feedWas = catalogFeed;
+          var orderWas = ORDER.slice();
+          var recWas = recommendationPieces.slice();
+          catalogFeed = false;
+          ORDER = [];
+          recommendationPieces = [];
+          render();
+          window.__signedNow = true;
+          render();
+          check("sign-in-hides-card", !document.getElementById("account").open && document.getElementById("rack-loading").textContent === "Loading your rack" && document.querySelectorAll(".rack-skeleton").length === 4 && document.querySelector("[data-action='open-account']").textContent === "Account" && document.getElementById("count").textContent === "" && document.getElementById("saved-count").classList.contains("count-hold") && document.getElementById("closet-count").classList.contains("count-hold"));
+          sessionStorage.setItem("muse.account.session.v1", JSON.stringify({ accessToken: "t", refreshToken: "r", userId: "11111111-1111-4111-8111-111111111111", email: "you@example.com", expiresAt: Date.now() + 3600000 }));
+          peekedSession = readStoredSession();
+          check("stored-session", !!peekedSession && accountLabel() === "Account");
+          sessionStorage.removeItem("muse.account.session.v1");
+          peekedSession = null;
+          catalogFeed = feedWas;
+          ORDER = orderWas;
+          recommendationPieces = recWas;
+          rackLoading = false;
+          window.__museSessionApi = savedSignInApi;
+          go("#store/discover");
           var focusOpener = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
           focusOpener.focus();
           focusOpener.click();
@@ -6040,7 +6097,23 @@
 
   function accountLabel() {
     var api = accountApi();
-    return api && api.session() ? "Account" : "Sign in";
+    if ((api && api.session()) || peekedSession) return "Account";
+    return "Sign in";
+  }
+
+  function readStoredSession() {
+    try {
+      var raw = sessionStorage.getItem("muse.account.session.v1");
+      if (!raw) return null;
+      var stored = JSON.parse(raw);
+      if (!stored || !stored.accessToken || !stored.userId) return null;
+      if (Object.prototype.hasOwnProperty.call(stored, "password")) return null;
+      var fresh = stored.expiresAt && stored.expiresAt - Date.now() > 60000;
+      if (!fresh && !stored.refreshToken) return null;
+      return stored;
+    } catch (err) {
+      return null;
+    }
   }
 
   function signedIn() {
@@ -6784,6 +6857,7 @@
     } finally {
       applyingAccount = false;
     }
+    rackLoading = false;
     render();
   }
 
@@ -6844,6 +6918,7 @@
   }
 
   function openAccount(opener) {
+    if (rackLoading && !signedIn()) return;
     ui.accountOpener = opener || null;
     accountMode = "sign-in";
     fillAccount();
@@ -6905,26 +6980,45 @@
       name = cleaned;
     }
     document.getElementById("account-password").value = "";
+    var accountDialog = document.getElementById("account");
+    if (!creating) {
+      if (accountDialog && accountDialog.open) accountDialog.close();
+      rackLoading = true;
+      render();
+    }
     var pending = creating ? api.signUp(email, password, name) : api.signIn(email, password);
     pending.then(function (result) {
       if (creating && result && result.confirmationRequired) {
+        rackLoading = false;
         accountMode = "sign-in";
         fillAccount();
+        if (accountDialog && !accountDialog.open) accountDialog.showModal();
         error.textContent = result.message;
+        render();
         return;
       }
       accountMode = "sign-in";
       personName = (api.session() && api.session().firstName) || "";
+      peekedSession = null;
       fillAccount();
+      if (accountDialog && accountDialog.open) accountDialog.close();
+      rackLoading = true;
       render();
       say("Signed in.");
       return api.listState().then(function (snapshot) {
         applyAccountSnapshot(snapshot);
       }, function () {
+        rackLoading = false;
+        render();
+        if (accountDialog && !accountDialog.open) accountDialog.showModal();
         error.textContent = "Signed in, but couldn't load your rack.";
       });
     }).catch(function (err) {
+      rackLoading = false;
+      fillAccount();
+      if (!creating && accountDialog && !accountDialog.open) accountDialog.showModal();
       error.textContent = accountFailureText(err, creating);
+      render();
     });
   }
 
@@ -6968,6 +7062,8 @@
     accountItemIds = {};
     accountClosetIds = {};
     personName = "";
+    peekedSession = null;
+    rackLoading = false;
     ui = blankUi();
     feedbackDir = null;
     feedbackWritable = false;
@@ -7047,10 +7143,17 @@
       if (document.getElementById("account") && document.getElementById("account").open) fillAccount();
       if (api.restore()) {
         personName = (api.session() && api.session().firstName) || "";
+        peekedSession = null;
+        rackLoading = true;
+        render();
         return api.listState().then(applyAccountSnapshot, function () {
+          rackLoading = false;
           if (!api.session()) signOutAccount();
+          else render();
         });
       }
+      peekedSession = null;
+      rackLoading = false;
       render();
     }).catch(function () {});
   }
@@ -7122,6 +7225,10 @@
       render();
     });
     applyHostedChrome();
+    if (!INSTANT) {
+      peekedSession = readStoredSession();
+      rackLoading = !!peekedSession;
+    }
     render();
     var landed = document.activeElement;
     if (landed && landed.closest && landed.closest(".header-nav") && !document.documentElement.classList.contains("keyboard")) landed.blur();

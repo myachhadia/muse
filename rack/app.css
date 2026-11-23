@@ -709,7 +709,8 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   min-height: 44px;
   margin: 0;
 }
-.toolbar .count { margin: 0; flex: 1; font-size: 14px; line-height: 20px; }
+.toolbar .count { margin: 0; flex: 1; font-size: 14px; line-height: 20px; min-height: 20px; }
+.count-hold { visibility: hidden; }
 .toolbar select, .choice select, .bag-size, .demo-tools select, #dismiss-reason {
   height: 44px;
   border: 1px solid var(--rule);
@@ -784,6 +785,8 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
 .card-actions button { min-height: 44px; padding: 0 4px; font-size: 14px; line-height: 20px; color: var(--ink); }
 .empty { padding: 48px 0; max-width: 36rem; }
 .empty p { margin: 0 0 16px; }
+#rack-loading { grid-column: 1 / -1; margin: 0; }
+.rack-skeleton { background: var(--well); aspect-ratio: 4 / 5; }
 .undo-bar {
   position: fixed;
   z-index: 30;
