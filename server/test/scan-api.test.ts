@@ -234,7 +234,84 @@ describe("scan webhook endpoint", () => {
     clock += 11 * 60_000;
     status = 0;
     const thrown = await call(store, "/scan", { method: "POST", body: "{}" }, { fetch: fetchImpl, now });
-    assert.equal((await thrown.json()).status, "pending");
+    const thrownBody = await thrown.json();
+    assert.equal(thrownBody.status, "pending");
+    assert.equal(thrownBody.message, SCAN_MESSAGES.unreachable);
+    assert.equal(store.request()?.fulfilled_at, null);
+  });
+
+  it("maps each webhook status and a timeout to a scan message without logging the url or key", async () => {
+    const cases: Array<{ status?: number; errorName?: string; message: string }> = [
+      { status: 400, message: SCAN_MESSAGES.routineOff },
+      { status: 401, message: SCAN_MESSAGES.senderKey },
+      { status: 403, message: SCAN_MESSAGES.allowlist },
+      { status: 502, message: SCAN_MESSAGES.webhookFailed },
+      { errorName: "AbortError", message: SCAN_MESSAGES.unreachable },
+      { errorName: "TypeError", message: SCAN_MESSAGES.unreachable },
+    ];
+    const logs: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => {
+      logs.push(args.map((part) => String(part)).join(" "));
+    };
+    try {
+      for (const item of cases) {
+        const store = memory();
+        await store.repo.writeWebhook({
+          webhook_url: WEBHOOK,
+          ...(await encryptWebhookKey(SENDER, SECRET)),
+        });
+        const fetchImpl: typeof fetch = async () => {
+          if (item.errorName) {
+            const error = new Error("failed");
+            error.name = item.errorName;
+            throw error;
+          }
+          return new Response("secret-body", { status: item.status });
+        };
+        const response = await call(store, "/scan", { method: "POST", body: JSON.stringify({ count: 2 }) }, { fetch: fetchImpl });
+        const body = await response.json();
+        assert.equal(body.status, "pending");
+        assert.equal(body.message, item.message);
+        assert.equal(store.request()?.fulfilled_at, null);
+        assert.equal(store.request()?.count, 2);
+      }
+    } finally {
+      console.log = original;
+    }
+    const joined = logs.join("\n");
+    assert.match(joined, /"status":400/);
+    assert.match(joined, /"status":401/);
+    assert.match(joined, /"status":403/);
+    assert.match(joined, /"status":502/);
+    assert.match(joined, /"error":"AbortError"/);
+    assert.match(joined, /"error":"TypeError"/);
+    assert.equal(joined.includes(WEBHOOK), false);
+    assert.equal(joined.includes(SENDER), false);
+    assert.equal(joined.includes("secret-body"), false);
+  });
+
+  it("stores the sender key without a leading Bearer prefix", async () => {
+    const seen: string[] = [];
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      seen.push(typeof init?.body === "string" ? init.body : "");
+      return new Response("", { status: 201 });
+    };
+    const response = await handleScanRequest(
+      new Request("https://muse-mcp.example/scan-webhook", {
+        method: "PUT",
+        headers: { authorization: "Bearer good-token", origin: ORIGIN, "content-type": "application/json" },
+        body: JSON.stringify({ webhook_url: WEBHOOK, key: `Bearer ${SENDER}` }),
+      }),
+      env(),
+      { verify, fetch: fetchImpl },
+    );
+    assert.equal(response.status, 200);
+    const stored = seen.find((body) => body.includes("key_ciphertext"));
+    assert.ok(stored);
+    const parsed = JSON.parse(stored) as { key_iv: string; key_ciphertext: string };
+    assert.equal(await decryptWebhookKey(parsed, SECRET), SENDER);
+    assert.equal(stored.includes(`Bearer ${SENDER}`), false);
   });
 
   it("stops at the daily cap without writing a scan or calling the webhook", async () => {

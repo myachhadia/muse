@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { boundFetch } from "./bound-fetch.ts";
 import { dailyCapsEnabled } from "./quota.ts";
 
 export const PLATFORM_BUSY_MESSAGE = "Muse is busy today. Try again tomorrow.";
@@ -36,7 +37,7 @@ export async function consumePlatformQuota(
   if (!accessToken || !env.SUPABASE_URL || !env.SUPABASE_ANON_KEY) return true;
   let response: Response;
   try {
-    response = await fetch(new URL("/rest/v1/rpc/consume_platform_quota", env.SUPABASE_URL), {
+    response = await boundFetch()(new URL("/rest/v1/rpc/consume_platform_quota", env.SUPABASE_URL), {
       method: "POST",
       headers: {
         apikey: env.SUPABASE_ANON_KEY,

@@ -16,12 +16,22 @@ export const SCAN_MESSAGES = {
   woken: "Your bot is looking for new picks.",
   pending: "No webhook is connected. Your request is waiting until the next time your bot runs.",
   webhookFailed: "The bot did not wake. Your request is waiting until the next time your bot runs.",
+  routineOff: "Your bot's routine is off or couldn't start. Turn the routine on, then try again.",
+  senderKey: "Your bot didn't accept the sender key. Paste the URL and key from the same routine in About.",
+  allowlist: "Your bot's team blocks outside requests (IP allowlist).",
+  unreachable: "Couldn't reach your bot. Try again in a bit.",
   cooldown: "You can ask again in a few minutes.",
   cap: "You've reached today's Muse limit. Try again tomorrow.",
   unavailable: "Scan isn't available yet. Try again after the account update.",
   rejected: "Use the https webhook URL and sender key from your bot.",
   unauthorized: "Sign in, then try again.",
 } as const;
+
+interface WebhookAttempt {
+  ok: boolean;
+  status?: number;
+  errorName?: string;
+}
 
 export interface ScanEnv {
   SUPABASE_URL: string;
@@ -174,22 +184,22 @@ async function scanRoute(
   if (!webhook) {
     return json({ status: "pending", woken: false, message: SCAN_MESSAGES.pending, requested_at: requestedAt }, 200, headers);
   }
-  const woke = await postWebhook(webhook, row, env, fetchImpl);
-  if (woke) return json({ status: "woken", woken: true, message: SCAN_MESSAGES.woken, requested_at: requestedAt }, 200, headers);
-  return json({ status: "pending", woken: false, message: SCAN_MESSAGES.webhookFailed, requested_at: requestedAt }, 200, headers);
+  const attempt = await postWebhook(webhook, row, env, fetchImpl);
+  if (attempt.ok) return json({ status: "woken", woken: true, message: SCAN_MESSAGES.woken, requested_at: requestedAt }, 200, headers);
+  return json({ status: "pending", woken: false, message: webhookFailureMessage(attempt), requested_at: requestedAt }, 200, headers);
 }
 
-async function postWebhook(webhook: ScanWebhookRow, row: ScanRequestRow, env: ScanEnv, fetchImpl: typeof fetch): Promise<boolean> {
-  if (!env.WEBHOOK_ENC_KEY) return false;
+async function postWebhook(webhook: ScanWebhookRow, row: ScanRequestRow, env: ScanEnv, fetchImpl: typeof fetch): Promise<WebhookAttempt> {
+  if (!env.WEBHOOK_ENC_KEY) return { ok: false };
   let key = "";
   try {
     key = await decryptWebhookKey(webhook, env.WEBHOOK_ENC_KEY);
   } catch (error) {
-    if (error instanceof WebhookKeyError) return false;
+    if (error instanceof WebhookKeyError) return { ok: false };
     throw error;
   }
   const target = validateWebhookUrl(webhook.webhook_url, webhookHosts(env));
-  if (!target) return false;
+  if (!target) return { ok: false };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT_MS);
   try {
@@ -213,13 +223,30 @@ async function postWebhook(webhook: ScanWebhookRow, row: ScanRequestRow, env: Sc
       signal: controller.signal,
     });
     await response.body?.cancel().catch(() => undefined);
-    return response.ok;
-  } catch {
-    return false;
+    const attempt = { ok: response.ok, status: response.status };
+    logWebhook(attempt);
+    return attempt;
+  } catch (error) {
+    const attempt = { ok: false, errorName: error instanceof Error && error.name ? error.name : "Error" };
+    logWebhook(attempt);
+    return attempt;
   } finally {
     clearTimeout(timer);
     key = "";
   }
+}
+
+function webhookFailureMessage(attempt: WebhookAttempt): string {
+  if (attempt.status === 400) return SCAN_MESSAGES.routineOff;
+  if (attempt.status === 401) return SCAN_MESSAGES.senderKey;
+  if (attempt.status === 403) return SCAN_MESSAGES.allowlist;
+  if (attempt.errorName) return SCAN_MESSAGES.unreachable;
+  return SCAN_MESSAGES.webhookFailed;
+}
+
+function logWebhook(attempt: WebhookAttempt): void {
+  const detail = attempt.errorName ? { error: attempt.errorName } : { status: attempt.status };
+  console.log(JSON.stringify({ message: "scan webhook", ...detail }));
 }
 
 export function createSupabaseScanRepository(options: {
@@ -379,7 +406,8 @@ export function validateWebhookUrl(value: unknown, hosts: string[]): string | nu
 
 function validateSenderKey(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const key = value.trim();
+  let key = value.trim();
+  if (/^Bearer\s+/i.test(key)) key = key.replace(/^Bearer\s+/i, "").trim();
   if (key.length < 8 || key.length > 256) return null;
   if (/[\u0000-\u001F\u007F]/.test(key) || /\s/.test(key)) return null;
   return key;

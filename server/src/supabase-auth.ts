@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, customFetch, decodeJwt, decodeProtectedHeader, jwtVerify, type JWTPayload } from "jose";
 import { boundFetch } from "./bound-fetch.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -144,7 +144,7 @@ function jwksFor(supabaseUrl: string): ReturnType<typeof createRemoteJWKSet> {
   const key = url.toString();
   const cached = jwksCache.get(key);
   if (cached) return cached;
-  const jwks = createRemoteJWKSet(url);
+  const jwks = createRemoteJWKSet(url, { [customFetch]: boundFetch() });
   jwksCache.set(key, jwks);
   return jwks;
 }
