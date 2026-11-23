@@ -3,8 +3,26 @@ window.MUSE_PREVIEW = {
   saved: ["preview-dress", "preview-knit", "preview-skirt"],
   closet: ["preview-pants", "preview-active"],
   dismissed: {
-    "preview-crop": { reasons: ["Too cropped"], note: "The hem is too short for work." }
+    "preview-crop": { reasons: [], note: "The hem is too short for work." },
+    "preview-jacket": { reasons: [], note: "No reason given" },
+    "preview-belt": { reasons: [], note: "This note is long enough that it has to wrap inside the history row instead of running off the edge past the delete button." }
   },
+  events: [
+    {
+      event_id: "preview-evt-context",
+      action: "context",
+      note: "Going to a wedding in March",
+      at: "2026-11-23T13:00:00.000Z"
+    },
+    {
+      event_id: "preview-evt-save",
+      action: "save",
+      product_id: "preview-knit",
+      reasons: [],
+      note: "The ivory knit is quiet enough for work.",
+      at: "2026-11-23T10:30:00.000Z"
+    }
+  ],
   items: [
     {
       id: "preview-dress",

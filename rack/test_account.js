@@ -871,6 +871,37 @@ test("updateContext patches the note and rejects an empty or long note", async (
   await assert.rejects(() => api.updateContext("evt-1", "x".repeat(501)), /context/);
 });
 
+test("deleteFeedback deletes only that feedback row", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const target = new URL(url);
+    if (target.pathname === "/auth/v1/token") {
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+      });
+    }
+    calls.push({ path: target.pathname + target.search, method: (init && init.method) || "GET" });
+    return jsonResponse(200, []);
+  };
+  const api = account.create({
+    mode: "supabase",
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+    payments: "not_configured",
+    affiliate_feed: "not_configured",
+  }, { fetch: fetchImpl, storage });
+  await api.signIn("muse@example.com", PASSWORD);
+  const removed = await api.deleteFeedback("22222222-2222-4222-8222-222222222222");
+  assert.equal(removed.deleted, true);
+  assert.deepEqual(calls.filter((row) => row.method === "DELETE").map((row) => row.path), [
+    "/rest/v1/feedback_events?id=eq.22222222-2222-4222-8222-222222222222",
+  ]);
+});
+
 test("scan webhook sends the key to the worker once and listState reads the pending request", async () => {
   const storage = memoryStorage();
   const calls = [];

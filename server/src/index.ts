@@ -7,6 +7,8 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
 import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
+import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformBusyError, rememberPlatformToken } from "./platform.ts";
+import { dailyCapsEnabled } from "./quota.ts";
 import { handleScanRequest } from "./scan-api.ts";
 import { affiliateFeed, paymentProvider } from "./seams.ts";
 import { assertSupabaseConfigured, refreshSupabaseSession, type AuthProps } from "./supabase-auth.ts";
@@ -25,6 +27,8 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
     accessTokenTTL: 10 * 60,
     allowPrivateUseRedirectUris: true,
     tokenExchangeCallback: async (options) => {
+      const props = options.props as AuthProps;
+      if (props?.supabaseAccessToken) rememberPlatformToken(props.supabaseAccessToken);
       if (options.grantType !== "refresh_token") return;
       try {
         assertSupabaseConfigured(options.env);
@@ -52,6 +56,11 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
     handler: {
       async fetch(request, workerEnv, ctx) {
         if (!ctx.auth.scope.includes("muse:read")) return insufficientScope(ctx.auth, ["muse:read"]);
+        const props = ctx.props;
+        if (props?.supabaseAccessToken && dailyCapsEnabled(workerEnv.DAILY_CAPS_ENABLED)) {
+          const allowed = await consumePlatformQuota(workerEnv, props.supabaseAccessToken, { requests: 1, kvWrites: 0 });
+          if (!allowed) return busyResponse();
+        }
         if (request.method === "POST") {
           const body = await readLimitedJson(request);
           if (body === "too-big") return new Response("Payload too large", { status: 413 });
@@ -67,16 +76,28 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
   return servers;
 }
 
+function busyResponse(): Response {
+  return new Response(JSON.stringify({
+    jsonrpc: "2.0",
+    id: null,
+    error: { code: -32000, message: PLATFORM_BUSY_MESSAGE },
+  }), {
+    status: 503,
+    headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   console.log(JSON.stringify({ message: "request", method: request.method, path }));
+  const guarded = guardKvWrites(env);
   const { auth, resource } = getServers(env);
   if (path === "/scan" || path === "/scan-webhook") {
     return handleScanRequest(request, env);
   }
   if (path === "/mcp" || path.startsWith("/.well-known/oauth-protected-resource")) {
-    return resource.fetch(request, env, ctx);
+    return resource.fetch(request, guarded, ctx);
   }
   if (path === "/" && request.method === "GET") {
     return Response.json(
@@ -89,11 +110,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       { headers: { "cache-control": "no-store" } },
     );
   }
-  const oauth = auth.getOAuthApi(env);
-  if (path === "/authorize") return handleAuthorize(request, env, oauth);
-  if (path === "/login") return handleLogin(request, env);
-  if (path === "/callback") return handleCallback(request, env, oauth);
-  return auth.fetch(request, env, ctx);
+  const oauth = auth.getOAuthApi(guarded);
+  if (path === "/authorize") return handleAuthorize(request, guarded, oauth);
+  if (path === "/login") return handleLogin(request, guarded);
+  if (path === "/callback") return handleCallback(request, guarded, oauth);
+  return auth.fetch(request, guarded, ctx);
 }
 
 async function readLimitedJson(request: Request): Promise<unknown | "too-big"> {
@@ -114,6 +135,9 @@ export default {
     try {
       return await route(request, env, ctx);
     } catch (error) {
+      if (error instanceof PlatformBusyError) {
+        return new Response(PLATFORM_BUSY_MESSAGE, { status: 503, headers: { "cache-control": "no-store" } });
+      }
       if (error instanceof AuthorizationError) {
         if (error.redirectTo) return Response.redirect(error.redirectTo, 302);
         return new Response(error.description, { status: 400, headers: { "cache-control": "no-store" } });

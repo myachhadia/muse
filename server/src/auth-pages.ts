@@ -5,6 +5,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { html } from "hono/html";
 import { z } from "zod";
+import { rememberPlatformToken } from "./platform.ts";
 import { assertSupabaseConfigured, verifySupabaseAccessToken, type AuthProps } from "./supabase-auth.ts";
 
 const callbackSchema = z.object({
@@ -78,6 +79,7 @@ export async function handleCallback(request: Request, env: Env, oauth: OAuthHel
     supabaseAccessTokenExpiresAt: verified.expiresAt,
   };
   const granted = resumed.request.scope.filter((scope) => scope === "muse:read" || scope === "muse:write");
+  rememberPlatformToken(parsed.data.access_token);
   const { redirectTo } = await oauth.completeAuthorization({
     request: resumed.request,
     userId: verified.userId,

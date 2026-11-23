@@ -1,6 +1,7 @@
 -- Read-only. Last 30 UTC days of Muse's own counters.
 -- Run in the Supabase SQL editor. Do not grant this to the app.
--- Worker requests and KV writes are in the Cloudflare dashboard, not in this database.
+-- Worker requests and KV writes below come from public.platform_daily.
+-- The SQL editor can read that table. The app cannot.
 -- Estimated egress is calls times 97759, the seeded worst-case read in server/src/quota.ts.
 
 select
@@ -22,6 +23,11 @@ select
 from public.usage_daily
 where day >= (current_timestamp at time zone 'utc')::date - 30
 order by day desc, tool_calls desc;
+
+select day, worker_requests, kv_writes
+from public.platform_daily
+where day >= (current_timestamp at time zone 'utc')::date - 30
+order by day desc;
 
 select
   (select count(*) from public.items) as item_rows,

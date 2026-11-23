@@ -56,7 +56,7 @@ At the current seed:
 | 50 | 23 | 60 | 500 |
 | 100 | 11 | 60 | 500 |
 
-Tool calls do not write KV. KV writes are the OAuth code exchange and token refresh. Lengthening those tokens is what keeps KV writes down. The 700 writes/day line is a dashboard check, not a per-account counter.
+Tool calls do not write KV. KV writes are the OAuth code exchange and token refresh. Each MCP request adds one to `public.platform_daily.worker_requests`. Each of those KV writes adds one to `kv_writes`. At 70,000 requests or 700 KV writes, Muse answers `Muse is busy today. Try again tomorrow.` and does not do the work. The table is in `supabase/migrations/20261123080000_platform_daily.sql`. Authenticated users can increment today's row only. They cannot read it.
 
 ## Rescale
 

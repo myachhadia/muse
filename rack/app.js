@@ -153,6 +153,7 @@
       zoomOpener: null,
       scanOpener: null,
       undoOfferId: null,
+      deleteConfirm: "",
       closetCategory: "All",
       closetSubcategory: "",
       closetBrand: "All",
@@ -173,6 +174,7 @@
       showPurchased: false,
       feedback: {},
       feedbackEvents: [],
+      historyHidden: {},
       styleSummary: "",
       styleReadsAvailable: false,
       learningBatch: null,
@@ -243,6 +245,12 @@
     else if (name === "menu") { path("M4 7h16"); path("M4 12h16"); path("M4 17h16"); }
     else if (name === "sliders") { path("M4 8h16M4 16h16"); circ("8", "8", "1.2"); circ("15", "16", "1.2"); }
     else if (name === "bag") path("M6.5 8h11l-.8 12H7.3L6.5 8ZM9 8V7.2A3 3 0 0 1 12 4a3 3 0 0 1 3 3.2V8");
+    else if (name === "trash") {
+      path("M4 7h16");
+      path("M9 7V5h6v2");
+      path("M7 7l1 13h8l1-13");
+      path("M10 11v6M14 11v6");
+    }
     return svg;
   }
 
@@ -311,18 +319,35 @@
     return found ? found[1] : slug;
   }
 
+  function blankReason(value) {
+    var text = String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+    return !text || text === "no reason yet" || text === "no reason given";
+  }
+
+  function reasonText(parts) {
+    var seen = {};
+    var kept = [];
+    (parts || []).forEach(function (part) {
+      var text = String(part || "").replace(/\s+/g, " ").trim();
+      if (blankReason(text)) return;
+      var key = text.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      kept.push(text);
+    });
+    return kept.length ? kept.join(" · ") : "No reason yet";
+  }
+
   function dismissReasons(row) {
     if (!row) return [];
-    if (Array.isArray(row.reasons)) return row.reasons.slice();
-    if (row.reason) return [row.reason];
+    if (Array.isArray(row.reasons) && row.reasons.length) return row.reasons.slice();
+    if (Array.isArray(row.reason_chips) && row.reason_chips.length) return row.reason_chips.slice();
+    if (row.reason && !blankReason(row.reason)) return [row.reason];
     return [];
   }
 
   function dismissSummary(row) {
-    var labels = dismissReasons(row).map(reasonLabel);
-    var note = row && row.note ? row.note : "";
-    if (!labels.length && !note) return "No reason yet";
-    return (labels.join(" · ") || "No reason yet") + (note ? " · " + note : "");
+    return reasonText(dismissReasons(row).map(reasonLabel).concat([row && row.note]));
   }
 
   function isoPacific(date) {
@@ -2500,31 +2525,38 @@
     return styleReadsOn() && Array.isArray(state.accountEvents) ? state.accountEvents : (state.feedbackEvents || []);
   }
 
-  function dismissalWasRead(id) {
-    if (!styleReadsOn()) return false;
-    var latest = null;
+  function feedbackKey(ev) {
+    return ev && (ev.id || ev.event_id) ? String(ev.id || ev.event_id) : "";
+  }
+
+  function dismissHistoryEvent(id) {
+    var found = null;
     styleSignalPool().forEach(function (ev) {
-      if (!ev) return;
-      if ((ev.product_id || ev.item_id) === id && ev.action === "dismiss") latest = ev;
+      if (!ev || ev.action !== "dismiss") return;
+      if ((ev.product_id || ev.item_id) === id) found = ev;
     });
-    return !!(latest && latest.agent_read_at);
+    return found;
   }
 
   function styleRows() {
     var rows = [];
     var accountSignals = styleReadsOn() && Array.isArray(state.accountEvents);
     Object.keys(state.dismissed || {}).forEach(function (id) {
+      if (state.historyHidden && state.historyHidden[id]) return;
+      var dismissEvent = dismissHistoryEvent(id);
+      if (accountSignals && !dismissEvent) return;
+      if (signalRead(dismissEvent)) return;
       var piece = byId(id);
-      var reason = dismissSummary(state.dismissed[id]);
-      if (dismissalWasRead(id)) return;
       rows.push({
         id: id,
+        eventId: feedbackKey(dismissEvent),
+        deleteKey: id,
         kind: "Dismissed",
         title: piece && piece.name ? piece.name : "Piece",
         url: piece && piece.product_url ? piece.product_url : "",
-        reason: reason,
+        reason: dismissSummary(state.dismissed[id]),
         at: styleStamp(id, function (ev) { return ev.action === "dismiss"; }),
-        restore: true
+        editDismiss: true
       });
     });
     styleSignalPool().forEach(function (ev) {
@@ -2539,12 +2571,14 @@
         if (ev.note) parts.push(ev.note);
         rows.push({
           id: productId,
+          eventId: feedbackKey(ev),
+          deleteKey: feedbackKey(ev),
           kind: "Bought",
           title: ev.title || (bought && bought.name) || "Piece",
           url: (bought && bought.product_url) || ev.url || "",
-          reason: parts.filter(Boolean).join(". ") || "No reason given",
+          reason: reasonText(parts),
           at: ev.timestamp || ev.created_at || "",
-          restore: false
+          editDismiss: false
         });
         return;
       }
@@ -2552,13 +2586,14 @@
         if (signalRead(ev)) return;
         rows.push({
           id: "",
-          eventId: ev.id || ev.event_id || "",
+          eventId: feedbackKey(ev),
+          deleteKey: feedbackKey(ev),
           kind: "Context",
           title: "",
           url: "",
           reason: ev.note || ev.reason || "",
           at: ev.at || ev.created_at || "",
-          restore: false,
+          editDismiss: false,
           editNote: true
         });
         return;
@@ -2570,12 +2605,14 @@
         if (ev.note) saveParts.push(ev.note);
         rows.push({
           id: productId,
+          eventId: feedbackKey(ev),
+          deleteKey: feedbackKey(ev),
           kind: "Saved",
           title: (ev.product_snapshot && ev.product_snapshot.name) || (saved && saved.name) || "Piece",
           url: (saved && saved.product_url) || ev.url || "",
-          reason: saveParts.filter(Boolean).join(". "),
+          reason: reasonText(saveParts),
           at: ev.at || ev.created_at || "",
-          restore: false
+          editDismiss: false
         });
       }
     });
@@ -2585,6 +2622,64 @@
       return right - left;
     });
     return rows;
+  }
+
+  function styleDeleteControl(key) {
+    var side = h("div", { class: "style-row-side" });
+    if (!key) return side;
+    if (ui.deleteConfirm === key) {
+      var confirm = h("p", { class: "style-confirm" });
+      confirm.appendChild(document.createTextNode("Delete this?"));
+      confirm.appendChild(h("button", { type: "button", class: "texty", "data-action": "confirm-delete-feedback", "data-id": key, text: "Yes" }));
+      confirm.appendChild(h("button", { type: "button", class: "texty", "data-action": "cancel-delete-feedback", text: "Cancel" }));
+      side.appendChild(confirm);
+      return side;
+    }
+    var trash = h("button", {
+      type: "button",
+      class: "style-delete",
+      "data-action": "delete-feedback",
+      "data-id": key,
+      "aria-label": "Delete"
+    });
+    trash.appendChild(icon("trash"));
+    side.appendChild(trash);
+    return side;
+  }
+
+  function removeFeedback(match) {
+    var ids = [];
+    function keep(ev) {
+      if (!ev || !match(ev)) return true;
+      var key = feedbackKey(ev);
+      if (key) ids.push(key);
+      return false;
+    }
+    state.feedbackEvents = (state.feedbackEvents || []).filter(keep);
+    if (Array.isArray(state.accountEvents)) state.accountEvents = state.accountEvents.filter(keep);
+    var api = accountApi();
+    if (api && api.session && api.session() && api.deleteFeedback) {
+      ids.forEach(function (id) {
+        api.deleteFeedback(id).catch(function () {});
+      });
+    }
+  }
+
+  function confirmDeleteFeedback(key) {
+    ui.deleteConfirm = "";
+    if (!key) return;
+    if (!state.historyHidden) state.historyHidden = {};
+    if (state.dismissed && state.dismissed[key]) {
+      state.historyHidden[key] = true;
+      removeFeedback(function (ev) {
+        return ev.action === "dismiss" && (ev.product_id || ev.item_id) === key;
+      });
+    } else {
+      removeFeedback(function (ev) { return feedbackKey(ev) === key; });
+    }
+    persist();
+    say("Deleted.");
+    render();
   }
 
   function styleView() {
@@ -2628,11 +2723,11 @@
       if (row.editNote && row.eventId) {
         copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-context", "data-id": row.eventId, text: "Edit reason" }));
       }
-      if (row.restore) {
+      if (row.editDismiss) {
         copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "edit-dismiss", "data-id": row.id, text: "Edit reason" }));
-        copy.appendChild(h("button", { type: "button", class: "texty", "data-action": "restore", "data-id": row.id, text: "Restore" }));
       }
       line.appendChild(copy);
+      line.appendChild(styleDeleteControl(row.deleteKey));
       wrap.appendChild(line);
     });
     var learned = styleLearned();
@@ -4111,6 +4206,7 @@
     ui.closetColor = "All";
     ui.closetSort = "newest";
     ui.undoOfferId = null;
+    ui.deleteConfirm = "";
     try { localStorage.removeItem(KEY); } catch (err) { memoryMode = true; }
     if (!keepMemory) memoryMode = false;
     memoryCopy = null;
@@ -4263,13 +4359,14 @@
       document.getElementById("add-piece").close();
     } else if (action === "undo") {
       doUndo();
-    } else if (action === "restore") {
-      remember("Restored " + byId(id).name);
-      delete state.dismissed[id];
-      appendFeedback(id, "undismiss", [], "");
-      syncRestore(id);
-      say("Restored " + byId(id).name + ".");
+    } else if (action === "delete-feedback") {
+      ui.deleteConfirm = t.getAttribute("data-id") || "";
       render();
+    } else if (action === "cancel-delete-feedback") {
+      ui.deleteConfirm = "";
+      render();
+    } else if (action === "confirm-delete-feedback") {
+      confirmDeleteFeedback(t.getAttribute("data-id") || "");
     } else if (action === "ask-purchase") {
       if (!isPurchased(id)) openFeedbackSheet("purchase", id, t);
     } else if (action === "offer-undo-purchase") {
@@ -4841,7 +4938,25 @@
       var styleKinds = Array.prototype.map.call(document.querySelectorAll(".style-kind"), function (node) { return node.textContent; });
       var styleTitles = Array.prototype.map.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent; });
       var boughtLink = document.querySelector(".style-row a.style-title");
-      check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Dismissed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !!document.querySelector(".style-row [data-action='restore']") && !!boughtLink && boughtLink.getAttribute("href").indexOf("https://") === 0 && boughtLink.getAttribute("target") === "_blank");
+      check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Dismissed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !document.querySelector("[data-action='restore']") && document.querySelectorAll(".style-row [aria-label='Delete']").length === document.querySelectorAll(".style-row").length && !!boughtLink && boughtLink.getAttribute("href").indexOf("https://") === 0 && boughtLink.getAttribute("target") === "_blank");
+      var mavenKept = state.dismissed["real-maven-wideleg"];
+      state.dismissed["real-maven-wideleg"] = { reasons: [], note: "The blue is too bright." };
+      go("#style");
+      var brightRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("Maven") !== -1; })[0];
+      var brightReason = brightRow && brightRow.querySelector(".style-reason");
+      check("reason-without-placeholder", !!brightReason && brightReason.textContent === "The blue is too bright." && brightReason.textContent.indexOf("No reason yet") === -1);
+      state.dismissed["real-maven-wideleg"] = { reasons: [], note: "No reason given" };
+      go("#style");
+      var emptyRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("Maven") !== -1; })[0];
+      var emptyReason = emptyRow && emptyRow.querySelector(".style-reason");
+      check("reason-placeholder", !!emptyReason && emptyReason.textContent === "No reason yet" && emptyReason.textContent.indexOf("·") === -1);
+      state.dismissed["real-maven-wideleg"] = { reasons: [], note: "This reason is long enough that it has to wrap inside the row instead of running off the edge of the page." };
+      go("#style");
+      var wrapReason = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("wrap inside") !== -1; })[0];
+      var wrapNode = wrapReason && wrapReason.querySelector(".style-reason");
+      check("reason-wrap", !!wrapNode && wrapNode.scrollWidth <= wrapNode.clientWidth + 1);
+      state.dismissed["real-maven-wideleg"] = mavenKept;
+      go("#style");
       var alpinePiece = byId("real-alpine-vest");
       var alpineRemote = alpinePiece.remote_image;
       var alpineShots = alpinePiece.remote_images;
@@ -5734,9 +5849,25 @@
       state.purchaseApprovals = (state.purchaseApprovals || []).filter(function (row) { return row.productId !== "real-alpine-vest"; });
       state.feedbackEvents = state.feedbackEvents.filter(function (ev) { return !(ev.type === "purchase" && ev.product_id === "real-alpine-vest"); });
       persist();
-      go("#store/dismissed");
-      document.querySelector("[data-action='restore']").click();
-      check("restored", !state.dismissed["real-maven-wideleg"] && state.feedbackEvents.some(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.action === "undismiss"; }));
+      go("#style");
+      var mavenHistory = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Maven") !== -1;
+      })[0];
+      mavenHistory.querySelector("[aria-label='Delete']").click();
+      mavenHistory = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Maven") !== -1;
+      })[0];
+      check("delete-ask", !!mavenHistory && mavenHistory.querySelector(".style-confirm").textContent.indexOf("Delete this?") !== -1 && !!mavenHistory.querySelector("[data-action='confirm-delete-feedback']") && !!mavenHistory.querySelector("[data-action='cancel-delete-feedback']") && !document.querySelector("[data-action='restore']") && !!mavenHistory.querySelector("[data-action='edit-dismiss']"));
+      mavenHistory.querySelector("[data-action='cancel-delete-feedback']").click();
+      mavenHistory = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+        return row.textContent.indexOf("Maven") !== -1;
+      })[0];
+      check("delete-cancel", !document.querySelector(".style-confirm") && !!mavenHistory.querySelector("[aria-label='Delete']") && !!state.dismissed["real-maven-wideleg"]);
+      mavenHistory.querySelector("[aria-label='Delete']").click();
+      document.querySelector("[data-action='confirm-delete-feedback']").click();
+      check("feedback-deleted", !Array.prototype.some.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("Maven") !== -1; }) && !!state.dismissed["real-maven-wideleg"] && !state.feedbackEvents.some(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.action === "dismiss"; }) && !state.feedbackEvents.some(function (ev) { return ev.action === "undismiss"; }));
+      delete state.historyHidden["real-maven-wideleg"];
+      delete state.dismissed["real-maven-wideleg"];
       go("#store/discover");
       document.querySelector("[data-product='real-maven-wideleg'] [data-action='save']").click();
       document.querySelector("[data-product='real-maven-wideleg'] [data-action='love-note']").click();
@@ -7586,6 +7717,8 @@
       var row = dismissed[id] || {};
       state.dismissed[id] = { reasons: row.reasons || [], note: row.note || "" };
     });
+    state.historyHidden = {};
+    state.feedbackEvents = (preview.events || []).slice();
     state.showPurchased = true;
     (preview.closet || []).forEach(function (id) {
       if (byId(id) && !isPurchased(id)) appendPurchaseEvent(id, ["Already own similar"], "In the closet.", "");
