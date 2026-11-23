@@ -872,6 +872,18 @@
           });
         });
       },
+      deleteFeedback: function (id) {
+        if (!id) return Promise.resolve({ deleted: false });
+        return rest("feedback_events?id=eq." + encodeURIComponent(id), {
+          method: "DELETE",
+          prefer: "return=minimal"
+        }).then(function () {
+          return { deleted: true };
+        }, function (error) {
+          if (error.status === 404) return { deleted: false };
+          throw error;
+        });
+      },
       restoreItem: function (itemId) {
         if (!itemId) return Promise.reject(new Error("item"));
         return rest("dismissals?item_id=eq." + encodeURIComponent(itemId), { method: "DELETE", prefer: "return=minimal" });

@@ -6,6 +6,17 @@
 -- The table can store up to 2,000 calls and 60 items in a UTC day. The Worker
 -- sends a lower limit from EXPECTED_ACCOUNTS. Changing that limit is a redeploy,
 -- not another SQL edit. Saved pieces and closet pieces are not deleted here.
+--
+-- Creates usage_daily when an earlier file did not, so this file can be pasted
+-- on its own.
+
+create table if not exists public.usage_daily (
+  user_id uuid not null,
+  day date not null,
+  tool_calls integer not null default 0,
+  recommendation_items integer not null default 0,
+  primary key (user_id, day)
+);
 
 alter table public.usage_daily drop constraint if exists usage_daily_calls_range;
 alter table public.usage_daily drop constraint if exists usage_daily_items_range;

@@ -8,6 +8,7 @@ const recommendations = readFileSync(new URL("../../supabase/migrations/20261120
 const dailyCaps = readFileSync(new URL("../../supabase/migrations/20261122120000_daily_caps.sql", import.meta.url), "utf8");
 const dailyCapsGenerous = readFileSync(new URL("../../supabase/migrations/20261123050000_daily_caps_generous.sql", import.meta.url), "utf8");
 const boundedReads = readFileSync(new URL("../../supabase/migrations/20261123070000_bounded_reads.sql", import.meta.url), "utf8");
+const platformDaily = readFileSync(new URL("../../supabase/migrations/20261123080000_platform_daily.sql", import.meta.url), "utf8");
 const feedbackReads = readFileSync(new URL("../../supabase/migrations/20261122200000_feedback_reads.sql", import.meta.url), "utf8");
 const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000_item_image_urls.sql", import.meta.url), "utf8");
 const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122230000_feedback_context.sql", import.meta.url), "utf8");
@@ -46,11 +47,19 @@ describe("migration text", () => {
     assert.match(dailyCapsGenerous, /create policy scan_webhooks_owner on public\.scan_webhooks[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
     assert.match(dailyCapsGenerous, /key_ciphertext/);
     assert.doesNotMatch(dailyCapsGenerous, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.match(boundedReads, /create table if not exists public\.usage_daily/);
     assert.match(boundedReads, /p_call_limit integer/);
     assert.match(boundedReads, /p_item_limit > 60/);
     assert.match(boundedReads, /tool_calls between 0 and 2000/);
     assert.match(boundedReads, /recommendation_items between 0 and 60/);
     assert.doesNotMatch(boundedReads, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.match(platformDaily, /create table if not exists public\.platform_daily/);
+    assert.match(platformDaily, /security definer/i);
+    assert.match(platformDaily, /v_requests \+ p_requests > 70000/);
+    assert.match(platformDaily, /v_writes \+ p_kv_writes > 700/);
+    assert.match(platformDaily, /using \(false\)/);
+    assert.match(platformDaily, /force row level security/);
+    assert.doesNotMatch(platformDaily, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(dailyCaps, /using\s*\(\s*true\s*\)/i);
     assert.match(feedbackReads, /agent_read_at timestamptz/);
@@ -226,6 +235,72 @@ describe("row level security in postgres", () => {
     await db.exec("reset role");
   });
 });
+
+describe("platform daily ceiling", () => {
+  it("creates its own table and only lets an authenticated user increment today", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      create schema if not exists auth;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid
+      language sql stable
+      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create role anon nologin;
+      create role authenticated nologin;
+    `);
+    await db.exec("alter role current_user bypassrls");
+    await db.exec(platformDaily);
+    await db.exec(`
+      grant authenticated to current_user;
+      grant anon to current_user;
+      grant usage on schema auth to authenticated, anon;
+      grant execute on function auth.uid() to authenticated, anon;
+      insert into auth.users (id) values ('${USER_A}'), ('${USER_B}');
+    `);
+    const first = platformOf((await asUser(db, USER_A, "select public.consume_platform_quota(1, 0) as quota"))[0]);
+    assert.equal(first.allowed, true);
+    assert.equal(first.worker_requests, 1);
+    assert.equal(first.kv_writes, 0);
+    const second = platformOf((await asUser(db, USER_B, "select public.consume_platform_quota(0, 1) as quota"))[0]);
+    assert.equal(second.allowed, true);
+    assert.equal(second.worker_requests, 1);
+    assert.equal(second.kv_writes, 1);
+    await assert.rejects(() => asUser(db, USER_A, "select * from public.platform_daily"));
+    await assert.rejects(() => asUser(db, USER_A, "update public.platform_daily set worker_requests = 0"));
+    await assert.rejects(() => db.exec("set role anon; select public.consume_platform_quota(1, 0)"));
+    await db.exec("reset role");
+    await db.exec(`
+      update public.platform_daily
+      set worker_requests = 70000
+      where day = (current_timestamp at time zone 'utc')::date
+    `);
+    const full = platformOf((await asUser(db, USER_A, "select public.consume_platform_quota(1, 0) as quota"))[0]);
+    assert.equal(full.allowed, false);
+    assert.equal(full.worker_requests, 70000);
+    await db.exec("reset role");
+    const still = await db.query<{ worker_requests: number }>("select worker_requests from public.platform_daily");
+    assert.equal(still.rows[0]?.worker_requests, 70000);
+  });
+
+  it("lets the bounded-reads file create usage_daily when that table is missing", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      create role anon nologin;
+      create role authenticated nologin;
+    `);
+    await db.exec(boundedReads);
+    const tables = await db.query<{ name: string }>(
+      "select table_name as name from information_schema.tables where table_schema = 'public' and table_name = 'usage_daily'",
+    );
+    assert.equal(tables.rows[0]?.name, "usage_daily");
+  });
+});
+
+function platformOf(row: Record<string, unknown> | undefined): { allowed: boolean; worker_requests: number; kv_writes: number } {
+  const value = row?.quota;
+  const parsed = typeof value === "string" ? JSON.parse(value) : value;
+  return parsed as { allowed: boolean; worker_requests: number; kv_writes: number };
+}
 
 function quotaOf(row: Record<string, unknown> | undefined): { allowed: boolean; tool_calls: number; recommendation_items: number } {
   const value = row?.quota;
