@@ -67,6 +67,8 @@ export interface FeedbackEvent {
   reasons: string[];
   note: string;
   created_at: string;
+  /** Set again when this person edits the reason. Null on rows written before that column existed. */
+  updated_at?: string | null;
   /** Null until the person's bot marks this reaction learned. */
   agent_read_at?: string | null;
 }

@@ -125,6 +125,8 @@ export interface UserDb {
   updateRecommendation(id: string, input: RecommendationWrite): Promise<UserItem>;
   clearRecommendations(expiresAt: string): Promise<number>;
   insertFeedback(input: NewFeedback): Promise<FeedbackEvent>;
+  /** Rewrite the reason text on one of this person's rows. Does not change the action. */
+  updateFeedbackReason(id: string, reason: string): Promise<FeedbackEvent>;
   listFeedbackEvents(since: string | null, unreadOnly?: boolean): Promise<FeedbackEvent[]>;
   markFeedbackLearned(input: {
     ids?: string[];

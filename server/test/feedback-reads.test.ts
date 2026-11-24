@@ -77,6 +77,27 @@ describe("feedback reads", () => {
     assert.equal((await listFeedback(a, { unreadOnly: true })).events.length, 0);
   });
 
+  it("returns a reason edited after the since cursor", async () => {
+    const database = createMemoryDatabase();
+    const a = database.forUser(USER_A);
+    await addRecommendations(a, {
+      items: [recommendation("https://shop.example/edit", "Boxy tee")],
+    });
+    await saveItem(a, { url: "https://shop.example/edit", title: "Boxy tee" });
+    const first = await listFeedback(a, { unreadOnly: false });
+    const event = first.events[0];
+    assert.ok(event);
+    const since = event.created_at;
+    const edited = await a.updateFeedbackReason(event.id, "The color is enough.");
+    assert.equal(edited.reason, "The color is enough.");
+    assert.equal(edited.agent_read_at, null);
+    assert.ok(edited.updated_at && edited.updated_at > since);
+    const next = await listFeedback(a, { since, unreadOnly: false });
+    const found = next.events.find((row) => row.id === event.id);
+    assert.equal(found?.reason, "The color is enough.");
+    assert.equal(found?.updated_at, edited.updated_at);
+  });
+
   it("returns a context note with no item and counts it when marked learned", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
     const event = await db.insertFeedback({

@@ -290,8 +290,9 @@ export async function listFeedback(
   const items = await db.findItemsByIds(page.flatMap((event) => (event.item_id ? [event.item_id] : [])));
   const byId = new Map(items.map((item) => [item.id, item]));
   const last = page[page.length - 1];
+  const cursorStamp = last ? [last.created_at, last.updated_at].filter((stamp): stamp is string => Boolean(stamp)).sort().at(-1) : null;
   return {
-    cursor: last?.created_at ?? options.since ?? null,
+    cursor: cursorStamp ?? options.since ?? null,
     has_more: events.length > FEEDBACK_READ_LIMIT,
     events: page.map((event) => {
       const item = event.item_id ? byId.get(event.item_id) : undefined;

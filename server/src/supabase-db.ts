@@ -47,6 +47,7 @@ interface FeedbackRow {
   note: string;
   reason_chips: string[] | null;
   created_at: string;
+  updated_at?: string | null;
   agent_read_at?: string | null;
 }
 
@@ -337,21 +338,41 @@ function one<T>(rows: T[]): T {
       });
       return toFeedback(one(rows));
     },
+    async updateFeedbackReason(id, reason) {
+      const text = reason.replace(/\s+/g, " ").trim();
+      if (text.length > 500) throw new QueryError(400, "reason");
+      const rows = await rest<FeedbackRow[]>(`feedback_events?id=eq.${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: { reason: text, note: text, reason_chips: [], agent_read_at: null },
+        prefer: "return=representation",
+      });
+      return toFeedback(one(rows));
+    },
     async listFeedbackEvents(since, unreadOnly = false) {
-      const sinceFilter = since ? `&created_at=gt.${encodeURIComponent(since)}` : "";
       const unread = unreadOnly ? "&agent_read_at=is.null" : "";
-      const select = unreadOnly ? `${feedbackSelect},agent_read_at` : feedbackSelect;
+      const sinceClause = since
+        ? `&or=(created_at.gt.${encodeURIComponent(since)},updated_at.gt.${encodeURIComponent(since)})`
+        : "";
       try {
         const rows = await rest<FeedbackRow[]>(
-          `feedback_events?select=${select}&order=created_at.asc${sinceFilter}${unread}&limit=101`,
+          `feedback_events?select=${feedbackSelect},updated_at,agent_read_at&order=created_at.asc${sinceClause}${unread}&limit=101`,
         );
         return rows.map(toFeedback);
       } catch (error) {
-        if (!unreadOnly || !(error instanceof QueryError)) throw error;
-        const rows = await rest<FeedbackRow[]>(
-          `feedback_events?select=${feedbackSelect}&order=created_at.asc${sinceFilter}&limit=101`,
-        );
-        return rows.map(toFeedback);
+        if (!(error instanceof QueryError)) throw error;
+        const legacySince = since ? `&created_at=gt.${encodeURIComponent(since)}` : "";
+        try {
+          const rows = await rest<FeedbackRow[]>(
+            `feedback_events?select=${feedbackSelect}${unreadOnly ? ",agent_read_at" : ""}&order=created_at.asc${legacySince}${unread}&limit=101`,
+          );
+          return rows.map(toFeedback);
+        } catch (again) {
+          if (!unreadOnly || !(again instanceof QueryError)) throw again;
+          const rows = await rest<FeedbackRow[]>(
+            `feedback_events?select=${feedbackSelect}&order=created_at.asc${legacySince}&limit=101`,
+          );
+          return rows.map(toFeedback);
+        }
       }
     },
     async markFeedbackLearned(input) {
@@ -665,6 +686,7 @@ function toFeedback(row: FeedbackRow): FeedbackEvent {
     reasons: Array.isArray(row.reason_chips) ? row.reason_chips : [],
     note: row.note ?? "",
     created_at: row.created_at,
+    updated_at: row.updated_at ?? null,
     agent_read_at: row.agent_read_at ?? null,
   };
 }

@@ -196,9 +196,22 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           reasons: input.reasons,
           note: input.note,
           created_at: nextStamp(),
+          updated_at: nextStamp(),
           agent_read_at: null,
         };
         data.feedback.push(row);
+        return stripUser(row);
+      },
+      async updateFeedbackReason(id, reason) {
+        const text = reason.replace(/\s+/g, " ").trim();
+        if (text.length > 500) throw new NotFoundError("Feedback");
+        const row = data.feedback.find((item) => item.userId === userId && item.id === id);
+        if (!row) throw new NotFoundError("Feedback");
+        row.reason = text;
+        row.note = text;
+        row.reasons = [];
+        row.agent_read_at = null;
+        row.updated_at = nextStamp();
         return stripUser(row);
       },
       async listFeedbackEvents(since, unreadOnly = false) {
@@ -206,7 +219,12 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         return data.feedback
           .filter((row) => row.userId === userId)
           .filter((row) => !unreadOnly || !row.agent_read_at)
-          .filter((row) => cutoff === null || Number.isNaN(cutoff) || Date.parse(row.created_at) > cutoff)
+          .filter((row) => {
+            if (cutoff === null || Number.isNaN(cutoff)) return true;
+            const created = Date.parse(row.created_at);
+            const updated = Date.parse(row.updated_at || row.created_at);
+            return created > cutoff || updated > cutoff;
+          })
           .map(stripUser)
           .sort((left, right) => left.created_at.localeCompare(right.created_at));
       },
