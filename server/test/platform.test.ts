@@ -60,4 +60,57 @@ describe("site-wide ceiling", () => {
       globalThis.fetch = original;
     }
   });
+
+  it("calls KV methods with the real namespace as this", async () => {
+    const store = new Map<string, string>();
+    const kv = {
+      async get(key: string) {
+        assertThis(kv, this);
+        return store.get(key) ?? null;
+      },
+      async getWithMetadata(key: string) {
+        assertThis(kv, this);
+        return { value: store.get(key) ?? null, metadata: null };
+      },
+      async list(options?: { prefix?: string }) {
+        assertThis(kv, this);
+        const keys = [...store.keys()]
+          .filter((name) => !options?.prefix || name.startsWith(options.prefix))
+          .map((name) => ({ name }));
+        return { keys, list_complete: true };
+      },
+      async put(key: string, value: string) {
+        assertThis(kv, this);
+        store.set(key, value);
+      },
+      async delete(key: string) {
+        assertThis(kv, this);
+        store.delete(key);
+      },
+    };
+    const guarded = guardKvWrites({ ...env, DAILY_CAPS_ENABLED: "false", OAUTH_KV: kv as unknown as KVNamespace });
+    const api = guarded.OAUTH_KV;
+    assert.equal(await api.get("client:1"), null);
+    assert.deepEqual(await api.getWithMetadata("client:1"), { value: null, metadata: null });
+    await api.put("client:1", "row");
+    assert.equal(await api.get("client:1"), "row");
+    assert.deepEqual((await api.list({ prefix: "client:" })).keys.map((entry) => entry.name), ["client:1"]);
+    await api.delete("client:1");
+    assert.equal(await api.get("client:1"), null);
+
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ allowed: false }), { status: 200 })) as typeof fetch;
+    try {
+      const capped = guardKvWrites({ ...env, OAUTH_KV: kv as unknown as KVNamespace });
+      rememberPlatformToken("c".repeat(24));
+      await assert.rejects(() => capped.OAUTH_KV.put("client:2", "no"), (error: unknown) => error instanceof PlatformBusyError);
+      assert.equal(store.has("client:2"), false);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
+
+function assertThis(kv: object, self: unknown): void {
+  if (self !== kv) throw new TypeError("Illegal invocation: function called with incorrect this reference");
+}

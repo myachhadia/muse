@@ -64,18 +64,27 @@ export async function consumePlatformQuota(
   return body?.allowed === true;
 }
 
-/** Count each KV put while a signed-in token is remembered. Reads are unchanged. */
+/** Count each KV put while a signed-in token is remembered. Reads stay on the real namespace. */
 export function guardKvWrites(env: Env): Env {
   const kv = env.OAUTH_KV;
   if (!kv) return env;
-  const guarded = Object.create(kv) as KVNamespace;
-  guarded.put = async (key, value, options) => {
-    const token = tokenStore.getStore();
-    if (token) {
-      const allowed = await consumePlatformQuota(env, token, { requests: 0, kvWrites: 1 });
-      if (!allowed) throw new PlatformBusyError();
-    }
-    return kv.put(key, value, options);
-  };
+  const guarded = new Proxy(kv, {
+    get(target, prop, _receiver) {
+      const value = Reflect.get(target, prop, target);
+      if (typeof value !== "function") return value;
+      if (prop === "put") {
+        const put = value as KVNamespace["put"];
+        return (async (key: string, stored: Parameters<KVNamespace["put"]>[1], options?: Parameters<KVNamespace["put"]>[2]) => {
+          const token = tokenStore.getStore();
+          if (token) {
+            const allowed = await consumePlatformQuota(env, token, { requests: 0, kvWrites: 1 });
+            if (!allowed) throw new PlatformBusyError();
+          }
+          return put.call(target, key, stored, options);
+        }) as KVNamespace["put"];
+      }
+      return (value as (...args: unknown[]) => unknown).bind(target);
+    },
+  });
   return { ...env, OAUTH_KV: guarded };
 }

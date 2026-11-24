@@ -1,5 +1,6 @@
 import {
   AuthorizationError,
+  CimdFetchError,
   type ConsentDescription,
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
@@ -15,14 +16,19 @@ const callbackSchema = z.object({
 
 export async function handleAuthorize(request: Request, _env: Env, oauth: OAuthHelpers): Promise<Response> {
   if (request.method === "GET") {
-    const authRequest = await oauth.parseAuthRequest(request);
-    const details = await oauth.describeConsent(authRequest);
-    const consent = await oauth.beginConsent(authRequest);
-    consent.headers.set("content-type", "text/html; charset=utf-8");
-    consent.headers.set("cache-control", "no-store");
-    consent.headers.set("referrer-policy", "no-referrer");
-    const body = await consentPage(details, consent.handle);
-    return new Response(body, { headers: consent.headers });
+    try {
+      const authRequest = await oauth.parseAuthRequest(request);
+      const details = await oauth.describeConsent(authRequest);
+      const consent = await oauth.beginConsent(authRequest);
+      consent.headers.set("content-type", "text/html; charset=utf-8");
+      consent.headers.set("cache-control", "no-store");
+      consent.headers.set("referrer-policy", "no-referrer");
+      const body = await consentPage(details, consent.handle);
+      return new Response(body, { headers: consent.headers });
+    } catch (error) {
+      if (error instanceof CimdFetchError) return cimdClientError();
+      throw error;
+    }
   }
   if (request.method !== "POST") return methodNotAllowed();
   const form = await request.formData();
@@ -197,6 +203,13 @@ function scriptString(value: string): string {
     const map: Record<string, string> = { "<": "\\u003c", ">": "\\u003e", "&": "\\u0026", "\u2028": "\\u2028", "\u2029": "\\u2029" };
     return map[char] ?? char;
   });
+}
+
+function cimdClientError(): Response {
+  return Response.json(
+    { error: "invalid_client", error_description: "Client not found" },
+    { status: 400, headers: { "cache-control": "no-store" } },
+  );
 }
 
 function methodNotAllowed(): Response {

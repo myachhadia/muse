@@ -154,6 +154,39 @@ describe("oauth token fetch binding", () => {
       globalThis.fetch = original;
     }
   });
+
+  it("returns 400 JSON when a CIMD client metadata fetch fails", async () => {
+    const globalCloudflare = globalThis as { Cloudflare?: { compatibilityFlags?: { global_fetch_strictly_public?: boolean } } };
+    const previous = globalCloudflare.Cloudflare;
+    globalCloudflare.Cloudflare = { compatibilityFlags: { global_fetch_strictly_public: true } };
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error("metadata down");
+    }) as typeof fetch;
+    try {
+      const authorize = new URL("/authorize", ORIGIN);
+      authorize.searchParams.set("response_type", "code");
+      authorize.searchParams.set("client_id", "https://client.example/oauth/client.json");
+      authorize.searchParams.set("redirect_uri", REDIRECT_URI);
+      authorize.searchParams.set("code_challenge", "a".repeat(43));
+      authorize.searchParams.set("code_challenge_method", "S256");
+      authorize.searchParams.set("resource", RESOURCE);
+      authorize.searchParams.set("state", "cimd-state");
+      const response = await worker.fetch(new Request(authorize), {
+        ISSUER: ORIGIN,
+        MCP_SERVER_URL: RESOURCE,
+        OAUTH_KV: memoryKv(),
+      } as Env, context());
+      const body = await response.json() as { error?: string; error_description?: string };
+      assert.equal(response.status, 400, JSON.stringify(body));
+      assert.match(response.headers.get("content-type") ?? "", /application\/json/);
+      assert.equal(body.error, "invalid_client");
+      assert.equal(body.error_description, "Client not found");
+    } finally {
+      globalThis.fetch = original;
+      globalCloudflare.Cloudflare = previous;
+    }
+  });
 });
 
 function context(): ExecutionContext {
@@ -177,24 +210,38 @@ function cookieHeader(response: Response): string {
 
 function memoryKv(): KVNamespace {
   const store = new Map<string, string>();
-  return {
+  const kv = {
     async get(key: string, options?: { type?: string }) {
+      assertKvThis(kv, this);
       const value = store.get(key);
       if (value === undefined) return null;
       if (options?.type === "json") return JSON.parse(value) as unknown;
       return value;
     },
+    async getWithMetadata(key: string) {
+      assertKvThis(kv, this);
+      const value = store.get(key);
+      return { value: value === undefined ? null : JSON.parse(value) as unknown, metadata: null };
+    },
     async put(key: string, value: string) {
+      assertKvThis(kv, this);
       store.set(key, value);
     },
     async delete(key: string) {
+      assertKvThis(kv, this);
       store.delete(key);
     },
     async list(options?: { prefix?: string }) {
+      assertKvThis(kv, this);
       const keys = [...store.keys()]
         .filter((name) => !options?.prefix || name.startsWith(options.prefix))
         .map((name) => ({ name }));
       return { keys, list_complete: true };
     },
-  } as unknown as KVNamespace;
+  };
+  return kv as unknown as KVNamespace;
+}
+
+function assertKvThis(kv: object, self: unknown): void {
+  if (self !== kv) throw new TypeError("Illegal invocation: function called with incorrect this reference");
 }
