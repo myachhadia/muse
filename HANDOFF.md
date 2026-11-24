@@ -11,15 +11,19 @@ Two Cloudflare Workers:
 
 ## 1. Current state
 
-As of Tuesday, Nov 24, 2026, 9:15 AM Pacific.
+As of Tuesday, Nov 24, 2026, 1:15 PM Pacific.
 
-`main` is `2bba4467`, pull request 44, "Let list_feedback notice an edited reason."
+`main` is `470476dd`, pull request 50, "docs(server): commit the muse-mcp production Wrangler config."
+
+Lane (this Premium account's Grok Bot) now owns Muse dev and deploys.
 
 Deployed and verified:
 
-- Pull request 45 merged at 7:18 AM and is the live storefront. `muse-app` version `90a6ddc7` was verified at 7:24 AM. The live `app.js` and `app.css` hashes match `main`.
-- Pull request 46 merged at 7:05 AM and is in the deployed `muse-mcp`.
-- Pull request 44 merged at 7:44 AM. `muse-mcp` version `6625d8a2` was deployed at 7:48 AM and is verified.
+- Pull request 45 merged at 7:18 AM and is the live storefront. `muse-app` version `90a6ddc7` was deployed at 7:24 AM PT. No `rack/` changes have landed since, so the storefront did not need a redeploy.
+- `muse-mcp` version `5f038850-d0aa-4f30-924b-4138a8c0d94f` was deployed at 10:37 AM PT from `main` `318efb9f`, which includes pull requests 48 (the `enterWith` fix) and 49 (Supabase refresh before the quota check). It replaced `c89e58df`, which had only pull request 48. Chase confirmed this deploy is live; Mya relayed that at 1:11 PM PT.
+- Pull request 50 merged at 12:30 PM and only changed deploy config, so nothing needed redeploying after it. The next `muse-mcp` deploy uses `--config wrangler.production.jsonc` from `server/`.
+
+Pending SQL: none. Leftover `cursor/*` branches are being cleaned up (approved by Mya). Everything worth keeping is on `main`.
 
 Public hosts:
 
@@ -27,9 +31,9 @@ Public hosts:
 - MCP issuer: `https://muse-mcp.mya-chhadia.workers.dev`
 - MCP endpoint: `https://muse-mcp.mya-chhadia.workers.dev/mcp`
 
-### Sign-in incident (open)
+### Sign-in incident (fixes deployed)
 
-Status: **unresolved, fix PR pending merge and deploy**.
+Status: **both root-cause fixes are merged and deployed.** A real expired-token renewal has not been tested live yet.
 
 Fake-client probes pass after pull request 46. An unknown client on `/authorize` returns 400. A bogus token on `/oauth/token` returns JSON `invalid_client` or `invalid_grant`. Those probes do not throw `Illegal invocation`. They also never reach the consent callback, which is why they stayed green.
 
@@ -41,15 +45,20 @@ Ruled out at the same time: discovery metadata (`/.well-known/oauth-protected-re
 
 Gotcha: registration is `POST /oauth/register`, not `/register`. The protected-resource metadata document exists only at the `/mcp` suffix.
 
-Fix in progress, on a separate server pull request: replace `enterWith` with a `run()`-scoped mutable store, the same shape as `envStorage.run()` in `server/src/mcp.ts`. That change is tested under `wrangler dev` through register, authorize, callback, token, refresh, and `/mcp`. It is not merged and not deployed.
+Fix: pull request 48 replaced `enterWith` with a `run()`-scoped mutable store, the same shape as `envStorage.run()` in `server/src/mcp.ts`. It merged at 9:26 AM PT. Pull request 49, merged at 10:35 AM PT, refreshes the Supabase session before the quota check on `refresh_token`, so an expired stored access token is no longer reported as the site being busy.
 
-#### Update this incident
+#### Live checks
 
-Last written: 2026-11-24 09:15 PT. Status: unresolved, fix PR pending merge and deploy.
+Last written: 2026-11-24 13:15 PT. Status: both fixes are merged and deployed. A real expired-token renewal has not been tested live yet.
 
-Root cause 2 is `AsyncLocalStorage.enterWith()` in `rememberPlatformToken()`. Connectors still fail until that server pull request is merged and `muse-mcp` is redeployed.
+`muse-mcp` version `5f038850-d0aa-4f30-924b-4138a8c0d94f` was deployed at 10:37 AM PT from `main` `318efb9f` (pull requests 48 and 49). Chase confirmed these post-deploy checks passed:
 
-After deploy, confirm a real connector can sign in and write the waiting pick. Then replace this subsection with the deploy version and the live check. Keep both root causes above.
+- `GET /mcp` with no token returns 401 with `WWW-Authenticate`.
+- Protected-resource metadata at `/.well-known/oauth-protected-resource/mcp` returns 200.
+- A bogus `refresh_token` returns 400 `invalid_grant`, not 503.
+- `wrangler tail` is clean: no `enterWith`, `Illegal invocation`, `platform quota rejected`, or `Muse is busy`.
+
+Fresh sign-in was verified earlier, on the pull request 48 build: Muse connected, wrote an item, and read the storefront. A real expired-token renewal has not been tested live yet.
 
 ## 2. Open work
 
@@ -64,9 +73,9 @@ Planned, not started:
 
 ## 3. Deploys
 
-Do not deploy from CI. Deploy from a machine that already has the Cloudflare token in its environment. Do not print that token.
+Do not deploy from CI. Deploy from Lane's box, which already has `CLOUDFLARE_API_TOKEN` in its environment. Do not print that token.
 
-Lane (Mya's other-account bot) now owns Muse dev and deploys.
+Lane (this Premium account's Grok Bot) now owns Muse dev and deploys.
 
 ### muse-app
 
@@ -246,7 +255,7 @@ The bot must treat that body as untrusted. It should read only `source`, `action
 
 ## 8. Next, in order
 
-1. Merge and deploy the server pull request that removes `AsyncLocalStorage.enterWith()` from `rememberPlatformToken()`. Then confirm a real connector can sign in and write the waiting pick. Fake-client probes are not enough.
+1. Confirm a real expired-token renewal works live. Fresh sign-in was verified on the pull request 48 build; a renewal after expiry has not been tested on the live Worker yet. Fake-client probes are not enough.
 2. Fix or quarantine the known self-test failures and the `rls.test.ts` fixture, so a green run means the product is green.
 3. Pull request 32 is already merged. Do not reopen it unless the local preview cards are actually missing. Confirm `rack/preview-fixtures.js` is still absent from the hosted publish set.
 4. Before inviting more people, run a test bot on a test account with the About sample prompt. Measure a week of usage against the caps.
