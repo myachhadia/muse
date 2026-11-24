@@ -15,13 +15,14 @@ const WEBHOOK_TIMEOUT_MS = 8000;
 export const SCAN_MESSAGES = {
   woken: "Your bot is looking for new picks.",
   pending: "No webhook is connected. Your request is waiting until the next time your bot runs.",
-  webhookFailed: "The bot did not wake. Your request is waiting until the next time your bot runs.",
-  routineOff: "Your bot's routine is off or couldn't start. Turn the routine on, then try again.",
+  webhookFailed: "Your bot didn't start a scan. Your request is saved; check with your bot for its status.",
+  routineOff: "Your bot's routine is off or couldn't start. Check with your bot and turn its routine on, then try again.",
   senderKey: "Your bot didn't accept the sender key. Paste the URL and key from the same routine in About.",
-  allowlist: "Your bot's team blocks outside requests (IP allowlist).",
-  unreachable: "Couldn't reach your bot. Try again in a bit.",
+  allowlist: "Your bot's team blocks outside requests (IP allowlist). Check your bot's team settings.",
+  unreachable: "Couldn't reach your bot. Check with your bot to see its status, then try again.",
   redirected: "Your bot's webhook address redirected. Copy the URL again from the routine in About and paste it exactly.",
   cooldown: "You can ask again in a few minutes.",
+  cooldownWorking: "Your bot is already working on your last request. Check with your bot for progress.",
   cap: "You've reached today's Muse limit. Try again tomorrow.",
   unavailable: "Scan isn't available yet. Try again after the account update.",
   rejected: "Use the https webhook URL and sender key from your bot.",
@@ -164,7 +165,8 @@ async function scanRoute(
   const cooldownMs = cooldownSeconds(env) * 1000;
   const last = current?.last_attempt_at ? Date.parse(current.last_attempt_at) : Number.NaN;
   if (!Number.isNaN(last) && at.getTime() - last < cooldownMs) {
-    return json({ status: "cooldown", message: SCAN_MESSAGES.cooldown }, 200, headers);
+    const message = scanAccepted(current) ? SCAN_MESSAGES.cooldownWorking : SCAN_MESSAGES.cooldown;
+    return json({ status: "cooldown", message }, 200, headers);
   }
   const allowed = dailyCapsEnabled(env.DAILY_CAPS_ENABLED) ? await repository.reserveScanCall() : true;
   if (!allowed) return json({ status: "cap", message: SCAN_MESSAGES.cap }, 200, headers);
@@ -186,8 +188,29 @@ async function scanRoute(
     return json({ status: "pending", woken: false, message: SCAN_MESSAGES.pending, requested_at: requestedAt }, 200, headers);
   }
   const attempt = await postWebhook(webhook, row, env, fetchImpl);
-  if (attempt.ok) return json({ status: "woken", woken: true, message: SCAN_MESSAGES.woken, requested_at: requestedAt }, 200, headers);
+  if (attempt.ok) {
+    await rememberAcceptedScan(repository, row);
+    return json({ status: "woken", woken: true, message: SCAN_MESSAGES.woken, requested_at: requestedAt }, 200, headers);
+  }
   return json({ status: "pending", woken: false, message: webhookFailureMessage(attempt), requested_at: requestedAt }, 200, headers);
+}
+
+/** A 2xx webhook is recorded by setting last_attempt_at 1ms after requested_at. No new column. */
+async function rememberAcceptedScan(repository: ScanRepository, row: ScanRequestRow): Promise<void> {
+  const requestedMs = Date.parse(row.requested_at);
+  if (Number.isNaN(requestedMs)) return;
+  try {
+    await repository.writeRequest({ ...row, last_attempt_at: new Date(requestedMs + 1).toISOString() });
+  } catch (error) {
+    if (!(error instanceof ScanStoreError)) throw error;
+  }
+}
+
+function scanAccepted(row: ScanRequestRow | null): boolean {
+  if (!row?.last_attempt_at || !row.requested_at) return false;
+  const last = Date.parse(row.last_attempt_at);
+  const requested = Date.parse(row.requested_at);
+  return Number.isFinite(last) && Number.isFinite(requested) && last > requested && last - requested <= 5000;
 }
 
 async function postWebhook(webhook: ScanWebhookRow, row: ScanRequestRow, env: ScanEnv, fetchImpl: typeof fetch): Promise<WebhookAttempt> {
