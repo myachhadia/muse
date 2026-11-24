@@ -839,7 +839,7 @@ test("list state returns one page and listPage returns the next", async () => {
   assert.equal(itemCalls, 2);
 });
 
-test("updateFeedbackReason patches the owner row and rejects an empty reason", async () => {
+test("updateFeedbackReason patches the owner row and allows a blank reason", async () => {
   const storage = memoryStorage();
   const patches = [];
   const fetchImpl = async (url, init) => {
@@ -866,8 +866,11 @@ test("updateFeedbackReason patches the owner row and rejects an empty reason", a
   await api.updateFeedbackReason("evt-1", "  The waist is easy.  ");
   const patch = patches.find((row) => row.method === "PATCH");
   assert.equal(patch.path, "/rest/v1/feedback_events?id=eq.evt-1");
-  assert.deepEqual(JSON.parse(patch.body), { reason: "The waist is easy.", note: "The waist is easy.", reason_chips: [] });
-  await assert.rejects(() => api.updateFeedbackReason("evt-1", "   "), /reason/);
+  assert.deepEqual(JSON.parse(patch.body), { reason: "The waist is easy.", note: "The waist is easy.", reason_chips: [], agent_read_at: null });
+  await api.updateFeedbackReason("evt-1", "   ");
+  const cleared = patches.filter((row) => row.method === "PATCH").pop();
+  assert.deepEqual(JSON.parse(cleared.body), { reason: "", note: "", reason_chips: [], agent_read_at: null });
+  await assert.rejects(() => api.updateFeedbackReason("evt-1", "<b>no</b>"), /reason/);
 });
 
 test("updateContext patches the note and rejects an empty or long note", async () => {

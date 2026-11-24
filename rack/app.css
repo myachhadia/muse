@@ -25,7 +25,7 @@ body {
   line-height: 22px;
 }
 img, svg, video { max-width: 100%; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 button:disabled { cursor: not-allowed; }
 [hidden] { display: none !important; }
@@ -581,6 +581,66 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   white-space: nowrap;
 }
 .style-confirm .texty { margin: 0; }
+.reason-edits { margin-top: 32px; }
+.reason-edits h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 500; }
+.reason-edit-lead { margin: 8px 0 0; font-size: 15px; line-height: 22px; }
+.reason-edit-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.reason-edit-tabs .subcat[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+.reason-edit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+.reason-edit-row .style-thumb { object-fit: cover; }
+.reason-edit-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.reason-edit-copy p { margin: 0; }
+.reason-edit-name { font-size: 15px; line-height: 20px; font-weight: 500; }
+.reason-edit-reason { font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+.reason-edit-meta { color: var(--muted); font-size: 13px; line-height: 18px; }
+.reason-edit-updated { margin-left: 8px; color: var(--ink); font-weight: 500; }
+.reason-edit-edit {
+  align-self: flex-start;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  min-height: 18px;
+  margin: 0;
+  padding: 0 2px 0 8px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 18px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 899px) {
+  .reason-edit-edit {
+    min-height: 44px;
+    min-width: 44px;
+    margin-right: -10px;
+  }
+}
+#modal .form-row #dismiss-hint { margin: 0; }
+textarea#dismiss-note { resize: none; }
+#dismiss-note.is-multiline {
+  min-height: 82px;
+  height: 82px;
+  padding: 8px 12px;
+  line-height: 22px;
+  resize: vertical;
+}
 .style-thumb, .style-mark {
   width: 48px;
   height: 48px;

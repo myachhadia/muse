@@ -154,6 +154,10 @@
       scanOpener: null,
       undoOfferId: null,
       deleteConfirm: "",
+      reasonEditLimit: 20,
+      reasonEditFilter: "all",
+      reasonEditNote: "",
+      reasonEditKey: "",
       closetCategory: "All",
       closetSubcategory: "",
       closetBrand: "All",
@@ -2652,6 +2656,24 @@
     return "";
   }
 
+  function reasonEditThumb(piece) {
+    var hold = h("span", { class: "style-thumb", "aria-hidden": "true" });
+    var url = styleImageUrl(piece);
+    if (!url) return hold;
+    var img = document.createElement("img");
+    img.className = "style-thumb";
+    img.alt = "";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.width = 48;
+    img.height = 48;
+    img.addEventListener("error", function () {
+      if (img.parentNode) img.replaceWith(hold);
+    });
+    img.src = url;
+    return img;
+  }
+
   function styleThumb(piece) {
     var url = styleImageUrl(piece);
     if (!url) return null;
@@ -2899,6 +2921,146 @@
     render();
   }
 
+  function reasonEditPool() {
+    var pool = [];
+    var seen = {};
+    function add(ev) {
+      if (!ev || (ev.action !== "save" && ev.action !== "dismiss")) return;
+      var key = feedbackKey(ev);
+      if (!key) key = ev.action + ":" + (ev.product_id || ev.item_id || "") + ":" + (ev.at || ev.created_at || "");
+      if (seen[key]) return;
+      seen[key] = true;
+      pool.push(ev);
+    }
+    (state.feedbackEvents || []).forEach(add);
+    if (styleReadsOn() && Array.isArray(state.accountEvents)) state.accountEvents.forEach(add);
+    Object.keys(state.dismissed || {}).forEach(function (id) {
+      var already = pool.some(function (ev) {
+        return ev.action === "dismiss" && (ev.product_id || ev.item_id) === id;
+      });
+      if (already) return;
+      var row = state.dismissed[id] || {};
+      add({
+        action: "dismiss",
+        product_id: id,
+        event_id: "dismiss:" + id,
+        reasons: row.reasons || [],
+        note: row.note || "",
+        reason: row.note || "",
+        at: row.at || ""
+      });
+    });
+    return pool;
+  }
+
+  function reasonEditText(ev) {
+    var parts = [];
+    (ev.reasons || ev.reason_chips || []).forEach(function (reason) {
+      var label = reasonLabel(reason);
+      if (label && !blankReason(label) && parts.indexOf(label) === -1) parts.push(label);
+    });
+    [ev.note, ev.reason].forEach(function (value) {
+      var text = String(value || "").replace(/\s+/g, " ").trim();
+      if (text && !blankReason(text) && parts.indexOf(text) === -1) parts.push(text);
+    });
+    return parts.join(". ");
+  }
+
+  function reasonEditRows() {
+    return reasonEditPool().map(function (ev) {
+      var productId = ev.product_id || ev.item_id || "";
+      var piece = byId(productId);
+      var snap = ev.product_snapshot || {};
+      return {
+        key: feedbackKey(ev) || (ev.action + ":" + productId),
+        id: productId,
+        kind: ev.action === "dismiss" ? "Dismissed" : "Saved",
+        brand: (piece && (piece.brand || piece.source_name)) || snap.brand || "",
+        name: (piece && piece.name) || snap.name || "Piece",
+        reason: reasonEditText(ev),
+        at: ev.at || ev.created_at || ev.timestamp || "",
+        serverId: ev.id || ""
+      };
+    }).sort(function (a, b) {
+      return (Date.parse(b.at || "") || 0) - (Date.parse(a.at || "") || 0);
+    });
+  }
+
+  function reasonEditSection() {
+    var section = h("section", { id: "reason-edits", class: "reason-edits" });
+    section.appendChild(h("h2", { id: "reason-edit-heading", text: "Your reasons" }));
+    section.appendChild(h("p", {
+      id: "reason-edit-lead",
+      text: "Changed your mind about a reason? Edit it here."
+    }));
+    var everyone = reasonEditRows();
+    var counts = {
+      all: everyone.length,
+      save: everyone.filter(function (row) { return row.kind === "Saved"; }).length,
+      dismiss: everyone.filter(function (row) { return row.kind === "Dismissed"; }).length
+    };
+    var tabs = h("div", { class: "reason-edit-tabs", role: "tablist", "aria-label": "Which reasons" });
+    [["all", "All"], ["save", "Saved"], ["dismiss", "Dismissed"]].forEach(function (tab) {
+      var selected = ui.reasonEditFilter === tab[0];
+      tabs.appendChild(h("button", {
+        type: "button",
+        class: "subcat",
+        role: "tab",
+        "data-action": "reason-edit-filter",
+        "data-value": tab[0],
+        "aria-selected": selected ? "true" : "false",
+        "aria-pressed": selected ? "true" : "false",
+        text: tab[1] + " " + counts[tab[0]]
+      }));
+    });
+    section.appendChild(tabs);
+    var rows = everyone.filter(function (row) {
+      if (ui.reasonEditFilter === "save") return row.kind === "Saved";
+      if (ui.reasonEditFilter === "dismiss") return row.kind === "Dismissed";
+      return true;
+    });
+    if (!rows.length) {
+      section.appendChild(h("p", {
+        id: "reason-edit-empty",
+        class: "style-callout",
+        text: "Reasons you give when you save or dismiss a piece will show up here."
+      }));
+    } else {
+      var limit = ui.reasonEditLimit || 20;
+      rows.slice(0, limit).forEach(function (row) {
+        var line = h("article", { class: "reason-edit-row" });
+        line.appendChild(reasonEditThumb(byId(row.id)));
+        var copy = h("div", { class: "reason-edit-copy" });
+        if (row.brand) copy.appendChild(h("p", { class: "retailer", text: row.brand }));
+        copy.appendChild(h("p", { class: "reason-edit-name", text: row.name }));
+        copy.appendChild(h("p", { class: "reason-edit-reason", text: row.reason || "No reason given" }));
+        var meta = h("p", { class: "reason-edit-meta" });
+        meta.appendChild(h("span", { class: "reason-edit-kind", text: row.kind }));
+        if (row.at && String(row.at).length >= 10) {
+          var when = purchaseDateLabel(row.at);
+          if (when && when !== "Date not recorded") meta.appendChild(document.createTextNode(" · " + when));
+        }
+        if (ui.reasonEditKey === row.key) meta.appendChild(h("span", { class: "reason-edit-updated", text: "Updated." }));
+        copy.appendChild(meta);
+        line.appendChild(copy);
+        line.appendChild(h("button", {
+          type: "button",
+          class: "reason-edit-edit",
+          "data-action": "edit-listed-reason",
+          "data-id": row.key,
+          "data-kind": row.kind,
+          "data-product": row.id,
+          text: "Edit"
+        }));
+        section.appendChild(line);
+      });
+      if (rows.length > limit) {
+        section.appendChild(h("button", { type: "button", class: "texty", "data-action": "reason-edit-more", text: "Show more" }));
+      }
+    }
+    return section;
+  }
+
   function styleView() {
     var wrap = h("div", { id: "style" });
     wrap.appendChild(h("h1", { id: "style-heading", class: "store-title", text: styleHeading() }));
@@ -2925,6 +3087,7 @@
       }));
     }
     wrap.appendChild(notes);
+    wrap.appendChild(reasonEditSection());
     rows.forEach(function (row) {
       var line = h("div", { class: "style-row" });
       if (row.kind === "Context") line.appendChild(styleContextMark());
@@ -4429,6 +4592,19 @@
     });
   }
 
+  function parkFeedbackHint(underNote) {
+    var hint = document.getElementById("dismiss-hint");
+    var note = document.getElementById("dismiss-note");
+    var chips = document.getElementById("dismiss-chips");
+    var form = document.getElementById("dismiss-form");
+    if (!hint || !form) return;
+    if (underNote && note && note.parentElement) {
+      note.parentElement.appendChild(hint);
+      return;
+    }
+    if (chips) form.insertBefore(hint, chips);
+  }
+
   function openReasonEdit(button) {
     var eventId = button.getAttribute("data-id") || "";
     var kind = button.getAttribute("data-kind") || "";
@@ -4444,8 +4620,13 @@
     document.getElementById("dismiss-title").textContent = "Edit reason";
     document.getElementById("dismiss-name").textContent = row && row.querySelector(".style-title") ? row.querySelector(".style-title").textContent : "";
     document.getElementById("dismiss-note-label").textContent = "Reason";
+    var noteField = document.getElementById("dismiss-note");
+    noteField.rows = 1;
+    noteField.classList.remove("is-multiline");
+    parkFeedbackHint(false);
     var hint = document.getElementById("dismiss-hint");
     if (hint) hint.textContent = "1 to 500 characters.";
+    noteField.removeAttribute("aria-describedby");
     var chips = document.getElementById("dismiss-chips");
     chips.hidden = true;
     chips.replaceChildren();
@@ -4456,9 +4637,97 @@
     note.value = shown;
     var saveBtn = document.getElementById("dismiss-save");
     if (saveBtn) saveBtn.textContent = "Save";
+    var skipBtn = document.querySelector("#modal [data-action='skip-feedback']");
+    if (skipBtn) skipBtn.textContent = "Cancel";
     var dialog = document.getElementById("modal");
     if (!dialog.open) dialog.showModal();
     note.focus();
+  }
+
+  function openListedReason(button) {
+    var eventId = button.getAttribute("data-id") || "";
+    var kind = button.getAttribute("data-kind") || "";
+    var productId = button.getAttribute("data-product") || "";
+    var row = button.closest ? button.closest(".reason-edit-row") : null;
+    var shown = "";
+    reasonEditRows().forEach(function (item) {
+      if (item.key === eventId) shown = item.reason;
+    });
+    ui.contextEditId = eventId;
+    ui.reasonKind = kind;
+    ui.feedbackMode = "edit-listed-reason";
+    ui.dismissId = productId;
+    ui.modalOpener = button;
+    document.getElementById("dismiss-title").textContent = "Edit reason";
+    document.getElementById("dismiss-name").textContent = row && row.querySelector(".reason-edit-name") ? row.querySelector(".reason-edit-name").textContent : "";
+    document.getElementById("dismiss-note-label").textContent = "Reason";
+    var note = document.getElementById("dismiss-note");
+    note.maxLength = 500;
+    note.rows = 3;
+    note.classList.add("is-multiline");
+    note.value = shown === "No reason given" ? "" : shown;
+    parkFeedbackHint(true);
+    note.setAttribute("aria-describedby", "dismiss-hint");
+    var hint = document.getElementById("dismiss-hint");
+    if (hint) hint.textContent = "Leave this blank if you don't want a reason.";
+    var chips = document.getElementById("dismiss-chips");
+    chips.hidden = true;
+    chips.replaceChildren();
+    var sizeRow = document.getElementById("purchase-size-row");
+    if (sizeRow) sizeRow.hidden = true;
+    var saveBtn = document.getElementById("dismiss-save");
+    if (saveBtn) saveBtn.textContent = "Save";
+    var skipBtn = document.querySelector("#modal [data-action='skip-feedback']");
+    if (skipBtn) skipBtn.textContent = "Cancel";
+    var dialog = document.getElementById("modal");
+    parkUndo();
+    if (!dialog.open) dialog.showModal();
+    note.focus();
+  }
+
+  function saveListedReason(eventId, productId, kind, text) {
+    function applyLocal() {
+      eachReasonEvent(eventId, function (ev) {
+        ev.reason = text;
+        ev.note = text;
+        ev.reasons = [];
+        if (Array.isArray(ev.reason_chips)) ev.reason_chips = [];
+        ev.agent_read_at = null;
+      });
+      if (kind === "Dismissed" && productId && state.dismissed && state.dismissed[productId]) {
+        state.dismissed[productId].note = text;
+        state.dismissed[productId].reasons = [];
+      }
+      persist();
+      scheduleFeedbackWrite();
+      ui.reasonEditKey = eventId;
+      ui.reasonEditNote = "Updated.";
+      say("Updated.");
+      if (ui.reasonEditTimer) window.clearTimeout(ui.reasonEditTimer);
+      ui.reasonEditTimer = window.setTimeout(function () {
+        if (ui.reasonEditKey !== eventId) return;
+        ui.reasonEditKey = "";
+        ui.reasonEditNote = "";
+        if (currentView === "style" && !selfTestPage()) render();
+      }, 4000);
+      var dialog = document.getElementById("modal");
+      if (dialog && dialog.open) dialog.close();
+      render();
+    }
+    var serverId = "";
+    eachReasonEvent(eventId, function (ev) {
+      if (ev.id) serverId = ev.id;
+    });
+    var api = accountApi();
+    if (!serverId || !api || !api.session || !api.session() || !api.updateFeedbackReason) {
+      applyLocal();
+      return;
+    }
+    api.updateFeedbackReason(serverId, text).then(applyLocal, function () {
+      var hint = document.getElementById("dismiss-hint");
+      if (hint) hint.textContent = "That didn't save. Your edit is still here.";
+      say("That didn't save. Your edit is still here.");
+    });
   }
 
   function openContextEdit(eventId, opener) {
@@ -4541,6 +4810,12 @@
       note.value = mode === "edit" && state.dismissed[id] && state.dismissed[id].note ? state.dismissed[id].note : "";
     }
     var dialog = document.getElementById("modal");
+    var skipBtn = document.querySelector("#modal [data-action='skip-feedback']");
+    if (skipBtn) skipBtn.textContent = "Skip";
+    note.rows = 1;
+    note.classList.remove("is-multiline");
+    note.removeAttribute("aria-describedby");
+    parkFeedbackHint(false);
     parkUndo();
     if (!dialog.open) dialog.showModal();
     note.focus();
@@ -4907,6 +5182,15 @@
       if (ui.drawerId) fillDrawer();
     } else if (action === "edit-dismiss") {
       openFeedbackSheet("edit", id, t);
+    } else if (action === "edit-listed-reason") {
+      openListedReason(t);
+    } else if (action === "reason-edit-more") {
+      ui.reasonEditLimit = (ui.reasonEditLimit || 20) + 20;
+      render();
+    } else if (action === "reason-edit-filter") {
+      ui.reasonEditFilter = t.getAttribute("data-value") || "all";
+      ui.reasonEditLimit = 20;
+      render();
     } else if (action === "edit-reason" || action === "edit-context" || action === "edit-dismiss") {
       openReasonEdit(t);
     } else if (action === "toggle-reason") {
@@ -5161,6 +5445,16 @@
       var reasons = selectedReasons();
       var note = oneLine(document.getElementById("dismiss-note").value);
       var mode = ui.feedbackMode;
+      if (mode === "edit-listed-reason") {
+        var edited = String(note || "").replace(/\s+/g, " ").trim();
+        var editHint = document.getElementById("dismiss-hint");
+        if (edited.length > 500 || /[<>]/.test(edited)) {
+          if (editHint) editHint.textContent = "Use up to 500 characters, with no HTML.";
+          return;
+        }
+        saveListedReason(ui.contextEditId, ui.dismissId, ui.reasonKind, edited);
+        return;
+      }
       if (mode === "edit-reason" || mode === "edit-context") {
         var nextNote = contextNoteText(note);
         var hint = document.getElementById("dismiss-hint");
@@ -5244,6 +5538,12 @@
   }
 
   function onKey(e) {
+    if (e.key === "Enter" && e.target && e.target.id === "dismiss-note" && !e.target.classList.contains("is-multiline") && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      var noteForm = document.getElementById("dismiss-form");
+      if (noteForm) noteForm.requestSubmit();
+      return;
+    }
     var catItem = e.target.closest && e.target.closest("#cat-nav > .cat-item");
     if (catItem && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Escape" || e.key === "Tab")) {
       var menu = catItem.querySelector(".cat-menu");
@@ -5540,6 +5840,49 @@
       var captionBox = document.getElementById("style-caption").getBoundingClientRect();
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
+      check("reason-edit-empty", text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text("#reason-edit-empty") === "Reasons you give when you save or dismiss a piece will show up here." && !document.querySelector(".reason-edit-row"));
+      state.feedbackEvents.push({
+        event_id: "reason-edit-test",
+        action: "save",
+        product_id: "real-halo-tee",
+        reasons: [],
+        reason: "The waist is easy.",
+        note: "The waist is easy.",
+        at: "2026-11-20T12:00:00-08:00",
+        product_snapshot: { name: "Halo Essential Tee", brand: "Vuori" }
+      });
+      render();
+      var reasonRow = document.querySelector(".reason-edit-row");
+      check("reason-edit-row", !!reasonRow && reasonRow.querySelector(".reason-edit-kind").textContent === "Saved" && reasonRow.textContent.indexOf("The waist is easy.") !== -1 && reasonRow.textContent.indexOf("Halo") !== -1);
+      reasonRow.querySelector("[data-action='edit-listed-reason']").click();
+      check("reason-edit-open", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "The waist is easy." && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Cancel" && document.activeElement === document.getElementById("dismiss-note"));
+      document.getElementById("dismiss-note").value = "Too short.";
+      document.querySelector("#modal [data-action='skip-feedback']").click();
+      check("reason-edit-cancel", !document.getElementById("modal").open && document.querySelector(".reason-edit-reason").textContent === "The waist is easy.");
+      document.querySelector("[data-action='edit-listed-reason']").click();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      check("reason-edit-escape", !document.getElementById("modal").open && document.querySelector(".reason-edit-reason").textContent === "The waist is easy.");
+      document.querySelector("[data-action='edit-listed-reason']").click();
+      document.getElementById("dismiss-note").value = "";
+      document.getElementById("dismiss-form").requestSubmit();
+      check("reason-edit-blank", !document.getElementById("modal").open && document.querySelector(".reason-edit-updated").textContent === "Updated." && document.querySelector(".reason-edit-reason").textContent === "No reason given");
+      window.__museSessionApi = {
+        session: function () { return { userId: "11111111-1111-4111-8111-111111111111" }; },
+        updateFeedbackReason: function () {
+          return { then: function (_ok, bad) { if (bad) bad(new Error("no")); return this; } };
+        }
+      };
+      state.feedbackEvents[state.feedbackEvents.length - 1].id = "reason-edit-test";
+      render();
+      document.querySelector("[data-action='edit-listed-reason']").click();
+      document.getElementById("dismiss-note").value = "Keep this";
+      document.getElementById("dismiss-form").requestSubmit();
+      check("reason-edit-error", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "Keep this" && document.getElementById("dismiss-hint").textContent === "That didn't save. Your edit is still here.");
+      document.getElementById("modal").close();
+      window.__museSessionApi = null;
+      state.feedbackEvents = state.feedbackEvents.filter(function (ev) { return ev.event_id !== "reason-edit-test" && ev.id !== "reason-edit-test"; });
+      ui.reasonEditNote = "";
+      ui.reasonEditKey = "";
       go("#closet");
       var closetTop = document.querySelector("#closet-head .store-title").getBoundingClientRect().top;
       go("#style");
@@ -8653,7 +8996,7 @@
     var dismissed = preview.dismissed || {};
     Object.keys(dismissed).forEach(function (id) {
       var row = dismissed[id] || {};
-      state.dismissed[id] = { reasons: row.reasons || [], note: row.note || "" };
+      state.dismissed[id] = { reasons: row.reasons || [], note: row.note || "", at: row.at || "" };
     });
     state.historyHidden = {};
     state.feedbackEvents = (preview.events || []).slice();
