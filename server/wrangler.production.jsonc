@@ -1,0 +1,44 @@
+{
+  // Production config for muse-mcp. From server/, deploy with:
+  //   CLOUDFLARE_ACCOUNT_ID=5abc6fb1dcfcfabc54d582e287536e0d npx wrangler deploy --config wrangler.production.jsonc
+  "name": "muse-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "vars": {
+    "ISSUER": "https://muse-mcp.mya-chhadia.workers.dev",
+    "MCP_SERVER_URL": "https://muse-mcp.mya-chhadia.workers.dev/mcp",
+    // On after supabase/migrations/20261123050000_daily_caps_generous.sql is applied.
+    "DAILY_CAPS_ENABLED": "true",
+    // Free-plan caps are divided across this many accounts. Change it and redeploy muse-mcp to rescale.
+    "EXPECTED_ACCOUNTS": "10",
+    // One scan per account. The rack calls POST /scan. 600 seconds is 10 minutes.
+    "SCAN_COOLDOWN_SECONDS": "600",
+    // Webhook hosts the Worker will POST to. The browser never calls these.
+    "WEBHOOK_HOSTS": "api2.cursor.sh",
+    // Browser origins allowed to call /scan and /scan-webhook.
+    "SCAN_ALLOWED_ORIGINS": "https://muse-app.mya-chhadia.workers.dev,http://127.0.0.1:8765,http://localhost:8765"
+  },
+  // WEBHOOK_ENC_KEY is a Worker secret that is already set in production. NEVER regenerate or re-put it: a new key can't decrypt saved webhooks, and every connected scan routine breaks.
+  // Production OAUTH_KV namespace. Do not change.
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "d1f6dc672fd74e5d9f7a9fe2218eb8ab"
+    }
+  ],
+  "triggers": {
+    "crons": ["15 4 * * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  }
+}

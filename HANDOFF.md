@@ -66,6 +66,8 @@ Planned, not started:
 
 Do not deploy from CI. Deploy from a machine that already has the Cloudflare token in its environment. Do not print that token.
 
+Lane (Mya's other-account bot) now owns Muse dev and deploys.
+
 ### muse-app
 
 Assets-only Worker. No Worker script and no KV.
@@ -82,10 +84,10 @@ Assets-only Worker. No Worker script and no KV.
 From `server/`:
 
 ```
-CLOUDFLARE_ACCOUNT_ID=5abc6fb1dcfcfabc54d582e287536e0d npx wrangler deploy
+CLOUDFLARE_ACCOUNT_ID=5abc6fb1dcfcfabc54d582e287536e0d npx wrangler deploy --config wrangler.production.jsonc
 ```
 
-The `wrangler.jsonc` committed on `main` is a local placeholder: issuer and MCP URL are `http://127.0.0.1:8787`, and the KV id is all zeros. Production uses a **local overlay** that is not committed. That overlay must keep:
+`server/wrangler.production.jsonc` is the production config. It sets:
 
 - `ISSUER` = `https://muse-mcp.mya-chhadia.workers.dev`
 - `MCP_SERVER_URL` = `https://muse-mcp.mya-chhadia.workers.dev/mcp`
@@ -94,9 +96,9 @@ The `wrangler.jsonc` committed on `main` is a local placeholder: issuer and MCP 
 - `EXPECTED_ACCOUNTS` = `"10"`
 - `SCAN_COOLDOWN_SECONDS` = `"600"`
 
-Do not replace the overlay with the placeholder from `main`.
+Never deploy `server/wrangler.jsonc` to production. That file is the local placeholder. Its issuer and MCP URL are `http://127.0.0.1:8787`, and its KV id is all zeros.
 
-The committed file also sets `compatibility_flags` to `nodejs_compat` and `global_fetch_strictly_public`, webhook host `api2.cursor.sh`, scan origins for the storefront and local `127.0.0.1:8765` / `localhost:8765`, and a cron `15 4 * * *`. That cron runs `purgeExpiredData` on OAuth storage. It is not the nightly shopping scan.
+`server/wrangler.production.jsonc` also sets `compatibility_flags` to `nodejs_compat` and `global_fetch_strictly_public`, webhook host `api2.cursor.sh`, scan origins for the storefront and local `127.0.0.1:8765` / `localhost:8765`, and a cron `15 4 * * *`. That cron runs `purgeExpiredData` on OAuth storage. It is not the nightly shopping scan.
 
 ### Verify a deploy
 
@@ -106,7 +108,7 @@ The committed file also sets `compatibility_flags` to `nodejs_compat` and `globa
 - `wrangler tail` is clean of `Illegal invocation`.
 - Live `app.js` and `app.css` SHA1s match `main`.
 - `preview-fixtures.js` on the storefront returns 404.
-- The deploy output shows the overlay bindings, not the placeholder KV id.
+- The deploy output shows the KV id from `server/wrangler.production.jsonc`, not the all-zero placeholder in `server/wrangler.jsonc`.
 
 ### Known test failures
 
@@ -162,7 +164,7 @@ Worker secrets on `muse-mcp` (set with `npx wrangler secret put`, not in git):
 - `SUPABASE_JWT_SECRET` (optional in the type, read when verifying a Supabase access token)
 - `WEBHOOK_ENC_KEY` encrypts each account's scan webhook URL and sender key. Never regenerate it. A new key cannot decrypt webhooks already saved, so every connected routine breaks.
 
-Wrangler vars, in the production overlay (the committed file has the same names with local defaults):
+Wrangler vars, in `server/wrangler.production.jsonc` (`server/wrangler.jsonc` has the same names with local defaults):
 
 - `ISSUER`
 - `MCP_SERVER_URL`
