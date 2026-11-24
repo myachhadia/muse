@@ -33,7 +33,7 @@ window.MUSE_PREVIEW = {
       category: "Dresses",
       subcategory: "Mini",
       brand_name: "Reformation",
-      price: { amount: "228.00", currency: "USD" },
+      price: { amount: "228.00", currency: "USD", compare_at: "320.00" },
       image_url: "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=640&q=70",
       why_picked: "The slip is simple, and cobalt is a color she already wears.",
       created_at: "2026-11-23T12:00:00.000Z"

@@ -1212,7 +1212,7 @@
     state.undo = {
       kind: "purchase",
       productId: productId,
-      label: label || ("Purchased " + (piece ? piece.name : "this piece"))
+      label: label || "Marked as bought"
     };
     persist();
     armUndo();
@@ -2006,7 +2006,7 @@
     var was = moneyAmount(originalAmount, currency) || moneyAmount(originalAmount, "USD");
     var percent = Math.round((originalAmount - amount) / originalAmount * 100);
     if (!was || percent < 1) return { sale: sale };
-    return { sale: sale, was: was, off: "-" + percent + "%" };
+    return { sale: sale, was: was, off: percent + "% off" };
   }
 
   function priceLine(p) {
@@ -2369,7 +2369,12 @@
   }
 
   function card(p) {
-    var root = h("article", { class: "card" + (isProposal(p) ? " proposal" : ""), "data-product": p.id });
+    var root = h("article", {
+      class: "card" + (isProposal(p) ? " proposal" : ""),
+      "data-product": p.id,
+      "data-action": "open",
+      "data-id": p.id
+    });
     var photoBtn = h("button", { type: "button", class: "photo-btn", "data-action": "open", "data-id": p.id, "data-focus-key": "open-" + p.id, "aria-label": "View " + p.name });
     photoBtn.appendChild(photo(p.id, imageAlt(p)));
     photoBtn.addEventListener("pointerenter", function (e) {
@@ -2387,19 +2392,21 @@
       "aria-pressed": state.saved[p.id] ? "true" : "false",
       "aria-label": (state.saved[p.id] ? "Saved, remove " : "Save ") + p.name
     }, [icon("heart")]);
-    root.append(photoBtn, save);
+    var dismiss = h("button", {
+      type: "button",
+      class: "dismiss-photo",
+      "data-action": "ask-dismiss",
+      "data-id": p.id,
+      "aria-label": "Dismiss"
+    }, [icon("close")]);
+    root.append(photoBtn, dismiss, save);
     if (isProposal(p)) root.appendChild(h("p", { class: "retailer", text: proposalLabel(p) }));
     if (p.source_name) root.appendChild(h("p", { class: "retailer", text: p.source_name }));
     root.appendChild(h("h2", { class: "name" }, [h("button", { type: "button", class: "name-btn", "data-action": "open", "data-id": p.id, text: p.name })]));
-    if (isPurchased(p.id)) root.appendChild(purchasedBadge(p.id));
     root.appendChild(priceRow(p));
+    if (isPurchased(p.id)) root.appendChild(purchasedBadge(p.id));
     if (p.relationship === "user_added") root.appendChild(h("p", { class: "added-tag", text: "Added by you" }));
     else if (!isProposal(p) && p.relationship !== "bot_recommendation") root.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
-    if (showsStoreLink(p)) root.appendChild(storeAnchor(p, "card", "Open at retailer"));
-    var actions = h("div", { class: "card-actions" });
-    if (!isPurchased(p.id)) actions.appendChild(h("button", { type: "button", "data-action": "ask-purchase", "data-id": p.id, text: "Purchased" }));
-    actions.appendChild(h("button", { type: "button", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" }));
-    root.appendChild(actions);
     return root;
   }
 
@@ -4285,14 +4292,13 @@
     var p = byId(ui.drawerId);
     var body = document.getElementById("drawer-body");
     if (!p) { body.replaceChildren(); return; }
-    var painted = !!document.querySelector("#drawer .drawer-info details");
     var openNames = {};
-    if (painted) {
+    if (!ui.collapseDrawer && ui.drawerPieceId === p.id) {
       document.querySelectorAll("#drawer details[open] > summary h3").forEach(function (node) {
         openNames[node.textContent] = true;
       });
     }
-    ui.drawerPainted = painted;
+    ui.drawerPieceId = p.id;
     ui.drawerSections = openNames;
     var layout = h("div", { class: "drawer-layout" });
     var photoCol = h("div", { class: "drawer-photo" });
@@ -4305,7 +4311,9 @@
     if (p.source_name) info.appendChild(h("p", { class: "retailer", text: p.source_name }));
     info.appendChild(h("h2", { text: p.name }));
     if (isPurchased(p.id)) info.appendChild(purchasedBadge(p.id));
-    info.appendChild(h("p", { class: p.relationship === "user_added" ? "added-tag" : "meta", text: relationMeta(p) }));
+    if (p.relationship !== "bot_recommendation") {
+      info.appendChild(h("p", { class: p.relationship === "user_added" ? "added-tag" : "meta", text: relationMeta(p) }));
+    }
     info.appendChild(priceRow(p));
     var stockNote = oneLine(p.buyability_reason);
     if (stockNote && stockNote.indexOf("Opening the link is not a purchase") === -1 && stockNote.indexOf("Stock, reviews, and ratings are unknown") === -1) {
@@ -4338,7 +4346,7 @@
         class: "btn-secondary",
         "data-action": "ask-purchase",
         "data-id": p.id,
-        text: "Purchased"
+        text: "I bought this"
       }));
     }
     actions.append(
@@ -4356,7 +4364,7 @@
     if (p.user_feedback) whyKids.push(h("p", { text: p.user_feedback }));
     var uses = (p.occasions_tentative || []).map(oneLine).filter(Boolean);
     if (uses.length) whyKids.push(h("p", { text: "Tentative use: " + uses.join(", ") + "." }));
-    if (whyKids.length) info.appendChild(section(p.reference_only === true ? "Why this reference" : "Why this piece", whyKids, true));
+    if (whyKids.length) info.appendChild(section(p.reference_only === true ? "Why this reference" : "Why this piece", whyKids));
     var fitKids = [
       h("p", { text: p.user_size && p.user_size.value ? "Your note: " + p.user_size.value + "." : "No size confirmed for you on this piece." }),
       lineIf(p.user_size && p.user_size.evidence),
@@ -4404,11 +4412,14 @@
     body.replaceChildren(layout);
   }
 
-  function section(title, kids, open) {
-    var isOpen = ui.drawerPainted ? !!(ui.drawerSections && ui.drawerSections[title]) : !!open;
+  function section(title, kids) {
+    var isOpen = !!(ui.drawerSections && ui.drawerSections[title]);
     var d = h("details", isOpen ? { open: true } : {});
     var summary = h("summary");
     summary.appendChild(h("h3", { text: title }));
+    var chevron = icon("chevron");
+    chevron.classList.add("drawer-chevron");
+    summary.appendChild(chevron);
     d.appendChild(summary);
     kids.forEach(function (kid) { if (kid) d.appendChild(kid); });
     return d;
@@ -4424,11 +4435,13 @@
     var card = opener && opener.closest ? opener.closest("[data-product]") : null;
     var shotIndex = card ? Number(card.getAttribute("data-shot") || "0") : 0;
     if (ui.drawerId !== id) ui.galleryIndex = isFinite(shotIndex) ? shotIndex : 0;
+    ui.collapseDrawer = true;
     ui.drawerId = id;
     ui.drawerOpener = opener || document.activeElement;
     ui.focusKey = (ui.drawerOpener && ui.drawerOpener.getAttribute && ui.drawerOpener.getAttribute("data-focus-key")) || "";
     if (ui.drawerOpener && isShown(ui.drawerOpener)) ui.drawerOpener.focus();
     fillDrawer();
+    ui.collapseDrawer = false;
     var dialog = document.getElementById("drawer");
     if (!dialog.open) dialog.showModal();
     noteOverlay("drawer", id);
@@ -4827,7 +4840,7 @@
     appendPurchaseEvent(id, reasons, note, size);
     rememberPurchase(id);
     syncPurchase(id, reasons, note, size);
-    say("Purchased " + piece.name + ". Muse is not placing an order.");
+    say("Marked as bought. Muse is not placing an order.");
   }
 
   function finishOwned(id, reasons, note, size) {
@@ -6306,8 +6319,8 @@
       var dealCard = document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey']");
       var centCard = document.querySelector("[data-product='abercrombie-merino-wool-blend-v-neck-sweater-gray']");
       check("retail-prices", !!wholeCard && wholeCard.querySelector(".price").textContent === "$198" && !wholeCard.querySelector(".price-was") && document.getElementById("grid").textContent.indexOf("USD ") === -1);
-      check("markdown-card", !!dealCard && dealCard.querySelector(".price").textContent === "$103" && dealCard.querySelector(".price-was").textContent === "$148" && dealCard.querySelector(".price-off").textContent === "-30%" && dealCard.textContent.indexOf("USD") === -1);
-      check("cents-price", !!centCard && centCard.querySelector(".price").textContent === "$54.99" && centCard.querySelector(".price-was").textContent === "$80" && centCard.querySelector(".price-off").textContent === "-31%");
+      check("markdown-card", !!dealCard && dealCard.querySelector(".price").textContent === "$103" && dealCard.querySelector(".price-was").textContent === "$148" && dealCard.querySelector(".price-off").textContent === "30% off" && dealCard.textContent.indexOf("USD") === -1);
+      check("cents-price", !!centCard && centCard.querySelector(".price").textContent === "$54.99" && centCard.querySelector(".price-was").textContent === "$80" && centCard.querySelector(".price-off").textContent === "31% off");
       function cardPrice(id) {
         var node = document.querySelector("[data-product='" + id + "']");
         return {
@@ -6321,13 +6334,13 @@
       var bomberPrice = cardPrice("real-cottonon-bomber");
       var haloPrice = cardPrice("real-halo-tee");
       var alpinePrice = cardPrice("real-alpine-vest");
-      check("loved-prices", !!bluePrice.card && bluePrice.sale === "$22.49" && bluePrice.was === "$29.99" && bluePrice.off === "-25%" && bomberPrice.sale === "$59.99" && bomberPrice.was === "$79.99" && bomberPrice.off === "-25%" && haloPrice.sale === "$51" && haloPrice.was === "$64" && haloPrice.off === "-20%" && alpinePrice.sale === "$128" && alpinePrice.was === "" && cardPrice("real-maven-wideleg").sale === "$168" && cardPrice("real-sander-trouser").sale === "$168" && bluePrice.card.textContent.indexOf("USD") === -1 && bluePrice.card.textContent.indexOf("Reference only") === -1 && bluePrice.card.textContent.indexOf("New from Muse") === -1 && haloPrice.card.textContent.indexOf("Price not verified") === -1);
+      check("loved-prices", !!bluePrice.card && bluePrice.sale === "$22.49" && bluePrice.was === "$29.99" && bluePrice.off === "25% off" && bomberPrice.sale === "$59.99" && bomberPrice.was === "$79.99" && bomberPrice.off === "25% off" && haloPrice.sale === "$51" && haloPrice.was === "$64" && haloPrice.off === "20% off" && alpinePrice.sale === "$128" && alpinePrice.was === "" && cardPrice("real-maven-wideleg").sale === "$168" && cardPrice("real-sander-trouser").sale === "$168" && bluePrice.card.textContent.indexOf("USD") === -1 && bluePrice.card.textContent.indexOf("Reference only") === -1 && bluePrice.card.textContent.indexOf("New from Muse") === -1 && haloPrice.card.textContent.indexOf("Price not verified") === -1);
       check("cards-use-price", ORDER.every(function (id) {
         var piece = byId(id);
         var card = document.querySelector("[data-product='" + id + "']");
         return !!card && finiteAmount(piece.price) != null && card.textContent.indexOf("Price not verified") === -1 && !!card.querySelector(".price");
       }));
-      check("owned", bluePrice.card.textContent.indexOf("Owned favorite") !== -1 && bluePrice.card.textContent.indexOf("Reference only") === -1 && !!bluePrice.card.querySelector("a.card-link"));
+      check("owned", bluePrice.card.textContent.indexOf("Owned favorite") !== -1 && bluePrice.card.textContent.indexOf("Reference only") === -1 && !bluePrice.card.querySelector("a.card-link, [data-action='ask-purchase']"));
       check("liked", haloPrice.card.textContent.indexOf("Liked reference") !== -1 && haloPrice.card.textContent.indexOf("Reference only") === -1 && haloPrice.card.textContent.indexOf("New from Muse") === -1);
       check("alts", ORDER.every(function (id) {
         var piece = byId(id);
@@ -6340,8 +6353,7 @@
         var card = document.querySelector("[data-product='" + id + "']");
         var img = card && card.querySelector("img");
         var remote = shownRemote(piece);
-        var link = card && card.querySelector("a.card-link");
-        return !!remote && !!img && img.getAttribute("src") === remote.url && img.getAttribute("loading") === "lazy" && img.referrerPolicy === "no-referrer" && img.alt === remote.alt && !!link && link.textContent === "Open at retailer" && link.getAttribute("href") === piece.product_url && card.textContent.indexOf("Photo:") === -1 && card.textContent.indexOf("Reference only") === -1;
+        return !!remote && !!img && img.getAttribute("src") === remote.url && img.getAttribute("loading") === "lazy" && img.referrerPolicy === "no-referrer" && img.alt === remote.alt && !card.querySelector("a.card-link, [data-action='ask-purchase']") && card.textContent.indexOf("Photo:") === -1 && card.textContent.indexOf("Reference only") === -1;
       }));
       check("pick-photos", ORDER.filter(function (id) { return byId(id).relationship === "muse_proposal"; }).every(function (id) {
         var piece = byId(id);
@@ -6366,14 +6378,14 @@
       check("drawer-close-clear", drawerClose.getAttribute("aria-label") === "Close details" && drawerCloseBox.width >= 44 && drawerCloseBox.height >= 44 && !drawerNameHitsClose);
       document.getElementById("drawer").close();
       document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey'] [data-action='open']").click();
-      check("markdown-drawer", document.querySelector("#drawer .price").textContent === "$103" && document.querySelector("#drawer .price-was").textContent === "$148" && document.querySelector("#drawer .price-off").textContent === "-30%");
+      check("markdown-drawer", document.querySelector("#drawer .price").textContent === "$103" && document.querySelector("#drawer .price-was").textContent === "$148" && document.querySelector("#drawer .price-off").textContent === "30% off");
       check("no-queue-drawer", !document.querySelector("#drawer [data-action='queue']"));
       document.getElementById("drawer").close();
       document.querySelector("[data-product='alo-accolade-quarter-zip-athletic-heather-grey'] [data-action='save']").click();
       document.querySelector("#modal [data-action='skip-feedback']").click();
       go("#store/saved");
       var savedDeal = document.querySelector("#grid [data-product='alo-accolade-quarter-zip-athletic-heather-grey']");
-      check("markdown-saved", !!savedDeal && savedDeal.querySelector(".price").textContent === "$103" && savedDeal.querySelector(".price-was").textContent === "$148" && savedDeal.querySelector(".price-off").textContent === "-30%");
+      check("markdown-saved", !!savedDeal && savedDeal.querySelector(".price").textContent === "$103" && savedDeal.querySelector(".price-was").textContent === "$148" && savedDeal.querySelector(".price-off").textContent === "30% off");
       go("#store/discover");
       document.querySelector("[data-action='undo']").click();
       var q = document.getElementById("q");
@@ -6727,7 +6739,12 @@
       document.querySelector("[data-product='real-cottonon-blue-top'] [data-action='open']").focus();
       var opener = document.querySelector("[data-product='real-cottonon-blue-top'] [data-action='open']");
       opener.click();
-      check("drawer-blue", document.getElementById("drawer").open && text("#drawer").indexOf("Why this piece") !== -1 && text("#drawer").indexOf("Why This Reference") === -1 && text("#drawer").indexOf("Sovereign Blue is out of stock") !== -1 && text("#drawer").indexOf("Reference only") === -1 && text("#drawer").indexOf("New from Muse") === -1 && document.querySelector("#drawer .price").textContent === "$22.49" && document.querySelector("#drawer .price-was").textContent === "$29.99" && document.querySelector("#drawer .price-off").textContent === "-25%");
+      check("drawer-blue", document.getElementById("drawer").open && text("#drawer").indexOf("Why this piece") !== -1 && text("#drawer").indexOf("Why This Reference") === -1 && text("#drawer").indexOf("Sovereign Blue is out of stock") !== -1 && text("#drawer").indexOf("Reference only") === -1 && text("#drawer").indexOf("New from Muse") === -1 && document.querySelector("#drawer .price").textContent === "$22.49" && document.querySelector("#drawer .price-was").textContent === "$29.99" && document.querySelector("#drawer .price-off").textContent === "25% off");
+      var closedSummaries = document.querySelectorAll("#drawer summary");
+      check("drawer-sections-closed", closedSummaries.length >= 4 && !document.querySelector("#drawer details[open]") && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "I bought this");
+      closedSummaries[0].click();
+      check("drawer-section-opens", document.querySelectorAll("#drawer details[open]").length === 1);
+      closedSummaries[0].click();
       var blueLink = document.querySelector("#drawer a.btn-primary");
       check("blue-link", !!blueLink && blueLink.textContent === "Open at retailer" && blueLink.getAttribute("href") === byId("real-cottonon-blue-top").product_url && blueLink.target === "_blank" && text("#drawer").indexOf("Storefront link not on file") === -1);
       check("xs-note", text("#drawer").indexOf("XS") !== -1 && text("#drawer").indexOf("not order verification") !== -1);
@@ -6752,8 +6769,8 @@
       var rackCards = document.querySelectorAll("#grid .card");
       check("one-purchase-button", rackCards.length > 0 && document.body.textContent.indexOf("Not purchased") === -1 && !document.querySelector("[data-action='approve-purchase'], [data-action='ask-mark'], [data-action='not-purchased']") && Array.prototype.every.call(rackCards, function (card) {
         var buttons = card.querySelectorAll("[data-action='ask-purchase']");
-        return buttons.length === 1 && buttons[0].textContent === "Purchased";
-      }) && document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "Purchased");
+        return buttons.length === 0;
+      }) && document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "I bought this");
       var visitsBefore = (state.visits || []).length;
       document.querySelector("#drawer [data-action='ask-purchase']").click();
       var sizeField = document.getElementById("purchase-size");
@@ -6804,7 +6821,8 @@
       check("closet-remove", !inCloset("real-cottonon-bomber") && isPurchased("real-cottonon-bomber") && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length === bomberPurchases && state.feedbackEvents.some(function (ev) { return ev.type === "closet_remove" && ev.product_id === "real-cottonon-bomber"; }) && !document.querySelector("#closet-grid [data-product='real-cottonon-bomber']"));
       go("#store/discover");
       check("purchased-stays-off-rack", !document.querySelector("#grid [data-product='real-cottonon-bomber']") && !state.dismissed["real-cottonon-bomber"]);
-      document.querySelector("[data-product='real-sander-trouser'] [data-action='ask-purchase']").click();
+      document.querySelector("[data-product='real-sander-trouser'] [data-action='open']").click();
+      document.querySelector("#drawer [data-action='ask-purchase']").click();
       check("purchase-skip-sheet", document.getElementById("modal").open && !isPurchased("real-sander-trouser"));
       document.querySelector("#modal [data-action='skip-feedback']").click();
       var skippedBuy = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-sander-trouser"; }).pop();
@@ -6821,8 +6839,8 @@
       document.querySelector("[data-product='real-halo-tee'] [data-action='open']").click();
       check("halo-size", text("#drawer").indexOf("do not transfer") !== -1 || text("#drawer").toLowerCase().indexOf("unknown") !== -1);
       check("halo-shade", text("#drawer").indexOf("historical") !== -1);
-      check("halo-storefront", !!document.querySelector("#drawer a[href^='http']") && document.querySelector("#drawer a[href^='http']").textContent.indexOf("Open at retailer") !== -1 && document.querySelector("#drawer a[href^='http']").classList.contains("btn-primary") && document.querySelector("#drawer [data-action='ask-purchase']").classList.contains("btn-secondary") && document.querySelector("#drawer a[href^='http']").getAttribute("href").indexOf("https://vuoriclothing.com/") === 0 && document.querySelector("#drawer .price").textContent === "$51" && document.querySelector("#drawer .price-was").textContent === "$64" && document.querySelector("#drawer .price-off").textContent === "-20%");
-      check("price-from-file", priceLine(byId("real-halo-tee")) === "$51 $64 -20%" && priceLine({ price: null, currency: "USD" }) === "Price not verified" && priceLine({ price: null, currency: "USD", relationship: "muse_proposal", reference_only: true }) === "Price not verified" && priceLine({ price: 48, currency: "USD" }) === "$48" && priceLine({ price: 54.99, currency: "USD" }) === "$54.99" && priceLine({ price: 117.6, currency: "USD" }) === "$117.60" && priceLine({ price: 103, currency: "USD", evidence: { compare_at_price: 148 } }) === "$103 $148 -30%" && priceLine({ price: 64, relationship: "muse_proposal", reference_only: true, evidence: { no_live_sync: true, compare_at_price: 80 } }) === "$64 $80 -20%");
+      check("halo-storefront", !!document.querySelector("#drawer a[href^='http']") && document.querySelector("#drawer a[href^='http']").textContent.indexOf("Open at retailer") !== -1 && document.querySelector("#drawer a[href^='http']").classList.contains("btn-primary") && document.querySelector("#drawer [data-action='ask-purchase']").classList.contains("btn-secondary") && document.querySelector("#drawer a[href^='http']").getAttribute("href").indexOf("https://vuoriclothing.com/") === 0 && document.querySelector("#drawer .price").textContent === "$51" && document.querySelector("#drawer .price-was").textContent === "$64" && document.querySelector("#drawer .price-off").textContent === "20% off");
+      check("price-from-file", priceLine(byId("real-halo-tee")) === "$51 $64 20% off" && priceLine({ price: null, currency: "USD" }) === "Price not verified" && priceLine({ price: null, currency: "USD", relationship: "muse_proposal", reference_only: true }) === "Price not verified" && priceLine({ price: 48, currency: "USD" }) === "$48" && priceLine({ price: 54.99, currency: "USD" }) === "$54.99" && priceLine({ price: 117.6, currency: "USD" }) === "$117.60" && priceLine({ price: 103, currency: "USD", evidence: { compare_at_price: 148 } }) === "$103 $148 30% off" && priceLine({ price: 64, relationship: "muse_proposal", reference_only: true, evidence: { no_live_sync: true, compare_at_price: 80 } }) === "$64 $80 20% off");
       check("unknown-size-gate", sizeGate(byId("real-halo-tee")).pass === false && sizeGate(byId("real-halo-tee")).reason === "No verified suitable-size stock is on file." && byId("real-halo-tee").size_availability !== "unknown");
       check("stale-gate", sizeGate({ size_availability: "stale" }).pass === false && sizeGate({ size_availability: "available", buyable_for_user: true, evidence: { stale: true } }).reason.indexOf("stale") !== -1);
       check("available-gate", sizeGate({ size_availability: "available", buyable_for_user: true }).pass === true);
@@ -6894,7 +6912,8 @@
       check("feedback-sync", document.getElementById("feedback-sync").hidden === false && text("#feedback-sync").indexOf("Feedback not synced") !== -1 && !!document.querySelector("[data-action='sync-feedback']") && !!document.querySelector("[data-action='export-feedback']"));
       var dismissFrozen = state.feedbackEvents.filter(function (ev) { return ev.type !== "purchase"; }).map(function (ev) { return JSON.stringify(ev); });
       go("#store/discover");
-      document.querySelector("[data-product='real-alpine-vest'] [data-action='ask-purchase']").click();
+      document.querySelector("[data-product='real-alpine-vest'] [data-action='open']").click();
+      document.querySelector("#drawer [data-action='ask-purchase']").click();
       document.querySelector("#dismiss-chips [data-value='Quality fabric']").click();
       document.querySelector("#dismiss-chips [data-value='Matches something I own']").click();
       document.getElementById("dismiss-note").value = "Under a coat.";
@@ -6978,7 +6997,7 @@
       document.getElementById("drawer").close();
       document.querySelector("[data-product='real-maven-wideleg'] [data-action='save']").click();
       document.querySelector("[data-product='real-halo-tee'] [data-action='open']").click();
-      check("one-purchase-in-drawer", document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "Purchased" && !document.querySelector("#drawer [data-action='ask-mark'], #drawer [data-action='not-purchased']") && text("#drawer").indexOf("Not purchased") === -1);
+      check("one-purchase-in-drawer", document.querySelectorAll("#drawer [data-action='ask-purchase']").length === 1 && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "I bought this" && !document.querySelector("#drawer [data-action='ask-mark'], #drawer [data-action='not-purchased']") && text("#drawer").indexOf("Not purchased") === -1);
       document.querySelector("#drawer [data-action='ask-purchase']").click();
       check("mark-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Why did you buy this?" && state.manualPurchases.length === 0);
       document.querySelector("#modal [data-action='skip-feedback']").click();
@@ -7072,11 +7091,11 @@
       var savedBefore = localStorage.getItem(KEY);
       go("#store/discover");
       var proposalCard = document.querySelector("[data-product='test-muse-tonight']");
-      var proposalLink = proposalCard && proposalCard.querySelector("a.card-link");
-      check("proposal-card", !!proposalCard && !proposalCard.querySelector("img") && proposalCard.textContent.indexOf("New from Muse") !== -1 && proposalCard.textContent.indexOf("2099-01-01") === -1 && proposalCard.querySelector(".price").textContent === "$64" && proposalCard.textContent.indexOf("USD") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url);
+      check("proposal-card", !!proposalCard && !proposalCard.querySelector("img") && proposalCard.textContent.indexOf("New from Muse") !== -1 && proposalCard.textContent.indexOf("2099-01-01") === -1 && proposalCard.querySelector(".price").textContent === "$64" && proposalCard.textContent.indexOf("USD") === -1 && !proposalCard.querySelector("a.card-link, [data-action='ask-purchase']"));
       check("gone-hidden", !document.querySelector("[data-product='test-muse-gone']"));
       document.querySelector("[data-product='test-muse-tonight'] [data-action='open']").click();
-      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && text("#drawer").indexOf("Open at retailer") !== -1 && text("#drawer").indexOf("No rating on file.") !== -1 && text("#drawer").indexOf("smooth waistband") !== -1);
+      var proposalLink = document.querySelector("#drawer a.btn-primary");
+      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url && text("#drawer").indexOf("No rating on file.") !== -1 && text("#drawer").indexOf("smooth waistband") !== -1);
       document.getElementById("drawer").close();
       document.querySelector("[data-action='new-tonight']").click();
       check("new-tonight", document.querySelectorAll("#grid .card").length === 1 && !!document.querySelector("[data-product='test-muse-tonight']") && !document.querySelector("[data-product='test-muse-older']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));

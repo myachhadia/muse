@@ -188,7 +188,10 @@
 
   function recommendationPiece(item) {
     var price = item.price ? Number(item.price.amount) : null;
+    var compareAt = item.price && item.price.compare_at != null ? Number(item.price.compare_at) : null;
     var shots = recommendationShots(item);
+    var evidence = { provenance: item.recommendation_source || "Recommendation" };
+    if (isFinite(compareAt) && compareAt > 0) evidence.compare_at_price = compareAt;
     return {
       id: item.id,
       name: item.title,
@@ -214,7 +217,7 @@
       size_availability: "unknown",
       attributes: [],
       occasions_tentative: [],
-      evidence: { provenance: item.recommendation_source || "Recommendation" },
+      evidence: evidence,
       user_feedback: "",
       why_muse_picked: item.why_picked || "",
       added_at: item.created_at || ""
