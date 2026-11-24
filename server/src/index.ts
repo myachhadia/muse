@@ -7,7 +7,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
 import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
-import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformBusyError, rememberPlatformToken } from "./platform.ts";
+import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "./platform.ts";
 import { dailyCapsEnabled } from "./quota.ts";
 import { handleScanRequest } from "./scan-api.ts";
 import { affiliateFeed, paymentProvider } from "./seams.ts";
@@ -133,7 +133,7 @@ async function readLimitedJson(request: Request): Promise<unknown | "too-big"> {
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await route(request, env, ctx);
+      return await runWithPlatformToken(() => route(request, env, ctx));
     } catch (error) {
       if (error instanceof PlatformBusyError) {
         return new Response(PLATFORM_BUSY_MESSAGE, { status: 503, headers: { "cache-control": "no-store" } });

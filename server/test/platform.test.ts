@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformBusyError, rememberPlatformToken } from "../src/platform.ts";
+import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "../src/platform.ts";
 
 const env = {
   SUPABASE_URL: "https://project.supabase.co",
@@ -52,9 +52,11 @@ describe("site-wide ceiling", () => {
     }) as typeof fetch;
     try {
       const guarded = guardKvWrites({ ...env, OAUTH_KV: kv as unknown as KVNamespace });
-      rememberPlatformToken("b".repeat(24));
-      await guarded.OAUTH_KV.put("grant", "one");
-      await assert.rejects(() => guarded.OAUTH_KV.put("token", "two"), (error: unknown) => error instanceof PlatformBusyError && error.message === PLATFORM_BUSY_MESSAGE);
+      await runWithPlatformToken(async () => {
+        rememberPlatformToken("b".repeat(24));
+        await guarded.OAUTH_KV.put("grant", "one");
+        await assert.rejects(() => guarded.OAUTH_KV.put("token", "two"), (error: unknown) => error instanceof PlatformBusyError && error.message === PLATFORM_BUSY_MESSAGE);
+      });
       assert.deepEqual(writes, ["grant"]);
     } finally {
       globalThis.fetch = original;
@@ -102,8 +104,10 @@ describe("site-wide ceiling", () => {
     globalThis.fetch = (async () => new Response(JSON.stringify({ allowed: false }), { status: 200 })) as typeof fetch;
     try {
       const capped = guardKvWrites({ ...env, OAUTH_KV: kv as unknown as KVNamespace });
-      rememberPlatformToken("c".repeat(24));
-      await assert.rejects(() => capped.OAUTH_KV.put("client:2", "no"), (error: unknown) => error instanceof PlatformBusyError);
+      await runWithPlatformToken(async () => {
+        rememberPlatformToken("c".repeat(24));
+        await assert.rejects(() => capped.OAUTH_KV.put("client:2", "no"), (error: unknown) => error instanceof PlatformBusyError);
+      });
       assert.equal(store.has("client:2"), false);
     } finally {
       globalThis.fetch = original;

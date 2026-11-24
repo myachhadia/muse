@@ -13,11 +13,20 @@ export class PlatformBusyError extends Error {
   }
 }
 
-const tokenStore = new AsyncLocalStorage<string>();
+interface PlatformTokenContext {
+  token: string | undefined;
+}
+
+const tokenStore = new AsyncLocalStorage<PlatformTokenContext>();
+
+export function runWithPlatformToken<T>(fn: () => T): T {
+  return tokenStore.run({ token: undefined }, fn);
+}
 
 /** Remember the signed-in Supabase token for KV writes later in this request. */
 export function rememberPlatformToken(accessToken: string): void {
-  tokenStore.enterWith(accessToken);
+  const context = tokenStore.getStore();
+  if (context) context.token = accessToken;
 }
 
 interface QuotaBody {
@@ -75,7 +84,7 @@ export function guardKvWrites(env: Env): Env {
       if (prop === "put") {
         const put = value as KVNamespace["put"];
         return (async (key: string, stored: Parameters<KVNamespace["put"]>[1], options?: Parameters<KVNamespace["put"]>[2]) => {
-          const token = tokenStore.getStore();
+          const token = tokenStore.getStore()?.token;
           if (token) {
             const allowed = await consumePlatformQuota(env, token, { requests: 0, kvWrites: 1 });
             if (!allowed) throw new PlatformBusyError();
