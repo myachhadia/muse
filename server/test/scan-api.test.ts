@@ -219,7 +219,9 @@ describe("scan webhook endpoint", () => {
 
     clock += 60_000;
     const cooled = await call(store, "/scan", { method: "POST", body: "{}" }, { fetch: fetchImpl, now });
-    assert.equal((await cooled.json()).status, "cooldown");
+    const cooledBody = await cooled.json();
+    assert.equal(cooledBody.status, "cooldown");
+    assert.equal(cooledBody.message, SCAN_MESSAGES.cooldownWorking);
     assert.equal(outbound.length, 1);
 
     clock += 11 * 60_000;
@@ -397,6 +399,24 @@ describe("scan webhook endpoint", () => {
     const parsed = JSON.parse(stored) as { key_iv: string; key_ciphertext: string };
     assert.equal(await decryptWebhookKey(parsed, SECRET), SENDER);
     assert.equal(stored.includes(`Bearer ${SENDER}`), false);
+  });
+
+  it("keeps the plain cooldown after a scan that did not wake", async () => {
+    const store = memory();
+    await store.repo.writeWebhook({
+      webhook_url: WEBHOOK,
+      ...(await encryptWebhookKey(SENDER, SECRET)),
+    });
+    const fetchImpl: typeof fetch = async () => new Response("", { status: 502 });
+    let clock = Date.parse("2026-11-23T05:00:00.000Z");
+    const now = () => new Date(clock);
+    const failed = await call(store, "/scan", { method: "POST", body: "{}" }, { fetch: fetchImpl, now });
+    assert.equal((await failed.json()).message, SCAN_MESSAGES.webhookFailed);
+    clock += 60_000;
+    const cooled = await call(store, "/scan", { method: "POST", body: "{}" }, { fetch: fetchImpl, now });
+    const body = await cooled.json();
+    assert.equal(body.status, "cooldown");
+    assert.equal(body.message, SCAN_MESSAGES.cooldown);
   });
 
   it("stops at the daily cap without writing a scan or calling the webhook", async () => {
