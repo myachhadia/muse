@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import vm from "node:vm";
 import { OAuthAuthorizationServer } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback } from "../src/auth-pages.ts";
+import { runWithPlatformToken } from "../src/platform.ts";
 import { handleLogin, SIGN_IN_LINK_REJECTED } from "../src/login-page.ts";
 
 const SUPABASE_URL = "https://example.supabase.co";
@@ -261,11 +262,11 @@ describe("oauth sign-in handoff", () => {
   it("redirects a verified callback to the stored client redirect_uri", async () => {
     const { env: oauthEnv, oauth, state, cookie } = await allowSignIn();
     const accessToken = await signAccessToken();
-    const response = await handleCallback(
+    const response = await runWithPlatformToken(() => handleCallback(
       callbackRequest(state, cookie, { access_token: accessToken, refresh_token: "r".repeat(16) }),
       { ...oauthEnv, SUPABASE_JWT_SECRET: JWT_SECRET },
       oauth,
-    );
+    ));
     assert.equal(response.status, 302);
     const location = response.headers.get("location");
     assert.ok(location);

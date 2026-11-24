@@ -30,6 +30,10 @@ describe("site-wide ceiling", () => {
     }
   });
 
+  it("throws when a token is remembered outside the request store", () => {
+    assert.throws(() => rememberPlatformToken("d".repeat(24)), /platform token store is missing/);
+  });
+
   it("counts a KV put and refuses the write when the site is busy", async () => {
     const writes: string[] = [];
     const kv = {

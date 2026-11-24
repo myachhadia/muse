@@ -13,6 +13,13 @@ export class PlatformBusyError extends Error {
   }
 }
 
+export class PlatformAuthError extends Error {
+  constructor() {
+    super("Supabase session is no longer valid");
+    this.name = "PlatformAuthError";
+  }
+}
+
 interface PlatformTokenContext {
   token: string | undefined;
 }
@@ -23,10 +30,10 @@ export function runWithPlatformToken<T>(fn: () => T): T {
   return tokenStore.run({ token: undefined }, fn);
 }
 
-/** Remember the signed-in Supabase token for KV writes later in this request. */
 export function rememberPlatformToken(accessToken: string): void {
   const context = tokenStore.getStore();
-  if (context) context.token = accessToken;
+  if (!context) throw new Error("platform token store is missing");
+  context.token = accessToken;
 }
 
 interface QuotaBody {
@@ -65,6 +72,10 @@ export async function consumePlatformQuota(
     return true;
   }
   if (response.status === 404) return true;
+  if (response.status === 401) {
+    console.error(JSON.stringify({ message: "platform quota unauthorized", status: response.status }));
+    throw new PlatformAuthError();
+  }
   if (!response.ok) {
     console.error(JSON.stringify({ message: "platform quota rejected", status: response.status }));
     return false;

@@ -7,7 +7,7 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
 import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
-import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "./platform.ts";
+import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformAuthError, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "./platform.ts";
 import { dailyCapsEnabled } from "./quota.ts";
 import { handleScanRequest } from "./scan-api.ts";
 import { affiliateFeed, paymentProvider } from "./seams.ts";
@@ -27,23 +27,24 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
     accessTokenTTL: 10 * 60,
     allowPrivateUseRedirectUris: true,
     tokenExchangeCallback: async (options) => {
-      const props = options.props as AuthProps;
-      if (props?.supabaseAccessToken) rememberPlatformToken(props.supabaseAccessToken);
-      if (options.grantType !== "refresh_token") return;
-      try {
-        assertSupabaseConfigured(options.env);
-        const refreshed = await refreshSupabaseSession({
-          supabaseUrl: options.env.SUPABASE_URL,
-          anonKey: options.env.SUPABASE_ANON_KEY,
-          jwtSecret: options.env.SUPABASE_JWT_SECRET,
-          props: options.props as AuthProps,
-        });
-        if (refreshed === options.props) return;
-        return { newProps: refreshed };
-      } catch (error) {
-        console.error(JSON.stringify({ message: "supabase refresh failed", error: error instanceof Error ? error.message : "error" }));
-        throw new OAuthError("invalid_grant", { description: "Supabase session is no longer valid" });
+      let props = options.props as AuthProps;
+      if (options.grantType === "refresh_token") {
+        try {
+          assertSupabaseConfigured(options.env);
+          props = await refreshSupabaseSession({
+            supabaseUrl: options.env.SUPABASE_URL,
+            anonKey: options.env.SUPABASE_ANON_KEY,
+            jwtSecret: options.env.SUPABASE_JWT_SECRET,
+            props,
+          });
+        } catch (error) {
+          if (error instanceof OAuthError) throw error;
+          console.error(JSON.stringify({ message: "supabase refresh failed", error: error instanceof Error ? error.message : "error" }));
+          throw new OAuthError("invalid_grant", { description: "Supabase session is no longer valid" });
+        }
       }
+      if (props?.supabaseAccessToken) rememberPlatformToken(props.supabaseAccessToken);
+      if (props !== options.props) return { newProps: props };
     },
   });
   const resource = new OAuthResourceServer<Env, AuthProps>({
@@ -137,6 +138,15 @@ export default {
     } catch (error) {
       if (error instanceof PlatformBusyError) {
         return new Response(PLATFORM_BUSY_MESSAGE, { status: 503, headers: { "cache-control": "no-store" } });
+      }
+      if (error instanceof PlatformAuthError) {
+        if (new URL(request.url).pathname === "/oauth/token") {
+          return Response.json({
+            error: "invalid_grant",
+            error_description: "Supabase session is no longer valid",
+          }, { status: 400, headers: { "cache-control": "no-store" } });
+        }
+        return new Response("Supabase session is no longer valid", { status: 401, headers: { "cache-control": "no-store" } });
       }
       if (error instanceof AuthorizationError) {
         if (error.redirectTo) return Response.redirect(error.redirectTo, 302);
