@@ -291,6 +291,91 @@ describe("scan webhook endpoint", () => {
     assert.equal(joined.includes("secret-body"), false);
   });
 
+  it("treats a manual redirect as a failure and does not follow it or log the url or key", async () => {
+    const logs: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => {
+      logs.push(args.map((part) => String(part)).join(" "));
+    };
+    const calls: Array<{ redirect?: RequestRedirect }> = [];
+    try {
+      const store = memory();
+      await store.repo.writeWebhook({
+        webhook_url: WEBHOOK,
+        ...(await encryptWebhookKey(SENDER, SECRET)),
+      });
+      const fetchImpl: typeof fetch = async (_url, init) => {
+        calls.push({ redirect: init?.redirect });
+        return new Response(null, { status: 302, headers: { location: "https://evil.example/steal" } });
+      };
+      const response = await call(store, "/scan", { method: "POST", body: JSON.stringify({ count: 1 }) }, { fetch: fetchImpl });
+      const body = await response.json();
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0]?.redirect, "manual");
+      assert.equal(body.status, "pending");
+      assert.equal(body.message, SCAN_MESSAGES.redirected);
+      assert.equal(store.request()?.fulfilled_at, null);
+
+      const opaque = memory();
+      await opaque.repo.writeWebhook({
+        webhook_url: WEBHOOK,
+        ...(await encryptWebhookKey(SENDER, SECRET)),
+      });
+      const opaqueFetch: typeof fetch = async () => ({
+        ok: false,
+        status: 0,
+        type: "opaqueredirect",
+        body: null,
+      }) as unknown as Response;
+      const hidden = await call(opaque, "/scan", { method: "POST", body: "{}" }, { fetch: opaqueFetch });
+      assert.equal((await hidden.json()).message, SCAN_MESSAGES.redirected);
+    } finally {
+      console.log = original;
+    }
+    const joined = logs.join("\n");
+    assert.match(joined, /"status":302/);
+    assert.match(joined, /"status":0/);
+    assert.equal(joined.includes("location"), false);
+    assert.equal(joined.includes(WEBHOOK), false);
+    assert.equal(joined.includes("api2.cursor.sh"), false);
+    assert.equal(joined.includes("/automations/webhook/abc"), false);
+    assert.equal(joined.includes(SENDER), false);
+    assert.equal(joined.includes("Bearer"), false);
+    assert.equal(joined.includes("evil.example"), false);
+  });
+
+  it("logs a connection error name and a redacted message", async () => {
+    const logs: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => {
+      logs.push(args.map((part) => String(part)).join(" "));
+    };
+    try {
+      const store = memory();
+      await store.repo.writeWebhook({
+        webhook_url: WEBHOOK,
+        ...(await encryptWebhookKey(SENDER, SECRET)),
+      });
+      const fetchImpl: typeof fetch = async () => {
+        const error = new TypeError(`connect ${WEBHOOK} failed for Bearer ${SENDER} path abc`);
+        throw error;
+      };
+      const response = await call(store, "/scan", { method: "POST", body: "{}" }, { fetch: fetchImpl });
+      assert.equal((await response.json()).message, SCAN_MESSAGES.unreachable);
+    } finally {
+      console.log = original;
+    }
+    const joined = logs.join("\n");
+    assert.match(joined, /"error":"TypeError"/);
+    assert.match(joined, /"detail":"connect failed for path"/);
+    assert.equal(joined.includes(WEBHOOK), false);
+    assert.equal(joined.includes("api2.cursor.sh"), false);
+    assert.equal(joined.includes("/automations/webhook/abc"), false);
+    assert.equal(joined.includes("abc"), false);
+    assert.equal(joined.includes(SENDER), false);
+    assert.equal(joined.includes("Bearer"), false);
+  });
+
   it("stores the sender key without a leading Bearer prefix", async () => {
     const seen: string[] = [];
     const fetchImpl: typeof fetch = async (_url, init) => {

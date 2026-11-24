@@ -20,6 +20,7 @@ export const SCAN_MESSAGES = {
   senderKey: "Your bot didn't accept the sender key. Paste the URL and key from the same routine in About.",
   allowlist: "Your bot's team blocks outside requests (IP allowlist).",
   unreachable: "Couldn't reach your bot. Try again in a bit.",
+  redirected: "Your bot's webhook address redirected. Copy the URL again from the routine in About and paste it exactly.",
   cooldown: "You can ask again in a few minutes.",
   cap: "You've reached today's Muse limit. Try again tomorrow.",
   unavailable: "Scan isn't available yet. Try again after the account update.",
@@ -205,7 +206,7 @@ async function postWebhook(webhook: ScanWebhookRow, row: ScanRequestRow, env: Sc
   try {
     const response = await fetchImpl(target, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: {
         authorization: `Bearer ${key}`,
         "content-type": "application/json",
@@ -223,12 +224,19 @@ async function postWebhook(webhook: ScanWebhookRow, row: ScanRequestRow, env: Sc
       signal: controller.signal,
     });
     await response.body?.cancel().catch(() => undefined);
-    const attempt = { ok: response.ok, status: response.status };
+    const responseType = String(response.type);
+    const redirected = responseType === "opaqueredirect" || response.status === 0 || (response.status >= 300 && response.status < 400);
+    const attempt: WebhookAttempt = redirected
+      ? { ok: false, status: response.status }
+      : { ok: response.ok, status: response.status };
     logWebhook(attempt);
     return attempt;
   } catch (error) {
-    const attempt = { ok: false, errorName: error instanceof Error && error.name ? error.name : "Error" };
-    logWebhook(attempt);
+    const attempt = {
+      ok: false,
+      errorName: error instanceof Error && error.name ? error.name : "Error",
+    };
+    logWebhook(attempt, redactWebhookError(error instanceof Error ? error.message : "", target, key));
     return attempt;
   } finally {
     clearTimeout(timer);
@@ -240,13 +248,40 @@ function webhookFailureMessage(attempt: WebhookAttempt): string {
   if (attempt.status === 400) return SCAN_MESSAGES.routineOff;
   if (attempt.status === 401) return SCAN_MESSAGES.senderKey;
   if (attempt.status === 403) return SCAN_MESSAGES.allowlist;
+  if (attempt.status === 0 || (typeof attempt.status === "number" && attempt.status >= 300 && attempt.status < 400)) {
+    return SCAN_MESSAGES.redirected;
+  }
   if (attempt.errorName) return SCAN_MESSAGES.unreachable;
   return SCAN_MESSAGES.webhookFailed;
 }
 
-function logWebhook(attempt: WebhookAttempt): void {
-  const detail = attempt.errorName ? { error: attempt.errorName } : { status: attempt.status };
-  console.log(JSON.stringify({ message: "scan webhook", ...detail }));
+function logWebhook(attempt: WebhookAttempt, errorMessage?: string): void {
+  if (attempt.errorName) {
+    console.log(JSON.stringify({ message: "scan webhook", error: attempt.errorName, detail: errorMessage ?? "" }));
+    return;
+  }
+  console.log(JSON.stringify({ message: "scan webhook", status: attempt.status }));
+}
+
+function redactWebhookError(message: string, webhookUrl: string, key: string): string {
+  let text = message;
+  const secrets: string[] = [];
+  if (webhookUrl) secrets.push(webhookUrl);
+  if (key) secrets.push(key);
+  try {
+    const parsed = new URL(webhookUrl);
+    if (parsed.pathname && parsed.pathname !== "/") secrets.push(parsed.pathname);
+    const pathId = parsed.pathname.split("/").filter(Boolean).pop();
+    if (pathId) secrets.push(pathId);
+  } catch {
+    // The stored URL was already checked before the request.
+  }
+  secrets.filter((secret) => secret.length >= 3).sort((left, right) => right.length - left.length).forEach((secret) => {
+    text = text.split(secret).join("");
+  });
+  text = text.replace(/bearer/gi, "");
+  text = text.replace(/\s+/g, " ").trim();
+  return text.length > 200 ? text.slice(0, 200) : text;
 }
 
 export function createSupabaseScanRepository(options: {
