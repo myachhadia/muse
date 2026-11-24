@@ -386,6 +386,8 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   padding: 0;
 }
 .menu-btn { display: none; }
+.menu-btn svg { display: none; }
+.app-menu { display: contents; }
 .search-row { display: contents; }
 .cat-filter-anchor { display: none; }
 .cat-filter-btn {
@@ -456,7 +458,7 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   white-space: nowrap;
 }
 .header-nav .texty { padding: 0 10px; }
-.utilities .account-nav {
+.account-nav {
   width: 44px;
   height: 44px;
   min-height: 44px;
@@ -471,8 +473,8 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   align-items: center;
   justify-content: center;
 }
-.utilities .account-nav:hover,
-.utilities .account-nav:focus-visible {
+.account-nav:hover,
+.account-nav:focus-visible {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--rule);
 }
@@ -1213,7 +1215,12 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .purchase-because { margin-top: 8px; }
 .purchase-because h3 { margin: 0 0 8px; font-size: 15px; line-height: 22px; font-weight: 500; }
 .purchase-because p { margin: 0 0 8px; }
-.closet-add-row { display: flex; justify-content: center; margin: 16px 0 0; }
+.closet-add-row {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin: 16px 0 0;
+}
 .closet-added { margin-top: 32px; }
 .closet-added h2 { margin: 0 0 16px; font-size: 16px; line-height: 24px; font-weight: 500; text-align: center; }
 #add-piece { text-align: center; }
@@ -1544,6 +1551,25 @@ button.purchased-badge { min-height: 44px; text-align: left; }
     margin-top: 4px;
     border-top: 1px solid var(--rule);
   }
+  .app-menu { display: none; }
+  .shop-bar.menu-open .app-menu {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    grid-area: nav;
+    margin-top: 4px;
+    border-top: 1px solid var(--rule);
+  }
+  .shop-bar.menu-open .store-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    width: 100%;
+    margin: 0;
+    border-top: 0;
+    grid-area: auto;
+  }
   .shop-bar.menu-open .store-nav button {
     display: flex;
     align-items: center;
@@ -1553,6 +1579,12 @@ button.purchased-badge { min-height: 44px; text-align: left; }
     padding: 0 2px;
     border-bottom: 1px solid var(--rule);
   }
+  .shop-bar.menu-open .store-nav .account-nav {
+    width: 44px;
+    margin: 8px 2px;
+    border-bottom: 0;
+  }
+  .shop-bar.menu-open .store-nav button span { margin-left: 6px; }
   .shop-bar {
     height: auto;
     min-height: 60px;
@@ -1610,6 +1642,63 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   .cat-filter-anchor { display: block; position: relative; flex: 0 0 auto; }
   .cat-filter-btn { display: inline-flex; }
   .cat-filter-current:not(:empty) { display: flex; flex: 1 1 100%; }
+}
+@media (max-width: 480px) {
+  .shop-bar {
+    grid-template-columns: auto minmax(0, 1fr) 44px 44px;
+    grid-template-areas:
+      "mark search filter burger"
+      "chip chip chip chip"
+      "nav nav nav nav";
+    column-gap: 12px;
+    row-gap: 0;
+    align-items: center;
+    min-height: 60px;
+    padding: 8px 0;
+  }
+  .shop-bar .wordmark {
+    grid-area: mark;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .shop-bar .search-row { display: contents; }
+  .shop-bar .search { grid-area: search; }
+  .shop-bar .search input { height: 44px; }
+  .shop-bar .cat-filter-anchor { grid-area: filter; }
+  .shop-bar .cat-filter-current { grid-area: chip; width: 100%; margin-top: 8px; }
+  .shop-bar .utilities { display: contents; }
+  .shop-bar .cat-filter-btn,
+  .shop-bar .menu-btn {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+  }
+  .shop-bar .menu-btn { grid-area: burger; }
+  .shop-bar:not(:has(.cat-filter-btn:not([hidden]))) {
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    grid-template-areas:
+      "mark search burger"
+      "chip chip chip"
+      "nav nav nav";
+  }
+  .shop-bar:not(:has(.cat-filter-btn:not([hidden]))) .cat-filter-anchor { display: none; }
+  .shop-bar .menu-btn svg { display: block; }
+  .shop-bar .menu-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+  .shop-bar.menu-open .app-menu { grid-area: nav; }
 }
 .home-bar {
   display: flex;

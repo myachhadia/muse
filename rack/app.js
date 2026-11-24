@@ -3396,33 +3396,33 @@
         "aria-expanded": "false",
         "aria-haspopup": "menu",
         "aria-controls": "cat-filter-menu"
-      }, [icon("menu")]),
+      }, [icon("sliders")]),
       h("div", { class: "cat-filter-menu", id: "cat-filter-menu", role: "menu", hidden: true, "aria-label": "Categories" })
     );
     var searchRow = h("div", { class: "search-row" });
     searchRow.append(search, filterAnchor, h("div", { class: "cat-filter-current" }));
     var cluster = h("div", { class: "header-nav" });
-    var nav = h("nav", { class: "store-nav", "aria-label": "Rack", id: "store-nav" });
+    var menu = h("div", { id: "app-menu", class: "app-menu" });
+    var nav = h("nav", { class: "store-nav", "aria-label": "Sections", id: "store-nav" });
     nav.append(
       navButton("discover", "Rack"),
       navButton("saved", "Saved ", "saved-count"),
       navButton("closet", "Closet ", "closet-count"),
-      navButton("style", "Style")
-    );
-    var utils = h("div", { class: "utilities" });
-    utils.append(
+      navButton("style", "Style"),
       h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", text: "About" }),
-      accountNavButton(),
-      h("button", {
-        type: "button",
-        class: "menu-btn",
-        "data-action": "toggle-menu",
-        "aria-expanded": ui.menuOpen ? "true" : "false",
-        "aria-controls": "store-nav",
-        text: ui.menuOpen ? "Close" : "Menu"
-      })
+      accountNavButton()
     );
-    cluster.append(nav, utils);
+    menu.appendChild(nav);
+    var utils = h("div", { class: "utilities" });
+    utils.append(h("button", {
+      type: "button",
+      class: "menu-btn",
+      "data-action": "toggle-menu",
+      "aria-expanded": ui.menuOpen ? "true" : "false",
+      "aria-controls": "app-menu",
+      "aria-label": ui.menuOpen ? "Close menu" : "Menu"
+    }, [icon("menu"), h("span", { class: "menu-btn-label", text: ui.menuOpen ? "Close" : "Menu" })]));
+    cluster.append(menu, utils);
     bar.append(searchRow, cluster);
     var catNav = h("nav", { class: "cat-nav", id: "cat-nav", "aria-label": "Categories" });
     (taxonomy().categories || []).forEach(function (entry) {
@@ -4362,6 +4362,41 @@
     go("#store/discover");
   }
 
+  function scrollPageTop() {
+    var root = document.documentElement;
+    var previous = root.style.scrollBehavior;
+    root.style.scrollBehavior = "auto";
+    window.scrollTo(0, 0);
+    root.style.scrollBehavior = previous;
+  }
+
+  function paintMenuButton(open) {
+    var btn = document.querySelector("[data-action='toggle-menu']");
+    if (!btn) return btn;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.setAttribute("aria-label", open ? "Close menu" : "Menu");
+    var label = btn.querySelector(".menu-btn-label");
+    if (label) label.textContent = open ? "Close" : "Menu";
+    return btn;
+  }
+
+  function closeAppMenu(focusButton) {
+    ui.menuOpen = false;
+    var shop = document.querySelector(".shop-bar");
+    if (shop) shop.classList.remove("menu-open");
+    var btn = paintMenuButton(false);
+    if (focusButton && btn) btn.focus();
+  }
+
+  function openAppMenu() {
+    ui.menuOpen = true;
+    var shop = document.querySelector(".shop-bar");
+    if (shop) shop.classList.add("menu-open");
+    paintMenuButton(true);
+    var first = document.querySelector("#app-menu button");
+    if (first) first.focus();
+  }
+
   function eventNode(e) {
     var path = typeof e.composedPath === "function" ? e.composedPath() : null;
     if (path) {
@@ -4386,6 +4421,7 @@
       if (catFilterPointerNode && !inCatFilter(catFilterPointerNode) && !inCatFilter(node)) closeCatFilterMenu();
     }
     if (!node.closest(".cat-item")) closeCatMenus();
+    if (ui.menuOpen && !node.closest("#app-menu") && !node.closest("[data-action='toggle-menu']")) closeAppMenu(false);
     var t = node.closest("[data-action]");
     if (!t) return;
     var action = t.getAttribute("data-action");
@@ -4394,8 +4430,9 @@
       var tab = t.getAttribute("data-tab");
       go(tab === "store" ? "#store/discover" : "#" + tab);
     } else if (action === "nav") {
-      ui.menuOpen = false;
+      closeAppMenu(false);
       go("#store/" + t.getAttribute("data-view"));
+      scrollPageTop();
     } else if (action === "get-started") {
       openSignUp(t);
     } else if (action === "home-privacy") {
@@ -4403,15 +4440,8 @@
       var privacy = document.getElementById("about-privacy-section");
       if (privacy) privacy.open = true;
     } else if (action === "toggle-menu") {
-      ui.menuOpen = !ui.menuOpen;
-      var shop = document.querySelector(".shop-bar");
-      if (shop) shop.classList.toggle("menu-open", ui.menuOpen);
-      t.setAttribute("aria-expanded", ui.menuOpen ? "true" : "false");
-      t.textContent = ui.menuOpen ? "Close" : "Menu";
-      if (ui.menuOpen) {
-        var firstNav = document.querySelector("#store-nav button");
-        if (firstNav) firstNav.focus();
-      }
+      if (ui.menuOpen) closeAppMenu(true);
+      else openAppMenu();
     } else if (action === "open") {
       openDrawer(id, t);
     } else if (action === "open-overview") {
@@ -4474,6 +4504,7 @@
     } else if (action === "export-feedback") {
       exportFeedback();
     } else if (action === "open-account") {
+      closeAppMenu(false);
       openAccount(t);
     } else if (action === "create-account") {
       accountMode = accountMode === "sign-up" ? "sign-in" : "sign-up";
@@ -4852,15 +4883,7 @@
         closeCatMenus();
       } else if (ui.menuOpen) {
         e.preventDefault();
-        ui.menuOpen = false;
-        var shopBar = document.querySelector(".shop-bar");
-        if (shopBar) shopBar.classList.remove("menu-open");
-        var menuBtn = document.querySelector("[data-action='toggle-menu']");
-        if (menuBtn) {
-          menuBtn.setAttribute("aria-expanded", "false");
-          menuBtn.textContent = "Menu";
-          menuBtn.focus();
-        }
+        closeAppMenu(true);
       }
     } else if (e.key === "Tab") {
       var box = ["zoom", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
@@ -5361,7 +5384,7 @@
       scanLink.loaded = false;
       scanLink.url = "";
       render();
-      check("about-link", !!document.querySelector(".utilities [data-view='about']") && document.querySelector(".utilities [data-view='about']").textContent === "About");
+      check("about-link", !!document.querySelector("#store-nav [data-view='about']") && document.querySelector("#store-nav [data-view='about']").textContent === "About");
       go("#about");
       var aboutFlow = document.getElementById("about-flow");
       var aboutText = text("#about");
@@ -5583,7 +5606,22 @@
       var catFilterBtn = document.querySelector("[data-action='open-cat-filters']");
       var menuBtn = document.querySelector("[data-action='toggle-menu']");
       var narrowCats = window.matchMedia("(max-width: 720px)").matches;
-      check("cat-filter-button", !!catFilterBtn && catFilterBtn.getAttribute("aria-label") === "Filters" && catFilterBtn.getAttribute("aria-expanded") === "false" && catFilterBtn.getAttribute("aria-controls") === "cat-filter-menu" && !!menuBtn && menuBtn.textContent === "Menu" && !catFilterBtn.closest(".utilities") && catFilterBtn !== menuBtn);
+      check("cat-filter-button", !!catFilterBtn && catFilterBtn.getAttribute("aria-label") === "Filters" && catFilterBtn.getAttribute("aria-expanded") === "false" && catFilterBtn.getAttribute("aria-controls") === "cat-filter-menu" && !!menuBtn && menuBtn.textContent === "Menu" && menuBtn.getAttribute("aria-controls") === "app-menu" && !catFilterBtn.closest(".utilities") && catFilterBtn !== menuBtn);
+      document.documentElement.style.scrollBehavior = "auto";
+      document.scrollingElement.scrollTop = 600;
+      menuBtn.click();
+      check("app-menu-open", document.querySelector(".shop-bar").classList.contains("menu-open") && menuBtn.getAttribute("aria-expanded") === "true" && document.activeElement && !!document.activeElement.closest("#app-menu"));
+      document.querySelector("#app-menu [data-view='closet']").click();
+      check("app-menu-closet", currentView === "closet" && !document.querySelector(".shop-bar").classList.contains("menu-open") && document.querySelector("[data-action='toggle-menu']").getAttribute("aria-expanded") === "false" && document.scrollingElement.scrollTop === 0 && document.querySelector("#store-nav [data-view='closet']").getAttribute("aria-current") === "page" && document.querySelector("#store-nav [data-view='discover']").getAttribute("aria-current") !== "page");
+      document.scrollingElement.scrollTop = 600;
+      document.querySelector("[data-action='toggle-menu']").click();
+      document.querySelector("#app-menu [data-view='about']").click();
+      check("app-menu-about", currentView === "about" && !document.querySelector(".shop-bar").classList.contains("menu-open") && document.scrollingElement.scrollTop === 0 && document.querySelector("#store-nav [data-view='about']").getAttribute("aria-current") === "page");
+      document.querySelector("[data-action='toggle-menu']").click();
+      document.querySelector("#app-menu [data-action='open-account']").click();
+      check("app-menu-account", !document.querySelector(".shop-bar").classList.contains("menu-open") && document.getElementById("account").open && document.querySelector("[data-action='toggle-menu']").getAttribute("aria-expanded") === "false");
+      document.getElementById("account").close();
+      go("#store/discover");
       check("cat-filter-layout", narrowCats ? getComputedStyle(document.getElementById("cat-nav")).display === "none" && getComputedStyle(catFilterBtn).display !== "none" : getComputedStyle(document.getElementById("cat-nav")).display !== "none" && getComputedStyle(catFilterBtn).display === "none");
       catFilterBtn.click();
       var catMenu = document.getElementById("cat-filter-menu");
