@@ -49,6 +49,10 @@ window.MUSE_PREVIEW = {
       brand_name: "COS",
       price: { amount: "45.00", currency: "USD" },
       image_url: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70",
+      image_urls: [
+        "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70",
+        "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=640&q=70"
+      ],
       why_picked: "A plain tee with a shoulder she likes.",
       created_at: "2026-11-23T11:00:00.000Z"
     },
