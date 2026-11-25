@@ -86,6 +86,10 @@
   var agentListLoading = false;
   var agentDisconnectId = "";
   var agentRenameId = "";
+  var agentSettingsId = "";
+  var accountSettingsRow = null;
+  var agentSettingsRow = null;
+  var settingsNotice = [];
   var agentWalk = null;
   var agentPollTimer = 0;
   var agentPollGen = 0;
@@ -5326,6 +5330,21 @@
       agentRetry();
     } else if (action === "agent-check-again") {
       agentCheckAgain();
+    } else if (action === "agent-settings") {
+      agentSettingsId = t.getAttribute("data-id") || "";
+      agentRenameId = "";
+      agentDisconnectId = "";
+      var api = accountApi();
+      if (api && api.loadAgentSettings) {
+        api.loadAgentSettings(agentSettingsId).then(function (row) {
+          agentSettingsRow = row ? { grant_id: agentSettingsId, settings: row.settings || {}, paused_at: row.paused_at || null } : { grant_id: agentSettingsId };
+          paintAgents();
+        }, function () { paintAgents(); });
+      }
+      paintAgents();
+    } else if (action === "agent-settings-cancel") {
+      agentSettingsId = "";
+      paintAgents();
     } else if (action === "agent-rename") {
       agentRenameId = t.getAttribute("data-id") || "";
       agentDisconnectId = "";
@@ -8441,6 +8460,8 @@
     shell.appendChild(agentCloseButton());
     shell.appendChild(h("h2", { id: "agents-title", text: "Connected agents" }));
     shell.appendChild(h("p", { class: "agent-lede", text: "Apps that can write picks to your rack. Disconnect removes that app's access. Picks already here stay." }));
+    var notice = writeNoticeBlock();
+    if (notice) shell.appendChild(notice);
     if (agentListLoading) {
       shell.appendChild(h("p", { id: "agent-loading", text: "Loading connected agents." }));
     } else if (agentListNote) {
@@ -8473,6 +8494,8 @@
           confirm.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "agent-disconnect-yes", text: "Disconnect" }));
           confirm.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-disconnect-no", text: "Cancel" }));
           row.appendChild(confirm);
+        } else if (agentSettingsId === grant.grant_id) {
+          row.appendChild(agentSettingsForm(grant));
         } else if (agentRenameId === grant.grant_id) {
           var editor = h("div", { class: "agent-actions" });
           editor.appendChild(h("input", {
@@ -8488,6 +8511,7 @@
         } else {
           var actions = h("div", { class: "agent-actions" });
           if (status === "needs_setup") actions.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-finish", "data-id": grant.grant_id, text: "Finish setup" }));
+          actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "agent-settings", "data-id": grant.grant_id, text: "Settings" }));
           actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "agent-rename", "data-id": grant.grant_id, text: "Rename" }));
           actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "agent-disconnect", "data-id": grant.grant_id, text: "Disconnect" }));
           row.appendChild(actions);
@@ -9353,6 +9377,241 @@
     return page;
   }
 
+  function writeErrorSentence(code) {
+    var table = window.MUSE_WRITE_ERRORS || {};
+    return table[code] || "Muse could not add that pick.";
+  }
+
+  function settingsSource(custom) {
+    return h("span", { class: "settings-source", text: custom ? "Custom for this agent" : "Your usual" });
+  }
+
+  function categoryNames() {
+    var taxonomy = window.MUSE_TAXONOMY || {};
+    return (taxonomy.categories || []).map(function (entry) { return entry.name; }).filter(Boolean);
+  }
+
+  function linesToList(value) {
+    return String(value || "").split(/\n+/).map(function (line) { return line.trim(); }).filter(Boolean).slice(0, 20);
+  }
+
+  function checkedNames(root, name) {
+    return Array.prototype.map.call(root.querySelectorAll("input[name='" + name + "']:checked"), function (input) {
+      return input.value;
+    });
+  }
+
+  function aboutMeSettings() {
+    var section = h("section", { id: "about-me", class: "settings-block" });
+    section.appendChild(h("h2", { text: "About me" }));
+    section.appendChild(h("p", { class: "settings-lead", text: "Leave a field blank to keep the usual. A blank choice can improve later for everyone who skipped it." }));
+    if (!accountSignedIn() && !accountSettingsRow) {
+      section.appendChild(h("p", { text: "Sign in to set these for your account." }));
+      return section;
+    }
+    var row = accountSettingsRow || {};
+    var form = h("form", { id: "about-settings", class: "settings-form" });
+    form.appendChild(settingsSelect("How many new picks a week?", "weekly_budget", [
+      ["", "Usual, 24"],
+      ["12", "12"],
+      ["24", "24"],
+      ["48", "48"]
+    ], row.weekly_budget == null ? "" : String(row.weekly_budget)));
+    form.appendChild(settingsSelect("Price band", "price_band", [
+      ["", "Usual, no band"],
+      ["under_100", "Under $100"],
+      ["100_to_300", "$100 to $300"],
+      ["over_300", "Over $300"]
+    ], row.price_band || ""));
+    form.appendChild(settingsChecks("Categories to see more of", "account-categories", categoryNames(), row.categories || []));
+    form.appendChild(settingsArea("Brands to prefer", "brands_prefer", (row.brands_prefer || []).join("\n"), "One brand on each line"));
+    form.appendChild(settingsArea("Brands to avoid", "brands_avoid", (row.brands_avoid || []).join("\n"), "One brand on each line"));
+    form.appendChild(settingsInput("Currency", "currency", row.currency || "", "USD"));
+    form.appendChild(settingsInput("Region", "region", row.region || "", "United States"));
+    var setup = row.setup_step ? String(row.setup_step).replace(/_/g, " ") : "Not started";
+    form.appendChild(h("p", { id: "setup-progress", text: "Setup: " + setup }));
+    var lead = h("label", { class: "settings-field", text: "Who writes your Style summary" });
+    var leadSelect = h("select", { name: "lead_grant_id" });
+    leadSelect.appendChild(h("option", { value: "", text: "The first agent you connect" }));
+    agentGrants.forEach(function (grant) {
+      var option = h("option", { value: grant.grant_id, text: agentTitle(grant) || grant.name });
+      if (row.lead_grant_id === grant.grant_id) option.selected = true;
+      leadSelect.appendChild(option);
+    });
+    lead.appendChild(leadSelect);
+    form.appendChild(lead);
+    form.appendChild(h("p", { class: "settings-fixed", text: "Muse always asks for a photo, a real retailer link, one of the fixed categories, and no invented prices." }));
+    form.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
+    form.addEventListener("submit", saveAboutSettings);
+    section.appendChild(form);
+    return section;
+  }
+
+  function settingsSelect(label, name, options, value) {
+    var field = h("label", { class: "settings-field", text: label });
+    var select = h("select", { name: name });
+    options.forEach(function (option) {
+      var node = h("option", { value: option[0], text: option[1] });
+      if (option[0] === value) node.selected = true;
+      select.appendChild(node);
+    });
+    field.appendChild(select);
+    return field;
+  }
+
+  function settingsInput(label, name, value, placeholder) {
+    var field = h("label", { class: "settings-field", text: label });
+    field.appendChild(h("input", { name: name, value: value, placeholder: placeholder, maxlength: name === "currency" ? "3" : "80" }));
+    return field;
+  }
+
+  function settingsArea(label, name, value, placeholder) {
+    var field = h("label", { class: "settings-field", text: label });
+    field.appendChild(h("textarea", { name: name, rows: "3", placeholder: placeholder, text: value }));
+    return field;
+  }
+
+  function settingsChecks(label, name, names, selected) {
+    var field = h("fieldset", { class: "settings-field" });
+    field.appendChild(h("legend", { text: label }));
+    var list = h("div", { class: "settings-checks" });
+    names.forEach(function (entry) {
+      var item = h("label", { text: entry });
+      var input = h("input", { type: "checkbox", name: name, value: entry });
+      if (selected.indexOf(entry) !== -1) input.checked = true;
+      item.prepend(input);
+      list.appendChild(item);
+    });
+    field.appendChild(list);
+    return field;
+  }
+
+  function saveAboutSettings(event) {
+    event.preventDefault();
+    var form = event.target;
+    var data = new FormData(form);
+    var currency = String(data.get("currency") || "").trim().toUpperCase();
+    var region = String(data.get("region") || "").trim();
+    var patch = {
+      weekly_budget: data.get("weekly_budget") ? Number(data.get("weekly_budget")) : null,
+      price_band: data.get("price_band") || null,
+      categories: checkedNames(form, "account-categories"),
+      brands_prefer: linesToList(data.get("brands_prefer")),
+      brands_avoid: linesToList(data.get("brands_avoid")),
+      currency: currency || null,
+      region: region || null,
+      lead_grant_id: data.get("lead_grant_id") || null,
+      setup_step: accountSettingsRow && accountSettingsRow.setup_step || null,
+      setup_app: accountSettingsRow && accountSettingsRow.setup_app || null
+    };
+    if (!patch.categories.length) patch.categories = null;
+    accountSettingsRow = patch;
+    var api = accountApi();
+    var saved = api && api.saveAccountSettings ? api.saveAccountSettings(patch) : Promise.resolve(patch);
+    saved.then(function (row) {
+      accountSettingsRow = row || patch;
+      say("Saved.");
+      render();
+    }, function () {
+      say(writeErrorSentence("bad_link"));
+    });
+  }
+
+  function agentSettingsForm(grant) {
+    var stored = agentSettingsRow && agentSettingsRow.grant_id === grant.grant_id ? agentSettingsRow : { grant_id: grant.grant_id };
+    var settings = stored.settings || {};
+    var reads = settings.context_reads || {};
+    var form = h("form", { id: "agent-settings", class: "agent-settings" });
+    form.appendChild(h("p", { class: "settings-lead", text: "This agent shares your weekly budget of " + ((accountSettingsRow && accountSettingsRow.weekly_budget) || 24) + "." }));
+    var name = h("label", { class: "settings-field", text: "Name" });
+    name.appendChild(settingsSource(!!oneLine(grant.label)));
+    name.appendChild(h("input", { name: "label", maxlength: "40", value: agentTitle(grant) || "" }));
+    form.appendChild(name);
+    var focus = h("label", { class: "settings-field", text: "Focus" });
+    focus.appendChild(settingsSource(!!settings.focus_note));
+    focus.appendChild(h("input", { name: "focus_note", maxlength: "80", value: settings.focus_note || "", placeholder: "Going-out looks" }));
+    form.appendChild(focus);
+    var cats = settingsChecks("Categories", "agent-categories", categoryNames(), settings.categories || []);
+    cats.appendChild(settingsSource(!!(settings.categories && settings.categories.length)));
+    form.appendChild(cats);
+    var run = settingsSelect("Picks per run", "picks_per_run", [["", "Usual, 6"], ["3", "3"], ["6", "6"], ["12", "12"]], settings.picks_per_run == null ? "" : String(settings.picks_per_run));
+    run.appendChild(settingsSource(settings.picks_per_run != null));
+    form.appendChild(run);
+    var rhythm = settingsSelect("How often you expect picks", "rhythm", [["", "Usual, weekly"], ["weekly", "Weekly"], ["twice_weekly", "Twice a week"]], settings.rhythm || "");
+    rhythm.appendChild(settingsSource(!!settings.rhythm));
+    form.appendChild(rhythm);
+    var pause = h("label", { class: "settings-field", text: "Pause" });
+    pause.appendChild(settingsSource(!!stored.paused_at));
+    var pauseInput = h("input", { type: "checkbox", name: "paused" });
+    if (stored.paused_at) pauseInput.checked = true;
+    pause.appendChild(pauseInput);
+    form.appendChild(pause);
+    form.appendChild(h("p", { class: "settings-fixed", text: "What " + (agentTypeName(grant)) + " can see" }));
+    [["taste", "Style summary", true], ["saves", "Saves", true], ["passes", "Passes", true], ["closet", "Closet", false], ["purchases", "Purchase notes", false]].forEach(function (entry) {
+      var item = h("label", { class: "settings-field", text: entry[1] });
+      var input = h("input", { type: "checkbox", name: "read-" + entry[0] });
+      var custom = Object.prototype.hasOwnProperty.call(reads, entry[0]);
+      input.checked = custom ? reads[entry[0]] === true : entry[2];
+      item.appendChild(settingsSource(custom));
+      item.appendChild(input);
+      form.appendChild(item);
+    });
+    form.appendChild(h("p", { class: "settings-fixed", text: "Muse always: a photo link, a real retailer link, the fixed categories, no invented prices, and a daily limit." }));
+    var actions = h("div", { class: "agent-actions" });
+    actions.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
+    actions.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-settings-cancel", text: "Cancel" }));
+    form.appendChild(actions);
+    form.addEventListener("submit", function (event) { saveAgentSettings(event, grant); });
+    return form;
+  }
+
+  function saveAgentSettings(event, grant) {
+    event.preventDefault();
+    var form = event.target;
+    var data = new FormData(form);
+    var categories = checkedNames(form, "agent-categories");
+    var reads = {};
+    ["taste", "saves", "passes", "closet", "purchases"].forEach(function (key) {
+      var input = form.querySelector("input[name='read-" + key + "']");
+      if (input) reads[key] = input.checked;
+    });
+    var settings = {
+      version: 1,
+      focus_note: String(data.get("focus_note") || "").trim() || null,
+      categories: categories.length ? categories : null,
+      picks_per_run: data.get("picks_per_run") ? Number(data.get("picks_per_run")) : null,
+      rhythm: data.get("rhythm") || null,
+      context_reads: reads
+    };
+    var paused = !!form.querySelector("input[name='paused']").checked;
+    var patch = { settings: settings, paused_at: paused ? new Date().toISOString() : null };
+    agentSettingsRow = { grant_id: grant.grant_id, settings: settings, paused_at: patch.paused_at };
+    var api = accountApi();
+    var label = String(data.get("label") || "").trim();
+    var tasks = [];
+    if (api && api.saveAgentSettings) tasks.push(api.saveAgentSettings(grant.grant_id, patch));
+    if (api && api.renameAgent && label && label !== agentTitle(grant)) tasks.push(api.renameAgent(grant.grant_id, label));
+    Promise.all(tasks).then(function () {
+      say("Saved. Applies from the next run.");
+      agentSettingsId = "";
+      paintAgents();
+    }, function () {
+      say("Saved on this screen. Applies from the next run.");
+      agentSettingsId = "";
+      paintAgents();
+    });
+  }
+
+  function writeNoticeBlock() {
+    if (!settingsNotice.length) return null;
+    var box = h("div", { id: "write-notice", class: "write-notice", role: "status" });
+    box.appendChild(h("p", { class: "write-notice-lead", text: "Last run: 4 added, 2 skipped." }));
+    settingsNotice.forEach(function (code) {
+      box.appendChild(h("p", { text: writeErrorSentence(code) }));
+    });
+    return box;
+  }
+
   function aboutView() {
     var page = h("article", { id: "about", class: "about" });
     var title = h("header", { class: "about-title" });
@@ -9365,7 +9624,8 @@
       ["about-setup", "Set up my agent"],
       ["about-tips", "Tips and tricks"],
       ["about-faq", "FAQ"],
-      ["about-privacy-section", "Privacy and data"]
+      ["about-privacy-section", "Privacy and data"],
+      ["about-me", "About me"]
     ].forEach(function (item) {
       nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": item[0], text: item[1] }));
     });
@@ -9446,6 +9706,7 @@
     privacy.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
     privacy.appendChild(h("p", { id: "about-password", text: PASSWORD_TEXT }));
     page.appendChild(privacy);
+    page.appendChild(aboutMeSettings());
     return page;
   }
 
@@ -10975,6 +11236,56 @@
         scanLink.connected = kind === "account-saved";
         scanLink.url = scanLink.connected ? "https://api2.cursor.sh/automations/webhook/abc" : "";
         scanLink.editing = kind === "account";
+        if (kind === "about-settings" || kind === "agent-settings" || kind === "write-error") {
+          accountSettingsRow = {
+            weekly_budget: null,
+            price_band: "100_to_300",
+            categories: ["Dresses", "Tops"],
+            brands_prefer: ["COS"],
+            brands_avoid: ["Shein"],
+            currency: null,
+            region: null,
+            setup_step: "signed_up",
+            lead_grant_id: null
+          };
+          agentGrants = [{
+            grant_id: "grant-preview",
+            client_id: "https://chatgpt.com",
+            name: "ChatGPT",
+            agent_type: "ChatGPT",
+            label: "Work ChatGPT",
+            status: "healthy",
+            created_at: "2026-11-20T00:00:00.000Z",
+            last_write_at: "2026-11-23T12:00:00.000Z",
+            signals: []
+          }];
+          if (kind === "agent-settings") {
+            agentSettingsId = "grant-preview";
+            agentSettingsRow = {
+              grant_id: "grant-preview",
+              settings: {
+                focus_note: "Going-out looks",
+                categories: ["Dresses"],
+                picks_per_run: null,
+                rhythm: null,
+                context_reads: { closet: true }
+              },
+              paused_at: null
+            };
+          }
+          if (kind === "write-error") settingsNotice = ["missing_image", "over_budget"];
+          if (kind === "about-settings") {
+            go("#about");
+            render();
+            return;
+          }
+          go("#discover");
+          render();
+          var agentsDialog = document.getElementById("agents");
+          if (agentsDialog && !agentsDialog.open) agentsDialog.showModal();
+          paintAgents();
+          return;
+        }
         go("#discover");
         render();
         if (kind === "account" || kind === "account-saved") {

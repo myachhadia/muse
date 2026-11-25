@@ -1335,6 +1335,33 @@
       removeScanWebhook: function () {
         return workerJson("/scan-webhook", { method: "DELETE" }).then(publicWebhook);
       },
+      loadAccountSettings: function () {
+        return rest("account_settings?select=weekly_budget,lead_grant_id,price_band,categories,brands_prefer,brands_avoid,currency,region,setup_step,setup_app,setup_updated_at&limit=1").then(function (rows) {
+          return rows && rows[0] ? rows[0] : null;
+        });
+      },
+      saveAccountSettings: function (patch) {
+        return rest("account_settings?on_conflict=user_id", {
+          body: patch,
+          prefer: "resolution=merge-duplicates,return=representation"
+        }).then(function (rows) {
+          return rows && rows[0] ? rows[0] : patch;
+        });
+      },
+      loadAgentSettings: function (grantId) {
+        return rest("agent_connections?select=settings,paused_at&grant_id=eq." + encodeURIComponent(grantId) + "&limit=1").then(function (rows) {
+          return rows && rows[0] ? rows[0] : null;
+        });
+      },
+      saveAgentSettings: function (grantId, patch) {
+        return rest("agent_connections?grant_id=eq." + encodeURIComponent(grantId), {
+          method: "PATCH",
+          body: patch,
+          prefer: "return=representation"
+        }).then(function (rows) {
+          return rows && rows[0] ? rows[0] : patch;
+        });
+      },
       listAgents: function () {
         function cleanSignals(value) {
           if (!Array.isArray(value)) return [];

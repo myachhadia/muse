@@ -2396,6 +2396,27 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .agent-signals { margin: 8px 0 12px; }
 .agent-signals summary { cursor: pointer; color: var(--color-muted, var(--muted)); }
 .agent-signals li { margin: 4px 0; color: var(--color-ink, var(--ink)); font-size: 14px; line-height: 20px; }
+.settings-block { display: grid; gap: 12px; margin: 18px 0 0; max-width: 100%; }
+.settings-block h2 { margin: 0; font-size: 1.25rem; }
+.settings-lead, .settings-source, .settings-fixed { margin: 0; color: var(--color-muted, var(--muted)); }
+.settings-form { display: grid; gap: 12px; max-width: 100%; }
+.settings-field { display: grid; gap: 6px; min-width: 0; max-width: 100%; }
+fieldset.settings-field { border: 0; margin: 0; padding: 0; }
+.settings-field input:not([type="checkbox"]), .settings-field select, .settings-field textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-rule, var(--rule));
+  border-radius: 8px;
+  background: var(--color-surface, var(--surface));
+}
+.settings-checks { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.settings-checks label, .settings-field:has(input[type="checkbox"]) { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.settings-field input[type="checkbox"] { width: auto; max-width: none; }
+.write-notice { display: grid; gap: 4px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--color-rule, var(--rule)); border-radius: 10px; background: var(--color-well, var(--well)); }
+.write-notice p { margin: 0; overflow-wrap: anywhere; }
+.agent-settings { display: grid; gap: 10px; margin-top: 8px; max-width: 100%; }
 .agent-label-field { display: grid; gap: 6px; margin: 0 0 12px; color: var(--color-ink, var(--ink)); }
 .agent-label {
   width: 100%;
