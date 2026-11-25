@@ -112,8 +112,6 @@ export interface QuotaSnapshot extends QuotaUse {
 export interface ClassQuotaUse {
   className: ToolClass;
   amount: number;
-  limit: number;
-  globalLimit: number;
 }
 
 export interface ClassQuotaSnapshot {

@@ -70,6 +70,11 @@ export function readSwitchFor(name: string): "taste" | "saves" | "passes" | "clo
   return READ_TOOLS[name] ?? null;
 }
 
+/** Telemetry rows one account may add in a UTC day: one more than the class caps combined. */
+export function toolEventDailyCap(limits: MuseLimits = loadLimits()): number {
+  return limits.calls.read + limits.calls.write + limits.calls.learn + limits.calls.user_edit + 1;
+}
+
 /** One more call. Does not increment when the cap would be crossed. */
 export function nextClassCount(input: {
   used: number;

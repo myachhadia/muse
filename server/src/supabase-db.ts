@@ -797,8 +797,6 @@ function one<T>(rows: T[]): T {
           body: {
             p_class: input.className,
             p_amount: input.amount,
-            p_limit: input.limit,
-            p_global_limit: input.globalLimit,
           },
         });
         const code = payload?.code === "over_daily_limit" || payload?.code === "over_global_limit" ? payload.code : null;
