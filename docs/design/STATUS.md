@@ -1,6 +1,6 @@
 # Design status
 
-Last updated: 2026-11-25 11:10 AM PT
+Last updated: 2026-11-25 11:29 AM PT
 
 Single writer: the design bot and its cloud agents. Chase reads this file and never edits it. Chase's state lives in the root `STATUS.md`, which the design bot reads and never edits.
 
@@ -19,7 +19,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 |---|---|---|---|---|---|
-| Design bot | D1 tokens and Georgia headlines | `muse/design/d1-tokens-georgia` | #83 | 10:54 AM Nov 25 | |
+| Design bot | D2 Profile and Agents styles | `muse/design/d2-profile-agents` | #86 | 11:29 AM Nov 25 | Chase for markup, JS, and server (R-006 to R-015) |
 
 ## FREEZE windows (rack/ closed to Chase)
 
@@ -29,8 +29,8 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 ## Waiting on Mya
 
-- Approve D1 tokens and component sheet: approved 25 Nov 2026. This branch applies them in `rack/muse-facelift.css`. Component sheet in Figma is still open.
-- Approve D2 frames (Profile, Agents, Help, sign-in):
+- Approve D1 tokens and component sheet: approved 25 Nov 2026. Merged as PR #83. Component sheet in Figma is still open.
+- Approve D2 frames (Profile, Agents): approved 25 Nov 2026, with the decisions in `DECISIONS.md`. This branch styles them. Help and sign-in frames are still open.
 - Approve D3 frames (Rack, landing, hero):
 - Merge:
 - Other:
@@ -42,9 +42,20 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 - R-003 delete `muse-ui-upgrade/MUSE_FEEDBACK.json` and `NIGHTLY_PICKS.json`
 - R-004 move the card dismiss control to the top-left
 - R-005 seed the account avatar colour and render a photo when one exists
+- R-006 `#profile` route, no orb colour picker (`data-avatar` from the user-id hash, as in R-005)
+- R-007 `#agents` page replacing the pop-up
+- R-008 agent status, last-pick time, and thumbnails
+- R-009 real usage counters and the reset time
+- R-010 pause rejects that agent's writes
+- R-011 phone header moves Closet, Style, and Agents into the avatar menu
+- R-012 store "Ask for a reason when I pass" (no Prices in control)
+- R-013 a disconnected agent frees its slot
+- R-014 ship the official app marks on agent cards (`data-app`, confirm brand use)
+- R-015 lead agent field, tag, and Make lead agent control
 
 ## Recently merged design PRs (keep last 8)
 
+- PR #83 — design(rack): Georgia headlines and D1 tokens — 25 Nov 2026
 - PR #82 — docs(design): D0 baseline screenshots and audit — 25 Nov 2026
 
 ## Ownership note
@@ -53,8 +64,12 @@ Bau stays on Mya's main account and is not retired. He does not edit this folder
 
 ## Known issues (design)
 
-- This branch switches display headlines to Georgia Bold (`Georgia, "Times New Roman", serif`, weight 700). `main` still serves Source Serif 4 until Mya merges. PR 62 stays closed and was not cherry-picked. D0 measured `.home-card h2` and `--text-h2` at weight 600. Those are 700 here. Georgia is not bundled.
+- Display headlines on `main` are Georgia Bold (`Georgia, "Times New Roman", serif`, weight 700) as of PR #83. Georgia is not bundled. PR 62 stays closed and was not cherry-picked. `rack/test_hosted.py` still asserts `font-family: "Source Serif 4"` (R-002).
 - Which UX-xx items from `ux-polish-spec.md` already shipped is not fully verified. D0 saw the name open the piece, cover-fit photos, collapsed drawer sections, and confirm dialogs. Hover photo swap was not the thing under test. Detail is in `AUDIT.md`.
+
+## Drift (checked 25 Nov 2026, 11:29 AM PT)
+
+`origin/main` is `de0ae8e` (PR #85, edit preferences). PR #83 (D1 tokens) is merged. Root `STATUS.md` may still lag. Trust an open PR over this file when they disagree.
 
 ## Drift (checked 25 Nov 2026, 11:10 AM PT)
 

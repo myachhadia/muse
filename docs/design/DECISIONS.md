@@ -15,6 +15,16 @@
 - Design canvas: Figma. Decided later on 25 Nov 2026 (O4).
 - Privacy and Terms pages are skipped for now, so no text source is needed. Decided later on 25 Nov 2026 (O5).
 - Delete `muse-ui-upgrade/MUSE_FEEDBACK.json` and `muse-ui-upgrade/NIGHTLY_PICKS.json`. Chase deletes them (R-003). The design bot does not open or delete the files. Decided later on 25 Nov 2026 (O6).
+- D2 Profile and Agents, decided 25 Nov 2026:
+  - A disconnected agent frees its slot right away. It does not count toward the 3.
+  - Profile usage caps in the preview come from `rack/limits.json`, not the earlier placeholders. See the values below.
+  - The status sentences and the 6-day Quiet threshold are approved as written in the D2 preview.
+  - On phones (390), Closet, Style, and Agents move into the avatar menu. The header keeps Rack and Saved.
+  - Keep the preference "Ask for a reason when I pass". Remove "Prices in".
+  - Profile has no orb colour picker. The avatar is a real photo when there is one, otherwise a flat orb. The colour (sand, sage, clay, or mist) comes from a stable hash of the user id. The person does not choose it. Same rule as R-005.
+  - The agent name field has no "Shows as" caption. At 1280 the name text box bottom-aligns with the "Let it write picks" / "Turn off to pause" section, with no extra offset. At 390 those groups stack with the usual gap.
+  - The first agent you connect is the lead by default, and you can change the lead on Agents. The lead writes the style summary. The tag is quiet ink on well, not cobalt.
+  - Profile usage caps in the preview come from `rack/limits.json` (25 Nov 2026): picks today 60 (`picks_per_account_per_day`), agents 3 (`agents_per_account`), writes today 40 (`write_calls_per_account_per_day`), learn 80 (`learn_calls_per_account_per_day`), reads today 400 (`read_calls_per_account_per_day`), edits today 40 (`user_edit_calls_per_account_per_day`), rack storage 500 (`picks_stored_per_account`). The amounts already used on the meters stay fixture examples. Writes used were scaled so they stay under 40 (7, 24, and 30). `picks_stored_global` and `mcp_calls_per_day` are not on this card.
 
 ## Open
 
