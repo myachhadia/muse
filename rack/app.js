@@ -3076,15 +3076,33 @@
     });
   }
 
-  function reasonEditSection(shown) {
-    var already = {};
-    (shown || []).forEach(function (row) {
-      already[row.kind + ":" + (row.id || "")] = true;
-    });
-    var everyone = reasonEditRows().filter(function (row) {
-      return !already[row.kind + ":" + (row.id || "")];
-    });
-    if (!everyone.length) return null;
+  function reasonReaction(row) {
+    var line = h("div", { class: "style-row" });
+    if (row.kind === "Context") line.appendChild(styleContextMark());
+    else {
+      var thumb = styleThumb(byId(row.id));
+      if (thumb) line.appendChild(thumb);
+    }
+    var copy = h("div", { class: "style-row-copy" });
+    copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
+    styleLink(copy, row.title, row.url);
+    copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
+    if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
+    copy.appendChild(h("button", {
+      type: "button",
+      class: "texty",
+      "data-action": "edit-reason",
+      "data-id": row.eventId || row.id,
+      "data-kind": row.kind,
+      "data-product": row.id || "",
+      text: "Edit reason"
+    }));
+    line.appendChild(copy);
+    line.appendChild(styleDeleteControl(row.deleteKey));
+    return line;
+  }
+
+  function reasonEditSection(everyone) {
     var section = h("section", { id: "reason-edits", class: "reason-edits" });
     section.appendChild(h("h2", { id: "reason-edit-heading", text: "Your reasons" }));
     section.appendChild(h("p", {
@@ -3116,7 +3134,13 @@
       if (ui.reasonEditFilter === "dismiss") return row.kind === "Dismissed";
       return true;
     });
-    if (!rows.length) {
+    if (!everyone.length) {
+      section.appendChild(h("p", {
+        id: "style-empty",
+        class: "style-callout",
+        text: styleReadsOn() && state.learningBatch ? "Nothing new since your bot last checked." : "No reasons yet."
+      }));
+    } else if (!rows.length) {
       section.appendChild(h("p", {
         id: "reason-edit-empty",
         class: "style-callout",
@@ -3125,31 +3149,7 @@
     } else {
       var limit = ui.reasonEditLimit || 20;
       rows.slice(0, limit).forEach(function (row) {
-        var line = h("article", { class: "reason-edit-row" });
-        line.appendChild(reasonEditThumb(byId(row.id)));
-        var copy = h("div", { class: "reason-edit-copy" });
-        if (row.brand) copy.appendChild(h("p", { class: "retailer", text: row.brand }));
-        copy.appendChild(h("p", { class: "reason-edit-name", text: row.name }));
-        copy.appendChild(h("p", { class: "reason-edit-reason", text: row.reason || "No reason given" }));
-        var meta = h("p", { class: "reason-edit-meta" });
-        meta.appendChild(h("span", { class: "reason-edit-kind", text: row.kind }));
-        if (row.at && String(row.at).length >= 10) {
-          var when = purchaseDateLabel(row.at);
-          if (when && when !== "Date not recorded") meta.appendChild(document.createTextNode(" · " + when));
-        }
-        if (ui.reasonEditKey === row.key) meta.appendChild(h("span", { class: "reason-edit-updated", text: "Updated." }));
-        copy.appendChild(meta);
-        line.appendChild(copy);
-        line.appendChild(h("button", {
-          type: "button",
-          class: "reason-edit-edit",
-          "data-action": "edit-listed-reason",
-          "data-id": row.key,
-          "data-kind": row.kind,
-          "data-product": row.id,
-          text: "Edit"
-        }));
-        section.appendChild(line);
+        section.appendChild(reasonReaction(row));
       });
       if (rows.length > limit) {
         section.appendChild(h("button", { type: "button", class: "texty", "data-action": "reason-edit-more", text: "Show more" }));
@@ -3175,42 +3175,8 @@
       text: styleCaption()
     }));
     notes.appendChild(ownWordsForm());
-    var rows = styleRows();
-    if (!rows.length) {
-      notes.appendChild(h("p", {
-        id: "style-empty",
-        class: "style-callout",
-        text: styleReadsOn() && state.learningBatch ? "Nothing new since your bot last checked." : "No reasons yet."
-      }));
-    }
     wrap.appendChild(notes);
-    var edits = reasonEditSection(rows);
-    if (edits) wrap.appendChild(edits);
-    rows.forEach(function (row) {
-      var line = h("div", { class: "style-row" });
-      if (row.kind === "Context") line.appendChild(styleContextMark());
-      else {
-        var thumb = styleThumb(byId(row.id));
-        if (thumb) line.appendChild(thumb);
-      }
-      var copy = h("div", { class: "style-row-copy" });
-      copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
-      styleLink(copy, row.title, row.url);
-      copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
-      if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
-      copy.appendChild(h("button", {
-        type: "button",
-        class: "texty",
-        "data-action": "edit-reason",
-        "data-id": row.eventId || row.id,
-        "data-kind": row.kind,
-        "data-product": row.id || "",
-        text: "Edit reason"
-      }));
-      line.appendChild(copy);
-      line.appendChild(styleDeleteControl(row.deleteKey));
-      wrap.appendChild(line);
-    });
+    wrap.appendChild(reasonEditSection(styleRows()));
     var learned = styleLearned();
     if (learned) wrap.appendChild(learned);
     return wrap;
@@ -6261,7 +6227,7 @@
       var captionBox = document.getElementById("style-caption").getBoundingClientRect();
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
-      check("reason-edit-empty", !document.getElementById("reason-edits") && !document.querySelector(".reason-edit-row"));
+      check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All 0") !== -1 && text(".reason-edit-tabs").indexOf("Saved 0") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed 0") !== -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
       state.feedbackEvents.push({
         event_id: "reason-edit-test",
         action: "save",
@@ -6279,7 +6245,7 @@
         });
       }
       var reasonRow = haloReasonRow();
-      check("reason-edit-row", reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && !!reasonRow[0].querySelector("[aria-label='Delete']"));
+      check("reason-edit-row", text("#reason-edit-heading") === "Your reasons" && text(".reason-edit-tabs").indexOf("All 1") !== -1 && text(".reason-edit-tabs").indexOf("Saved 1") !== -1 && reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && reasonRow[0].querySelectorAll("[aria-label='Delete']").length === 1);
       reasonRow[0].querySelector("[data-action='edit-reason']").click();
       check("reason-edit-open", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "The waist is easy." && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Cancel" && document.activeElement === document.getElementById("dismiss-note"));
       document.getElementById("dismiss-note").value = "Too short.";
