@@ -8,6 +8,7 @@ import {
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
 import { currentAgent, newestGrantId, runWithAgentRequest, storedAgent } from "./agent-identity.ts";
 import { handleAgentsRequest } from "./agents-api.ts";
+import { handleUsageRequest } from "./usage-api.ts";
 import { agentTypeFromClient, itemIdFromValue, signalFromWrite } from "./agent-signals.ts";
 import { createAgentSignalStore, recordAgentSignalQuietly } from "./agent-signal-store.ts";
 import { mcpHandler, needsWrite, runWithEnv, writeToolCalls } from "./mcp.ts";
@@ -16,6 +17,7 @@ import { dailyCapsEnabled } from "./quota.ts";
 import { handleScanRequest } from "./scan-api.ts";
 import { affiliateFeed, paymentProvider } from "./seams.ts";
 import { assertSupabaseConfigured, refreshSupabaseSession, type AuthProps } from "./supabase-auth.ts";
+import { createSupabaseDb } from "./supabase-db.ts";
 
 const SCOPES = ["muse:read", "muse:write", "offline_access"];
 let servers: { auth: OAuthAuthorizationServer<Env>; resource: OAuthResourceServer<Env, AuthProps> } | undefined;
@@ -217,6 +219,15 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const { auth, resource } = getServers(env);
   if (path === "/scan" || path === "/scan-webhook") {
     return handleScanRequest(request, env);
+  }
+  if (path === "/usage") {
+    return handleUsageRequest(request, env, {
+      database: (accessToken) => createSupabaseDb({
+        supabaseUrl: env.SUPABASE_URL,
+        anonKey: env.SUPABASE_ANON_KEY,
+        accessToken,
+      }),
+    });
   }
   if (path === "/agents" || path.startsWith("/agents/")) {
     const store = createAgentSignalStore({ supabaseUrl: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY });

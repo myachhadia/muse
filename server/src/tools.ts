@@ -525,26 +525,39 @@ function hasAcceptedPhotoPick(items: UserItem[]): boolean {
   return items.some((item) => item.source === "bot" && typeof item.image_url === "string" && item.image_url.startsWith("https://"));
 }
 
-export async function getRules(db: UserDb) {
+export function nextUtcMidnight(now: Date = new Date()): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
+}
+
+export interface UsageCount {
+  cap: number;
+  used: number;
+  remaining: number;
+}
+
+export interface UsageSnapshot {
+  plan: "free";
+  upgrade: null;
+  agents: UsageCount;
+  classes: Record<(typeof TOOL_CLASSES)[number], UsageCount>;
+  picks: { today: UsageCount; stored: UsageCount };
+  resets_at: string;
+}
+
+/** The numbers GET /usage and get_rules both return. Reads counters with amount 0. */
+export async function readAccountUsage(db: UserDb): Promise<UsageSnapshot & {
+  globalUsed: number;
+  items: UserItem[];
+  grantIds: string[];
+}> {
   const limits = loadLimits();
-  const grantId = (await currentAgent())?.grantId ?? db.writerGrantId();
-  const account = await db.getAccountSettings();
-  const connection = grantId ? await db.getConnectionSettings(grantId) : null;
-  const settings = effectiveSettings({
-    account,
-    agent: connection?.settings ?? null,
-    pausedAt: connection?.paused_at ?? null,
-  });
   const since = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
   const [items, picksToday, connections, classes] = await Promise.all([
     db.listItems(),
     db.countBotItemsSince(since),
     db.countConnections(),
     Promise.all(TOOL_CLASSES.map(async (className) => {
-      const snap = await db.consumeClassQuota({
-        className,
-        amount: 0,
-      });
+      const snap = await db.consumeClassQuota({ className, amount: 0 });
       return {
         className,
         cap: limits.calls[className],
@@ -555,12 +568,55 @@ export async function getRules(db: UserDb) {
     })),
   ]);
   const stored = items.filter((item) => item.source === "bot").length;
-  const already = Boolean(grantId && connections.grantIds.includes(grantId));
-  const agents = agentRoom(connections.count, limits.agents_per_account, already);
-  const globalUsed = classes[0]?.global_used ?? 0;
+  const classCounts = Object.fromEntries(classes.map((row) => [row.className, {
+    cap: row.cap,
+    used: row.used,
+    remaining: row.remaining,
+  }])) as UsageSnapshot["classes"];
+  return {
+    plan: "free",
+    upgrade: null,
+    agents: {
+      cap: limits.agents_per_account,
+      used: connections.count,
+      remaining: Math.max(0, limits.agents_per_account - connections.count),
+    },
+    classes: classCounts,
+    picks: {
+      today: {
+        cap: limits.picks_per_account_per_day,
+        used: picksToday,
+        remaining: Math.max(0, limits.picks_per_account_per_day - picksToday),
+      },
+      stored: {
+        cap: limits.picks_stored_per_account,
+        used: stored,
+        remaining: Math.max(0, limits.picks_stored_per_account - stored),
+      },
+    },
+    resets_at: nextUtcMidnight(),
+    globalUsed: classes[0]?.global_used ?? 0,
+    items,
+    grantIds: connections.grantIds,
+  };
+}
+
+export async function getRules(db: UserDb) {
+  const limits = loadLimits();
+  const grantId = (await currentAgent())?.grantId ?? db.writerGrantId();
+  const account = await db.getAccountSettings();
+  const connection = grantId ? await db.getConnectionSettings(grantId) : null;
+  const settings = effectiveSettings({
+    account,
+    agent: connection?.settings ?? null,
+    pausedAt: connection?.paused_at ?? null,
+  });
+  const usage = await readAccountUsage(db);
+  const already = Boolean(grantId && usage.grantIds.includes(grantId));
+  const agents = agentRoom(usage.agents.used, limits.agents_per_account, already);
   const blocked: string[] = [];
-  if (classes.some((row) => row.remaining === 0)) blocked.push("over_daily_limit");
-  if (limits.mcp_calls_per_day - globalUsed <= 0) blocked.push("over_global_limit");
+  if (TOOL_CLASSES.some((className) => usage.classes[className].remaining === 0)) blocked.push("over_daily_limit");
+  if (limits.mcp_calls_per_day - usage.globalUsed <= 0) blocked.push("over_global_limit");
   if (agents.code) blocked.push(agents.code);
   return {
     contract_version: limits.contract_version,
@@ -571,30 +627,16 @@ export async function getRules(db: UserDb) {
     region: settings.region,
     focus_categories: settings.focus_categories,
     context_reads: settings.context_reads,
-    picks_stored: {
-      cap: limits.picks_stored_per_account,
-      used: stored,
-      remaining: Math.max(0, limits.picks_stored_per_account - stored),
-    },
+    picks_stored: usage.picks.stored,
     picks_stored_global: limits.picks_stored_global,
-    picks_today: {
-      cap: limits.picks_per_account_per_day,
-      used: picksToday,
-      remaining: Math.max(0, limits.picks_per_account_per_day - picksToday),
-    },
+    picks_today: usage.picks.today,
     agents: {
-      cap: limits.agents_per_account,
-      used: connections.count,
-      remaining: Math.max(0, limits.agents_per_account - connections.count),
+      ...usage.agents,
       code: agents.code,
     },
-    classes: Object.fromEntries(classes.map((row) => [row.className, {
-      cap: row.cap,
-      used: row.used,
-      remaining: row.remaining,
-    }])),
-    plan: "free" as const,
-    upgrade: null,
+    classes: usage.classes,
+    plan: usage.plan,
+    upgrade: usage.upgrade,
     prompt_version: PROMPT_VERSION,
     run: {
       picks_this_run: settings.picks_per_run,
@@ -603,13 +645,14 @@ export async function getRules(db: UserDb) {
       region: settings.region,
       categories: settings.focus_categories,
       paused: settings.paused,
-      first_run: hasAcceptedPhotoPick(items) ? null : FIRST_RUN_NOTE,
+      first_run: hasAcceptedPhotoPick(usage.items) ? null : FIRST_RUN_NOTE,
     },
     global_calls: {
       cap: limits.mcp_calls_per_day,
-      used: globalUsed,
-      remaining: Math.max(0, limits.mcp_calls_per_day - globalUsed),
+      used: usage.globalUsed,
+      remaining: Math.max(0, limits.mcp_calls_per_day - usage.globalUsed),
     },
+    resets_at: usage.resets_at,
     blocked,
   };
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMemoryDatabase } from "../src/memory-db.ts";
 import { agentRoom, loadLimits, nextClassCount } from "../src/limits.ts";
-import { addBrand, addRecommendations, dismissItem, getRules, getTasteSummary, listBrands, listFeedback, prepareRead, saveItem } from "../src/tools.ts";
+import { addBrand, addRecommendations, dismissItem, getRules, getTasteSummary, listBrands, listFeedback, nextUtcMidnight, prepareRead, saveItem } from "../src/tools.ts";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 
@@ -75,6 +75,7 @@ describe("get_rules", () => {
     assert.equal(rules.classes.write.used, 0);
     assert.equal(rules.classes.learn.remaining, limits.calls.learn);
     assert.equal(rules.classes.user_edit.cap, limits.calls.user_edit);
+    assert.equal(rules.resets_at, nextUtcMidnight());
     assert.deepEqual(rules.blocked, []);
     console.log(JSON.stringify(rules, null, 2));
   });
