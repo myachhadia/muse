@@ -123,6 +123,15 @@ export interface ClassQuotaSnapshot {
   global_used: number;
 }
 
+export interface ToolEventWrite {
+  grantId: string | null;
+  tool: string;
+  outcome: string;
+  durationMs: number;
+  kind: "tool" | "setup";
+  once?: boolean;
+}
+
 export interface PendingScanRow {
   requested_at: string;
   count: number;
@@ -186,6 +195,8 @@ export interface UserDb {
   /** Amount 0 reads today's counter. Over the cap, the counters stay put. */
   consumeClassQuota(input: ClassQuotaUse): Promise<ClassQuotaSnapshot>;
   countConnections(): Promise<{ count: number; grantIds: string[] }>;
+  /** Append one telemetry row. Setup rows with once=true insert only the first time. */
+  recordToolEvent(input: ToolEventWrite): Promise<void>;
   /** The unanswered scan request, or null when the bot has already written picks. */
   getPendingScan(): Promise<PendingScanRow | null>;
   savePendingScan(input: PendingScanRow): Promise<PendingScanRow>;

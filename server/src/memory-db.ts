@@ -10,6 +10,7 @@ import {
   type PendingScanRow,
   type QuotaSnapshot,
   type RecommendationWrite,
+  type ToolEventWrite,
   type UserDb,
 } from "./db.ts";
 import { nextClassCount } from "./limits.ts";
@@ -50,7 +51,10 @@ interface MemoryScan extends PendingScanRow {
   fulfilled_at: string | null;
 }
 
-export function createMemoryDatabase(): { forUser(userId: string, agent?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb } {
+export function createMemoryDatabase(): {
+  forUser(userId: string, agent?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb;
+  toolEvents(): ToolEventWrite[];
+} {
   const data: MemoryData = {
     accounts: new Map(),
     connections: new Map(),
@@ -71,6 +75,7 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
   let globalDay = "";
   let globalCalls = 0;
   const scans = new Map<string, MemoryScan>();
+  const toolEvents: (ToolEventWrite & { userId: string })[] = [];
 
   function forUser(userId: string, agentInput?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb {
     const agent: AgentStamp | null = storedAgent(agentInput);
@@ -509,6 +514,12 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
           global_used: decision.allowed && input.amount > 0 ? decision.globalUsed : globalCalls,
         };
       },
+      async recordToolEvent(input) {
+        if (input.kind === "setup" && toolEvents.some((row) => row.userId === userId && row.kind === "setup" && row.tool === input.tool)) {
+          return;
+        }
+        toolEvents.push({ ...input, userId });
+      },
       async countConnections() {
         const grantIds: string[] = [];
         for (const key of data.connections.keys()) {
@@ -584,7 +595,7 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
     };
   }
 
-  return { forUser };
+  return { forUser, toolEvents: () => toolEvents.map((row) => ({ ...row })) };
 }
 
 function recommendationRow(

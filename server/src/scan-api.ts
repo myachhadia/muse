@@ -1,4 +1,5 @@
 import { boundFetch } from "./bound-fetch.ts";
+import { recordToolEventQuietly } from "./telemetry.ts";
 import { dailyCallCap, dailyCapsEnabled, dailyItemCap, expectedAccounts } from "./quota.ts";
 import { AuthTokenError, verifySupabaseAccessToken } from "./supabase-auth.ts";
 import { decryptWebhookKey, encryptWebhookKey, WebhookKeyError } from "./webhook-crypto.ts";
@@ -147,6 +148,17 @@ async function webhookRoute(request: Request, env: ScanEnv, repository: ScanRepo
     throw error;
   }
   await repository.writeWebhook({ webhook_url: webhookUrl, ...encrypted });
+  const token = bearer(request);
+  if (token) {
+    await recordToolEventQuietly(env, token, {
+      grantId: null,
+      tool: "connector_added",
+      outcome: "ok",
+      durationMs: 0,
+      kind: "setup",
+      once: true,
+    });
+  }
   return json({ connected: true, webhook_url: webhookUrl }, 200, headers);
 }
 

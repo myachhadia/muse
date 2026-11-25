@@ -21,6 +21,7 @@ import {
   NotFoundError,
   QueryError,
   type ClassQuotaSnapshot,
+  type ToolEventWrite,
   type ItemPatch,
   type NewFeedback,
   type NewItem,
@@ -813,6 +814,19 @@ function one<T>(rows: T[]): T {
         }
         throw error;
       }
+    },
+    async recordToolEvent(input: ToolEventWrite) {
+      await rest("rpc/record_tool_event", {
+        method: "POST",
+        body: {
+          p_grant_id: input.grantId,
+          p_tool: input.tool,
+          p_outcome: input.outcome,
+          p_duration_ms: input.durationMs,
+          p_kind: input.kind,
+          p_once: input.once === true,
+        },
+      });
     },
     async countConnections() {
       try {
