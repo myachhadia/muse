@@ -36,7 +36,9 @@ The storefront is only what this person's bot writes with `add_recommendations`.
 
 ## Tools
 
-`get_taste_summary`, `update_taste_summary`, `list_brands`, `add_brand`, `remove_brand`, `list_styles`, `add_style`, `remove_style`, `get_storefront`, `add_recommendations`, `clear_recommendations`, `list_feedback`, `save_item`, `dismiss_item`, `list_saved`, `record_purchase`, `add_closet_item`, `list_closet_items`.
+`get_rules`, `get_taste_summary`, `update_taste_summary`, `list_brands`, `add_brand`, `remove_brand`, `list_styles`, `add_style`, `remove_style`, `get_storefront`, `add_recommendations`, `clear_recommendations`, `list_feedback`, `mark_feedback_learned`, `save_item`, `dismiss_item`, `list_saved`, `record_purchase`, `list_closet_items`.
+
+Read `get_rules` before you write picks. Stop on `reads_off`, `over_daily_limit`, `over_global_limit`, or `too_many_agents`. There is no agent tool that adds a closet row.
 
 `record_purchase` records approval only. It never places an order or takes payment. See [PRIVACY.md](PRIVACY.md).
 

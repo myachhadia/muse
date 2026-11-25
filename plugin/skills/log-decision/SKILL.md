@@ -9,7 +9,9 @@ Read the person's own reactions. Do not invent why they kept or passed on a piec
 
 ## Before new recommendations
 
-Call `list_feedback` before `add_recommendations`. Pass the previous `cursor` as `since` when you have one. Use the reasons, chips, and notes in the next picks. `get_taste_summary` also groups recent reasons by brand, category, and price.
+Call `get_rules` first, before `add_recommendations`. Then call `list_feedback`. Pass the previous `cursor` as `since` when you have one. Use the person's own reasons, chips, and notes in the next picks. Skip `agent_made` true. `get_taste_summary` also groups recent reasons by brand, category, and price.
+
+`save_item` and `dismiss_item` are only for a change they explicitly asked for in the chat. Stop on `reads_off`, `over_daily_limit`, `over_global_limit`, or `too_many_agents`.
 
 ## When to use
 

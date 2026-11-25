@@ -66,9 +66,9 @@ async function exercise() {
   if (purchase.order_placed !== false || purchase.payment_captured !== false || purchase.kind !== "approval") {
     throw new Error("purchase record looked like an order");
   }
-  await callTool(alice, "add_closet_item", { title: "Cobalt tee", item_id: saved.item.id, purchase_record_id: purchase.id });
-  const closet = await callTool(alice, "list_closet_items", {});
-  if (closet.items.length !== 1) throw new Error("closet missing the added item");
+  const rules = await callTool(alice, "get_rules", {});
+  note(`get_rules contract_version=${rules.contract_version}`);
+  if (rules.contract_version !== 1) throw new Error("get_rules did not return the contract");
   const bob = await connect(client.body.client_id, "b@example.com");
   const bobStore = await callTool(bob, "get_storefront", {});
   const bobSaved = await callTool(bob, "list_saved", {});
@@ -77,7 +77,7 @@ async function exercise() {
   const listed = await rpc(alice, "tools/list", {});
   const names = listed.result.tools.map((tool) => tool.name).sort();
   note(`tools ${names.join(",")}`);
-  for (const name of ["get_taste_summary", "save_item", "record_purchase", "add_closet_item", "get_storefront"]) {
+  for (const name of ["get_rules", "get_taste_summary", "save_item", "record_purchase", "get_storefront"]) {
     if (!names.includes(name)) throw new Error(`missing tool ${name}`);
   }
 }

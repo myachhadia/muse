@@ -65,6 +65,19 @@ Tool calls do not write KV. KV writes are the OAuth code exchange and token refr
 3. Redeploy `muse-mcp`. No new SQL is required unless the daily ceiling itself moves past 2,000 calls or 60 items.
 4. Run `server` tests. `dailyCallCap` and `dailyItemCap` are the numbers the Worker will enforce.
 
+## Class caps
+
+`shared/limits.json` is the cap file agents and the Worker share. `get_rules` reads it before a write. A call that would pass a ceiling does not increment.
+
+| Code | Meaning |
+| --- | --- |
+| `reads_off` | This agent's read switch for that tool is off. |
+| `over_daily_limit` | This account used its calls for that class today. |
+| `over_global_limit` | Muse used the site-wide MCP call ceiling today. |
+| `too_many_agents` | This account already has its connected agents. |
+
+The site ceiling in that file is 40,000 MCP calls a day, leaving the rest of the Workers free 100,000 requests for the app.
+
 ## When to look
 
 Check once a week, or after a jump in sign-ups.
