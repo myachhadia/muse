@@ -32,6 +32,7 @@
   };
   var DEMO_SHIP_CENTS = { "Cotton On": 600, "Vuori": 800 };
   var INSTANT = new URLSearchParams(location.search).get("selftest") === "1";
+  var HEADER = new URLSearchParams(location.search).get("selftest") === "header";
   var PUBLIC_RACK = false;
   var MCP_URL = "https://muse-mcp.mya-chhadia.workers.dev/mcp";
   var PRIVACY_TEXT = "Muse stores only what your own bot sends it: your brands and styles, a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. They're tied to your account and nobody else can see them. Muse doesn't keep photos (only links to retailer images), never sees your password, and has no shared catalog. Your AI chats stay in your own agent.";
@@ -4868,7 +4869,7 @@
     }
     actions.append(
       h("button", { type: "button", class: "texty", "data-action": "save", "data-id": p.id, "aria-pressed": state.saved[p.id] ? "true" : "false", text: state.saved[p.id] ? "Saved" : "Save" }),
-      h("button", { type: "button", class: "texty", "data-action": "ask-dismiss", "data-id": p.id, text: "Dismiss" })
+      h("button", { type: "button", class: "btn-secondary", "data-action": "ask-dismiss", "data-id": p.id }, [icon("close"), "Pass"])
     );
     if (inCloset(p.id)) {
       actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "remove-closet", "data-id": p.id, text: "Remove from closet" }));
@@ -4877,7 +4878,7 @@
     if (isPurchased(p.id)) info.appendChild(purchaseBecause(p));
 
     var whyKids = [];
-    if (p.why_muse_picked) whyKids.push(h("p", { text: p.why_muse_picked }));
+    if (p.why_muse_picked) whyKids.push(reasonBlock(p));
     if (p.user_feedback) whyKids.push(h("p", { text: p.user_feedback }));
     var uses = (p.occasions_tentative || []).map(oneLine).filter(Boolean);
     if (uses.length) whyKids.push(h("p", { text: "Tentative use: " + uses.join(", ") + "." }));
@@ -5627,6 +5628,7 @@
       var tab = t.getAttribute("data-tab");
       go(tab === "store" ? "#store/discover" : "#" + tab);
     } else if (action === "nav") {
+      if (t.closest("#account-menu")) closeAccountMenu(false);
       dropOverlay("app-menu");
       closeAppMenu(false);
       go("#store/" + t.getAttribute("data-view"));
@@ -5869,6 +5871,14 @@
       copyText(t, SCAN_ROUTINE_PROMPT, "Copied");
     } else if (action === "copy-connector") {
       copyText(t, MCP_URL, "Copied");
+    } else if (action === "copy-first-message") {
+      copyText(t, AGENT_TEST_PROMPT, "Copied");
+    } else if (action === "copy-nudge") {
+      copyText(t, AGENT_NUDGE, "Copied");
+    } else if (action === "see-picks") {
+      go("#store/discover");
+    } else if (action === "resume-agent") {
+      resumeAgent(t.getAttribute("data-id") || "");
     } else if (action === "add-piece") {
       openAddPiece(t);
     } else if (action === "close-add-piece") {
@@ -5932,6 +5942,10 @@
       say(ui.newTonight ? "New tonight selected." : "New tonight cleared.");
       render();
     } else if (action === "open-cat-filters") {
+      if (phoneHeader()) {
+        openFilters(t);
+        return;
+      }
       var catMenu = catFilterMenu();
       if (catMenu && !catMenu.hidden) {
         closeCatFilterMenu();
@@ -6531,7 +6545,7 @@
         });
       }).then(function () {
         click("[data-grant='grant-claude'] [data-action='agent-disconnect']");
-        var row = document.querySelector("[data-grant='grant-claude']");
+        var row = document.querySelector("#agents [data-grant='grant-claude']");
         check("agents-disconnect-confirm", !!row && row.textContent.indexOf("Disconnect Claude?") !== -1);
         click("[data-grant='grant-claude'] [data-action='agent-disconnect-yes']");
         return waitUntil(function () {
@@ -6603,11 +6617,11 @@
         check("agents-configured", !!step && step.getAttribute("data-step") === "4" && document.getElementById("agent-success") && document.getElementById("agent-success").textContent === "ChatGPT is ready");
         click("[data-action='agent-done']");
         return waitUntil(function () {
-          var row = document.querySelector("[data-grant='grant-new']");
+          var row = document.querySelector("#agents [data-grant='grant-new']");
           return !!row && row.textContent.indexOf("Healthy") !== -1;
         });
       }).then(function () {
-        var row = document.querySelector("[data-grant='grant-new']");
+        var row = document.querySelector("#agents [data-grant='grant-new']");
         check("agents-configured-stays", !!row && row.textContent.indexOf("Healthy") !== -1 && row.textContent.indexOf("Needs setup") === -1);
         showRecommendationFeed(itemsForMode());
         go("#discover");
@@ -6662,6 +6676,176 @@
     }
   }
 
+  function checkAgentStatuses(check) {
+    var savedGrants = agentGrants;
+    var savedItems = agentItems.slice();
+    var savedNote = agentListNote;
+    var savedLoading = agentListLoading;
+    var savedStarted = agentsPageStarted;
+    var savedHash = location.hash || "";
+    var now = Date.now();
+    var twoHours = 2 * 60 * 60 * 1000;
+    var eightDays = 8 * 24 * 60 * 60 * 1000;
+    agentsPageStarted = true;
+    agentListLoading = false;
+    agentListNote = "";
+    agentGrants = [
+      { grant_id: "status-working", client_id: "client-working", name: "Closet scout", agent_type: "ChatGPT", label: "Closet scout", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(now - twoHours).toISOString(), write_count: 4, paused_at: null, signals: [] },
+      { grant_id: "status-setup", client_id: "client-setup", name: "Weekend", agent_type: "Claude", label: "Weekend", status: "needs_setup", created_at: "2026-11-20T00:00:00.000Z", last_write_at: null, write_count: 0, paused_at: null, signals: [] },
+      { grant_id: "status-quiet", client_id: "client-quiet", name: "Grok", agent_type: "Grok", label: "Grok", status: "healthy", created_at: "2026-11-01T00:00:00.000Z", last_write_at: new Date(now - eightDays).toISOString(), write_count: 2, paused_at: null, signals: [] },
+      { grant_id: "status-paused", client_id: "client-paused", name: "Gemini", agent_type: "Gemini", label: "Gemini", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(now - twoHours).toISOString(), write_count: 1, paused_at: new Date(now - twoHours).toISOString(), signals: [] },
+      { grant_id: "status-gone", client_id: "client-gone", name: "Copilot", agent_type: "Copilot", label: "Copilot", status: "disconnected", created_at: "2026-11-01T00:00:00.000Z", last_write_at: "2026-11-18T00:00:00.000Z", write_count: 1, paused_at: null, signals: [{ kind: "disconnected", created_at: "2026-11-20T00:00:00.000Z" }] }
+    ];
+    var pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    agentItems = [
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours).toISOString(), image_url: pixel },
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours - 1000).toISOString(), image_url: pixel },
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours - 2000).toISOString(), image_url: pixel },
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours - 3000).toISOString(), title: "Fourth" }
+    ];
+    go("#agents");
+    var page = document.getElementById("agents-page");
+    var dialog = document.getElementById("agents");
+    function card(id) { return page && page.querySelector("article.agent[data-grant='" + id + "']"); }
+    function oneButton(node, label) {
+      var buttons = node ? node.querySelectorAll("button") : [];
+      return buttons.length === 1 && buttons[0].textContent === label;
+    }
+    var working = card("status-working");
+    var setup = card("status-setup");
+    var quiet = card("status-quiet");
+    var paused = card("status-paused");
+    var gone = card("status-gone");
+    check("status-working", !!working && !!working.querySelector(".agent-status.is-ready") && working.querySelector(".agent-status").textContent === "Working" && working.textContent.indexOf("Wrote 4 picks today. Its last pick landed 2 hours ago.") !== -1 && working.textContent.indexOf("Last pick 2 hours ago") !== -1 && oneButton(working, "See its picks") && working.querySelectorAll(".thumbs img").length === 3);
+    check("status-setup", !!setup && !!setup.querySelector(".agent-status.is-setup") && setup.textContent.indexOf("Connected, but it hasn't written a pick yet. Send it the first message.") !== -1 && setup.textContent.indexOf("No picks yet") !== -1 && oneButton(setup, "Copy first message") && setup.querySelectorAll(".thumbs img").length === 0);
+    check("status-quiet", !!quiet && !!quiet.querySelector(".agent-status.is-quiet") && quiet.textContent.indexOf("No picks in 6 days. Ask it in its own app to look again.") !== -1 && quiet.textContent.indexOf("Last pick 8 days ago") !== -1 && oneButton(quiet, "Copy a nudge"));
+    check("status-paused", !!paused && !!paused.querySelector(".agent-status.is-paused") && paused.textContent.indexOf("You paused it. It can't write picks until you resume.") !== -1 && oneButton(paused, "Resume"));
+    check("status-disconnected", !!gone && !!gone.querySelector(".agent-status.is-disconnected") && gone.textContent.indexOf("Its access ended on 20 Nov. Reconnect to keep its picks coming.") !== -1 && oneButton(gone, "Reconnect") && !!dialog && dialog.tagName === "DIALOG");
+    function markOk(node, app, src) {
+      var img = node && node.querySelector("img.agent-app-mark");
+      return !!node && node.getAttribute("data-app") === app && !!img && img.getAttribute("src") === src && img.getAttribute("alt") === "" && img.getAttribute("width") === "20";
+    }
+    check("status-marks", !!page && page.classList.contains("page") && page.id === "agents-page" && markOk(working, "chatgpt", "chatgpt.svg") && working.querySelector(".agent-app").textContent === "ChatGPT" && markOk(setup, "claude", "claude.svg") && markOk(quiet, "grok", "grok.svg") && markOk(paused, "gemini", "gemini.svg") && markOk(gone, "copilot", "copilot.png"));
+    agentGrants = savedGrants;
+    agentItems = savedItems;
+    agentListNote = savedNote;
+    agentListLoading = savedLoading;
+    agentsPageStarted = savedStarted;
+    if (savedHash) go(savedHash);
+    else go("#store/discover");
+  }
+
+  function headerReport(lines) {
+    var pre = document.getElementById("header-report");
+    if (!pre) {
+      pre = document.createElement("pre");
+      pre.id = "header-report";
+      document.body.appendChild(pre);
+    }
+    pre.textContent = lines.join("\n");
+    document.title = lines.some(function (line) { return line.indexOf("FAIL ") === 0; }) ? "HEADER FAIL" : "HEADER PASS";
+  }
+
+  function runHeaderProbe() {
+    var lines = [];
+    function check(name, cond) { lines.push((cond ? "PASS " : "FAIL ") + name); }
+    var phone = phoneHeader();
+    var bar = document.querySelector(".shop-bar");
+    var menuBtn = document.querySelector(".menu-btn");
+    if (phone) {
+      var mark = document.querySelector(".shop-bar .wordmark");
+      var search = document.querySelector(".shop-bar .search");
+      var filter = document.querySelector(".shop-bar .cat-filter-btn");
+      var avatar = document.querySelector(".shop-bar [data-action='open-account']");
+      var tops = [mark, search, filter, avatar].map(function (el) { return el ? el.getBoundingClientRect().top : -1; });
+      var row = tops.every(function (top) { return Math.abs(top - tops[0]) < 12; });
+      var rack = document.querySelector("#store-nav [data-view='discover']");
+      check("header-390-row", !!bar && row && bar.getBoundingClientRect().height <= 88 && getComputedStyle(menuBtn).display === "none" && !!rack && getComputedStyle(rack).display === "none" && getComputedStyle(filter).display !== "none" && avatar.classList.contains("account-nav"));
+      var toolbarFilter = document.querySelector(".toolbar [data-action='open-filters']");
+      var sort = document.querySelector(".toolbar select");
+      filter.click();
+      var panel = document.getElementById("filters");
+      var heading = panel && panel.querySelector("h2");
+      check("header-390-filter", !!toolbarFilter && getComputedStyle(toolbarFilter).display === "none" && !!sort && getComputedStyle(sort).display !== "none" && !!panel && panel.open && !!heading && heading.textContent === "Filter");
+      if (panel && panel.open) panel.close();
+      avatar.click();
+      var menu = document.getElementById("account-menu");
+      var names = [["discover", "Rack"], ["saved", "Saved"], ["closet", "Closet"], ["style", "Style"], ["agents", "Agents"]];
+      var five = names.every(function (item) {
+        var btn = menu && menu.querySelector("[data-view='" + item[0] + "']");
+        return !!btn && btn.textContent === item[1];
+      });
+      check("header-390-menu", !!menu && !menu.hidden && five && menu.textContent.indexOf("Profile") !== -1 && menu.textContent.indexOf("Help") !== -1 && menu.textContent.indexOf("Sign out") !== -1);
+      function labelCentered(btn) {
+        if (!btn) return false;
+        var range = document.createRange();
+        range.selectNodeContents(btn);
+        var textBox = range.getBoundingClientRect();
+        var box = btn.getBoundingClientRect();
+        if (!textBox.height || !box.height) return false;
+        return Math.abs((textBox.top + textBox.height / 2) - (box.top + box.height / 2)) <= 3;
+      }
+      check("header-390-labels", labelCentered(menu.querySelector("[data-view='discover']")) && labelCentered(menu.querySelector("[data-action='sign-out']")));
+      menu.querySelector("[data-view='closet']").click();
+      check("header-390-go", currentView === "closet" && document.getElementById("account-menu").hidden);
+    } else {
+      var nav = document.getElementById("store-nav");
+      var visible = ["discover", "saved", "closet", "style", "agents"].every(function (view) {
+        var btn = nav && nav.querySelector("[data-view='" + view + "']");
+        return !!btn && getComputedStyle(btn).display !== "none";
+      });
+      document.querySelector(".shop-bar [data-action='open-account']").click();
+      var desk = document.getElementById("account-menu");
+      var kept = !!desk && !desk.hidden && !desk.querySelector("[data-view='discover']") && !desk.querySelector("[data-view='saved']") && !desk.querySelector("[data-view='closet']") && !desk.querySelector("[data-view='style']") && !desk.querySelector("[data-view='agents']") && desk.textContent.indexOf("Profile") !== -1 && desk.textContent.indexOf("Help") !== -1 && desk.textContent.indexOf("Sign out") !== -1;
+      check("header-1280-bar", visible && nav.textContent.indexOf("Rack") !== -1 && nav.textContent.indexOf("Saved") !== -1 && nav.textContent.indexOf("Closet") !== -1 && nav.textContent.indexOf("Style") !== -1 && nav.textContent.indexOf("Agents") !== -1 && kept);
+    }
+    headerReport(lines);
+  }
+
+  function probeHeaderLayouts(check) {
+    return new Promise(function (resolve) {
+      var widths = [390, 1280];
+      var left = widths.length;
+      function done() { if (--left === 0) resolve(); }
+      widths.forEach(function (width) {
+        var frame = document.createElement("iframe");
+        frame.title = "header " + width;
+        frame.style.cssText = "position:fixed;left:0;top:0;width:" + width + "px;height:800px;border:0;opacity:0;pointer-events:none;";
+        var timer = window.setTimeout(function () {
+          check("header-" + width, false, "timeout");
+          frame.remove();
+          done();
+        }, 8000);
+        frame.onload = function () {
+          var tries = 0;
+          var poll = window.setInterval(function () {
+            tries += 1;
+            var doc = frame.contentDocument;
+            var report = doc && doc.getElementById("header-report");
+            if (report && report.textContent) {
+              window.clearInterval(poll);
+              window.clearTimeout(timer);
+              report.textContent.split("\n").forEach(function (line) {
+                if (line.indexOf("PASS ") === 0) check(line.slice(5), true);
+                else if (line.indexOf("FAIL ") === 0) check(line.slice(5), false, line);
+              });
+              frame.remove();
+              done();
+            } else if (tries > 40) {
+              window.clearInterval(poll);
+              window.clearTimeout(timer);
+              check("header-" + width, false, "no report");
+              frame.remove();
+              done();
+            }
+          }, 50);
+        };
+        frame.src = "index.html?selftest=header";
+        document.body.appendChild(frame);
+      });
+    });
+  }
+
   function runSelfTest() {
     window.__museTest = {
       showHosted: function () {
@@ -6693,7 +6877,13 @@
     function check(name, cond, extra) {
       results.push((cond ? "PASS " : "FAIL ") + name + (extra ? " — " + extra : ""));
     }
+    var headerProbeStarted = false;
     function finishReport() {
+      if (!headerProbeStarted) {
+        headerProbeStarted = true;
+        probeHeaderLayouts(check).then(finishReport, finishReport);
+        return;
+      }
       var existing = document.getElementById("selftest-report");
       if (existing) existing.remove();
       var pre = document.createElement("pre");
@@ -8538,6 +8728,7 @@
         if (entry.initiatorType === "img" && approvedHotlink(name)) return false;
         return true;
       }).map(function (entry) { return entry.initiatorType + " " + entry.name; });
+      checkAgentStatuses(check);
       check("no-network", resources.length === 0, resources.join(" "));
       check("remote-not-stored", (localStorage.getItem(KEY) || "").indexOf("remote_image") === -1 && (localStorage.getItem(KEY) || "").indexOf("cdn.shopify.com") === -1);
       check("width", true, String(window.innerWidth));
@@ -8766,6 +8957,39 @@
           focusOpener.click();
           document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
           check("escape", !document.getElementById("drawer").open);
+          var drawerPiece = { id: "drawer-pass-piece", name: "Cobalt slip dress", source_name: "Reformation", relationship: "bot_recommendation", source: "bot", agent_name: "Closet scout", agent_client_id: "https://claude.example/drawer", why_muse_picked: "The slip is simple, and cobalt is a color she already wears.", added_at: "2026-11-23T12:00:00.000Z", product_url: "https://www.reformation.com/cobalt", price: 228, currency: "USD" };
+          FACTS[drawerPiece.id] = drawerPiece;
+          ORDER.unshift(drawerPiece.id);
+          agentGrants.push({ client_id: "https://claude.example/drawer", label: "Closet scout", agent_type: "Claude", name: "Claude", status: "healthy" });
+          go("#store/discover");
+          document.querySelector("[data-product='drawer-pass-piece'] [data-action='open']").click();
+          var passBtn = document.querySelector("#drawer [data-action='ask-dismiss']");
+          var picked = document.querySelector("#drawer .picked-by");
+          var quote = document.querySelector("#drawer .reason q");
+          var byline = document.querySelector("#drawer .reason .by");
+          check("drawer-pass", !!passBtn && passBtn.textContent.indexOf("Pass") !== -1 && document.getElementById("drawer").open);
+          check("drawer-picked-by", !!picked && picked.textContent === "Picked by Closet scout on Claude");
+          check("drawer-reason", !!quote && quote.textContent.indexOf("The slip is simple") !== -1 && !!byline && byline.textContent.indexOf("Closet scout on Claude") !== -1 && byline.textContent.indexOf("23 Nov") !== -1 && !!document.querySelector("#drawer .purchased-badge") === false);
+          passBtn.click();
+          check("drawer-pass-sheet", document.getElementById("modal").open && !!document.getElementById("dismiss-form") && !!state.dismissed["drawer-pass-piece"]);
+          document.getElementById("dismiss-form").requestSubmit();
+          check("drawer-pass-done", !!state.dismissed["drawer-pass-piece"] && !document.getElementById("modal").open);
+          document.querySelector("[data-product='drawer-pass-piece'] [data-action='undo-pass']").click();
+          document.querySelector("[data-product='drawer-pass-piece'] [data-action='open']").click();
+          document.getElementById("drawer").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+          document.getElementById("drawer").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+          check("drawer-scrim", !document.getElementById("drawer").open);
+          document.querySelector("[data-product='drawer-pass-piece'] [data-action='open']").click();
+          var alpineOpener = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
+          ui.drawerOpener = alpineOpener;
+          ui.focusKey = "open-real-alpine-vest";
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          check("drawer-esc", !document.getElementById("drawer").open);
+          delete FACTS[drawerPiece.id];
+          ORDER = ORDER.filter(function (id) { return id !== "drawer-pass-piece"; });
+          agentGrants = agentGrants.filter(function (grant) { return grant.client_id !== "https://claude.example/drawer"; });
+          delete state.dismissed["drawer-pass-piece"];
+          go("#store/discover");
           var savedScanApi = window.__museSessionApi;
           var savedLocal = window.MUSE_LOCAL;
           function rejectWith(message) {
@@ -8923,11 +9147,24 @@
             } catch (err) {
               check("focus-exception", false, String(err && err.message ? err.message : err));
             }
-            try { runConnectorSelfTest(check, finishReport); }
-            catch (err) {
-              check("connector-exception", false, err && err.message ? err.message : String(err));
-              finishReport();
+            var backPiece = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
+            if (backPiece) backPiece.click();
+            history.pushState({ museOverlay: "drawer", id: "real-alpine-vest" }, "");
+            var backDone = false;
+            function finishBack() {
+              if (backDone) return;
+              backDone = true;
+              check("drawer-back", !document.getElementById("drawer").open);
+              if (document.getElementById("drawer").open) document.getElementById("drawer").close();
+              try { runConnectorSelfTest(check, finishReport); }
+              catch (err) {
+                check("connector-exception", false, err && err.message ? err.message : String(err));
+                finishReport();
+              }
             }
+            window.addEventListener("popstate", finishBack, { once: true });
+            history.back();
+            setTimeout(finishBack, 400);
           }, 90);
         } catch (err) {
           restoreScanTest();
@@ -8974,6 +9211,10 @@
 
   function accountSignedIn() {
     return !!accountSession();
+  }
+
+  function phoneHeader() {
+    return !!(window.matchMedia && window.matchMedia("(max-width: 480px)").matches);
   }
 
   function accountLabel() {
@@ -9071,6 +9312,13 @@
     copy.appendChild(h("p", { class: "account-menu-email", text: email }));
     head.appendChild(copy);
     menu.appendChild(head);
+    if (phoneHeader()) {
+      [["discover", "Rack"], ["saved", "Saved"], ["closet", "Closet"], ["style", "Style"], ["agents", "Agents"]].forEach(function (item) {
+        var link = h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": item[0], role: "menuitem", text: item[1] });
+        if (currentView === item[0]) link.setAttribute("aria-current", "page");
+        menu.appendChild(link);
+      });
+    }
     menu.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "profile", role: "menuitem", text: "Profile" }));
     menu.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", role: "menuitem", text: "Help" }));
     menu.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "sign-out", role: "menuitem", text: "Sign out" }));
@@ -9087,6 +9335,7 @@
   }
 
   var AGENT_TEST_PROMPT = "Add one test pick to my Muse rack with add_recommendations. Use one real product page, a title, one https image URL, and a short why. Do not buy anything.";
+  var AGENT_NUDGE = "Please look at my Muse rack again and write a few new picks. Do not buy anything.";
 
   function agentTitle(grant) {
     var label = oneLine(grant && grant.label);
@@ -9113,12 +9362,58 @@
     return fallback;
   }
 
-  function pickedByLabel(p) {
-    if (!p || p.relationship === "user_added" || p.source === "user") return "";
+  function pickedByParts(p) {
+    if (!p || p.relationship === "user_added" || p.source === "user") return null;
     var grant = grantForClient(p.agent_client_id);
-    var name = grant ? agentTitle(grant) : oneLine(p.agent_name);
-    if (!name) return "";
-    return "Picked by " + name;
+    var name = oneLine(p.agent_name);
+    var app = "";
+    if (grant) {
+      name = oneLine(grant.label) || name || oneLine(grant.name);
+      app = oneLine(grant.agent_type);
+      if (!name) name = agentTitle(grant);
+      if (app && name && app === name) app = "";
+    }
+    if (!name && !app) return null;
+    return { name: name || "", app: app || "" };
+  }
+
+  function pickedByLabel(p) {
+    var parts = pickedByParts(p);
+    if (!parts) return "";
+    if (parts.name && parts.app) return "Picked by " + parts.name + " on " + parts.app;
+    return "Picked by " + (parts.name || parts.app);
+  }
+
+  function reasonWhen(p) {
+    var at = Date.parse((p && (p.added_at || p.created_at)) || "");
+    if (isNaN(at)) return "";
+    var d = new Date(at);
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return d.getUTCDate() + " " + months[d.getUTCMonth()];
+  }
+
+  function reasonAttribution(p) {
+    var parts = pickedByParts(p);
+    var who = "";
+    if (parts && parts.name && parts.app) who = parts.name + " on " + parts.app;
+    else if (parts) who = parts.name || parts.app;
+    var day = reasonWhen(p);
+    if (who && day) return who + " · " + day;
+    return who || day;
+  }
+
+  function reasonBlock(p) {
+    var block = h("div", { class: "reason" });
+    block.appendChild(h("span", { class: "kicker", text: "Your agent's reason" }));
+    block.appendChild(h("q", { text: oneLine(p.why_muse_picked) }));
+    var byText = reasonAttribution(p);
+    if (byText) {
+      var by = h("div", { class: "by" });
+      by.appendChild(h("span", { class: "orb", "aria-hidden": "true" }));
+      by.appendChild(h("span", { class: "small", text: byText }));
+      block.appendChild(by);
+    }
+    return block;
   }
 
   function agentPollDelay() {
@@ -10467,13 +10762,224 @@
     });
   }
 
-  function lastUsedText(grant) {
-    var iso = grant && (grant.last_seen_at || grant.last_write_at || grant.created_at);
-    var when = formatConnected(iso);
-    if (!when) return "";
-    if (grant.last_seen_at) return "Last used " + when.replace("Connected ", "");
-    if (grant.last_write_at) return "Last write " + when.replace("Connected ", "");
-    return when;
+  var AGENT_QUIET_MS = 6 * 24 * 60 * 60 * 1000;
+  var AGENT_APPS_MARKS = {
+    chatgpt: { label: "ChatGPT", src: "chatgpt.svg" },
+    claude: { label: "Claude", src: "claude.svg" },
+    grok: { label: "Grok", src: "grok.svg" },
+    gemini: { label: "Gemini", src: "gemini.svg" },
+    copilot: { label: "Copilot", src: "copilot.png" }
+  };
+
+  function agentAppKey(grant) {
+    var blob = ((grant && grant.agent_type) || "") + " " + ((grant && grant.name) || "") + " " + ((grant && grant.client_id) || "");
+    blob = blob.toLowerCase();
+    if (blob.indexOf("claude") !== -1) return "claude";
+    if (blob.indexOf("chatgpt") !== -1 || blob.indexOf("openai") !== -1) return "chatgpt";
+    if (blob.indexOf("grok") !== -1) return "grok";
+    if (blob.indexOf("gemini") !== -1) return "gemini";
+    if (blob.indexOf("copilot") !== -1) return "copilot";
+    return "";
+  }
+
+  function pickImageUrl(item) {
+    var url = oneLine(item && item.image_url);
+    if (url) return url;
+    if (item && Array.isArray(item.image_urls)) {
+      for (var i = 0; i < item.image_urls.length; i += 1) {
+        url = oneLine(item.image_urls[i]);
+        if (url) return url;
+      }
+    }
+    if (item && item.remote_image) return oneLine(item.remote_image.url);
+    return "";
+  }
+
+  function agentPickRecords(grant) {
+    var rows = [];
+    stampedItems(grant, agentItems).forEach(function (item) {
+      rows.push({ at: item.created_at || item.added_at || "", image: pickImageUrl(item) });
+    });
+    recommendationPieces.forEach(function (piece) {
+      if (!piece || oneLine(piece.agent_client_id) !== oneLine(grant && grant.client_id)) return;
+      if (piece.source === "user" || piece.relationship === "user_added") return;
+      rows.push({ at: piece.added_at || piece.created_at || "", image: pickImageUrl(piece) });
+    });
+    rows.sort(function (a, b) {
+      return (Date.parse(b.at || "") || 0) - (Date.parse(a.at || "") || 0);
+    });
+    return rows;
+  }
+
+  function landedAgo(iso) {
+    var time = Date.parse(iso || "");
+    if (!isFinite(time)) return "";
+    var delta = Math.max(0, Date.now() - time);
+    if (delta < 60000) return "just now";
+    var minutes = Math.round(delta / 60000);
+    if (minutes < 60) return minutes + (minutes === 1 ? " minute ago" : " minutes ago");
+    var hours = Math.round(delta / 3600000);
+    if (hours < 36) return hours + (hours === 1 ? " hour ago" : " hours ago");
+    var days = Math.round(delta / 86400000);
+    return days + (days === 1 ? " day ago" : " days ago");
+  }
+
+  function agentEndedOn(grant) {
+    var iso = "";
+    (grant && grant.signals || []).forEach(function (signal) {
+      if (signal && signal.kind === "disconnected" && signal.created_at) iso = signal.created_at;
+    });
+    if (!iso) iso = (grant && grant.created_at) || "";
+    var time = Date.parse(iso || "");
+    if (!isFinite(time)) return "";
+    var date = new Date(time);
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return date.getUTCDate() + " " + months[date.getUTCMonth()];
+  }
+
+  function latestWriteIso(grant, records) {
+    if (grant && grant.last_write_at) return grant.last_write_at;
+    return records.length ? records[0].at : "";
+  }
+
+  function picksToday(grant, records) {
+    var start = new Date();
+    start.setHours(0, 0, 0, 0);
+    var count = 0;
+    records.forEach(function (row) {
+      var time = Date.parse(row.at || "");
+      if (isFinite(time) && time >= start.getTime()) count += 1;
+    });
+    if (count) return count;
+    var last = Date.parse(grant && grant.last_write_at || "");
+    var written = Number(grant && grant.write_count);
+    if (isFinite(last) && last >= start.getTime() && isFinite(written) && written > 0) return written;
+    return 0;
+  }
+
+  function agentFace(grant) {
+    var records = agentPickRecords(grant);
+    var wroteAt = latestWriteIso(grant, records);
+    var ago = landedAgo(wroteAt);
+    var when = ago ? "Last pick " + ago : "No picks yet";
+    var thumbs = [];
+    records.forEach(function (row) {
+      if (thumbs.length >= 3 || !row.image) return;
+      thumbs.push(row.image);
+    });
+    var key = agentAppKey(grant);
+    var mark = AGENT_APPS_MARKS[key] || null;
+    var face = {
+      cls: "is-ready",
+      label: "Working",
+      line: "",
+      when: when,
+      button: "See its picks",
+      action: "see-picks",
+      app: key,
+      mark: mark ? mark.src : "",
+      appLabel: mark ? mark.label : (oneLine(grant && grant.agent_type) || ""),
+      thumbs: thumbs
+    };
+    if (grant && grant.status === "disconnected") {
+      var ended = agentEndedOn(grant);
+      face.cls = "is-disconnected";
+      face.label = "Disconnected";
+      face.line = ended ? "Its access ended on " + ended + ". Reconnect to keep its picks coming." : "Its access ended. Reconnect to keep its picks coming.";
+      face.button = "Reconnect";
+      face.action = "open-agents";
+      return face;
+    }
+    if (grant && grant.paused_at) {
+      face.cls = "is-paused";
+      face.label = "Paused";
+      face.line = "You paused it. It can't write picks until you resume.";
+      face.button = "Resume";
+      face.action = "resume-agent";
+      return face;
+    }
+    if (!wroteAt) {
+      face.cls = "is-setup";
+      face.label = "Needs setup";
+      face.line = "Connected, but it hasn't written a pick yet. Send it the first message.";
+      face.button = "Copy first message";
+      face.action = "copy-first-message";
+      return face;
+    }
+    var quiet = (Date.now() - Date.parse(wroteAt)) >= AGENT_QUIET_MS;
+    if (quiet) {
+      face.cls = "is-quiet";
+      face.label = "Quiet";
+      face.line = "No picks in 6 days. Ask it in its own app to look again.";
+      face.button = "Copy a nudge";
+      face.action = "copy-nudge";
+      return face;
+    }
+    var n = picksToday(grant, records);
+    face.line = "Wrote " + n + " " + (n === 1 ? "pick" : "picks") + " today.";
+    if (ago) face.line += " Its last pick landed " + ago + ".";
+    return face;
+  }
+
+  function agentCard(grant) {
+    var face = agentFace(grant);
+    var card = h("article", {
+      class: "agent",
+      "data-app": face.app,
+      "data-grant": (grant && grant.grant_id) || ""
+    });
+    var top = h("div", { class: "agent-top" });
+    var stack = h("div", { class: "stack" });
+    var id = h("div", { class: "agent-id" });
+    if (face.mark) id.appendChild(h("img", { class: "agent-app-mark", alt: "", width: "20", height: "20", src: face.mark }));
+    id.appendChild(h("span", { class: "agent-name", text: agentTitle(grant) || "Agent" }));
+    stack.appendChild(id);
+    if (face.appLabel) stack.appendChild(h("span", { class: "agent-app", text: face.appLabel }));
+    var flags = h("div", { class: "agent-flags" });
+    flags.appendChild(h("p", { class: "agent-status " + face.cls, text: face.label }));
+    top.appendChild(stack);
+    top.appendChild(flags);
+    card.appendChild(top);
+    if (face.thumbs.length) {
+      var row = h("div", { class: "thumbs" });
+      face.thumbs.forEach(function (url) {
+        row.appendChild(h("img", { src: url, alt: "" }));
+      });
+      card.appendChild(row);
+    }
+    var line = h("div", { class: "agent-line" });
+    line.appendChild(h("p", { text: face.line }));
+    line.appendChild(h("button", {
+      type: "button",
+      class: "btn-secondary",
+      "data-action": face.action,
+      "data-id": (grant && grant.grant_id) || "",
+      text: face.button
+    }));
+    card.appendChild(line);
+    card.appendChild(h("p", { class: "agent-meta", text: face.when }));
+    return card;
+  }
+
+  function resumeAgent(grantId) {
+    var grant = null;
+    agentGrants.forEach(function (row) {
+      if (row && row.grant_id === grantId) grant = row;
+    });
+    if (!grant) return;
+    grant.paused_at = null;
+    if (agentSettingsRow && agentSettingsRow.grant_id === grantId) agentSettingsRow.paused_at = null;
+    var api = accountApi();
+    if (api && api.saveAgentSettings) {
+      api.saveAgentSettings(grantId, { paused_at: null }).then(function () {
+        say("Resumed.");
+        render();
+      }, function () {
+        say("Resumed on this screen.");
+        render();
+      });
+    } else say("Resumed.");
+    render();
   }
 
   function agentsPage() {
@@ -10482,7 +10988,7 @@
       loadLimitsFile();
       loadAgentsForPage();
     }
-    var page = h("article", { id: "agents-page", class: "about" });
+    var page = h("article", { id: "agents-page", class: "page" });
     page.appendChild(h("h1", { text: "Agents" }));
     var cap = window.__museAgentCap;
     var used = agentGrants.filter(function (grant) { return grant && grant.status !== "disconnected"; }).length;
@@ -10491,14 +10997,8 @@
     else if (agentListNote) page.appendChild(h("p", { id: "agents-page-error", role: "alert", text: agentListNote }));
     else if (!agentGrants.length) page.appendChild(h("p", { id: "agents-page-empty", text: "No agents connected yet." }));
     else {
-      var list = h("ul", { id: "agents-page-list", class: "agent-list" });
-      agentGrants.forEach(function (grant) {
-        var row = h("li", { class: "agent-row" });
-        row.appendChild(h("p", { class: "agent-name", text: agentTitle(grant) || grant.name || "Agent" }));
-        var usedLine = lastUsedText(grant);
-        if (usedLine) row.appendChild(h("p", { class: "agent-meta", text: usedLine }));
-        list.appendChild(row);
-      });
+      var list = h("div", { id: "agents-page-list" });
+      agentGrants.forEach(function (grant) { list.appendChild(agentCard(grant)); });
       page.appendChild(list);
     }
     page.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "open-agents", text: "Set up a connection" }));
@@ -12029,7 +12529,7 @@
   }
 
   function loadAccount() {
-    if (INSTANT || !window.MuseAccount) return;
+    if (INSTANT || HEADER || !window.MuseAccount) return;
     if (window.MuseAccount.paymentProvider() !== null || window.MuseAccount.affiliateFeed() !== null) return;
     fetch("account-config.json", { cache: "no-store" }).then(function (response) {
       if (!response.ok) throw new Error("config");
@@ -12156,6 +12656,14 @@
       persist();
     }
     window.addEventListener("resize", placeLoopArrows);
+    var phoneMenuWas = phoneHeader();
+    window.addEventListener("resize", function () {
+      var now = phoneHeader();
+      if (now === phoneMenuWas) return;
+      phoneMenuWas = now;
+      var menu = document.getElementById("account-menu");
+      if (menu && !menu.hidden) fillAccountMenu();
+    });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Tab") document.documentElement.classList.add("keyboard");
     }, true);
@@ -12258,7 +12766,7 @@
     }, { passive: true });
     window.addEventListener("pagehide", function () { captureScroll(); });
     applyHostedChrome();
-    if (!INSTANT) {
+    if (!INSTANT && !HEADER) {
       peekedSession = readStoredSession();
       rackLoading = !!peekedSession;
     }
@@ -12320,6 +12828,34 @@
           state.dismissed = { "real-alpine-vest": { reasons: ["The color"], note: "The hem is too short." } };
           go("#style");
           document.documentElement.classList.add("preview-shot");
+          return;
+        }
+        if (kind === "agents") {
+          var agentNow = Date.now();
+          var twoHours = 2 * 60 * 60 * 1000;
+          var eightDays = 8 * 24 * 60 * 60 * 1000;
+          agentsPageStarted = true;
+          agentListLoading = false;
+          agentListNote = "";
+          agentGrants = [
+            { grant_id: "status-working", client_id: "client-working", name: "Closet scout", agent_type: "ChatGPT", label: "Closet scout", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(agentNow - twoHours).toISOString(), write_count: 4, paused_at: null, signals: [] },
+            { grant_id: "status-setup", client_id: "client-setup", name: "Weekend", agent_type: "Claude", label: "Weekend", status: "needs_setup", created_at: "2026-11-20T00:00:00.000Z", last_write_at: null, write_count: 0, paused_at: null, signals: [] },
+            { grant_id: "status-quiet", client_id: "client-quiet", name: "Grok", agent_type: "Grok", label: "Grok", status: "healthy", created_at: "2026-11-01T00:00:00.000Z", last_write_at: new Date(agentNow - eightDays).toISOString(), write_count: 2, paused_at: null, signals: [] },
+            { grant_id: "status-paused", client_id: "client-paused", name: "Gemini", agent_type: "Gemini", label: "Gemini", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(agentNow - twoHours).toISOString(), write_count: 1, paused_at: new Date(agentNow - twoHours).toISOString(), signals: [] },
+            { grant_id: "status-gone", client_id: "client-gone", name: "Copilot", agent_type: "Copilot", label: "Copilot", status: "disconnected", created_at: "2026-11-01T00:00:00.000Z", last_write_at: "2026-11-18T00:00:00.000Z", write_count: 1, paused_at: null, signals: [{ kind: "disconnected", created_at: "2026-11-20T00:00:00.000Z" }] }
+          ];
+          var thumb = "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=640&q=70";
+          agentItems = [
+            { agent_client_id: "client-working", source: "bot", created_at: new Date(agentNow - twoHours).toISOString(), image_url: thumb },
+            { agent_client_id: "client-working", source: "bot", created_at: new Date(agentNow - twoHours - 1000).toISOString(), image_url: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70" },
+            { agent_client_id: "client-working", source: "bot", created_at: new Date(agentNow - twoHours - 2000).toISOString(), image_url: "https://images.unsplash.com/photo-1434389677669-e08b4cac3105?auto=format&fit=crop&w=640&q=70" },
+            { agent_client_id: "client-working", source: "bot", created_at: new Date(agentNow - twoHours - 3000).toISOString(), title: "Fourth" },
+            { agent_client_id: "client-quiet", source: "bot", created_at: new Date(agentNow - eightDays).toISOString(), image_url: thumb },
+            { agent_client_id: "client-paused", source: "bot", created_at: new Date(agentNow - twoHours).toISOString(), image_url: thumb },
+            { agent_client_id: "client-gone", source: "bot", created_at: "2026-11-18T00:00:00.000Z", image_url: thumb }
+          ];
+          go("#agents");
+          render();
           return;
         }
         if (kind === "about-settings" || kind === "agent-settings" || kind === "write-error") {
@@ -12398,6 +12934,18 @@
     captureAuthCallback();
     if (isHosted()) {
       try { wipeMuseStore(window.localStorage); } catch (err) {}
+    }
+    if (HEADER) {
+      window.__museSessionApi = {
+        session: function () { return { userId: "11111111-1111-4111-8111-111111111111", email: "you@example.com", firstName: "Mya" }; }
+      };
+      catalogFeed = false;
+      CATALOG = { products: [] };
+      window.MUSE_CATALOG = CATALOG;
+      ORDER = [];
+      init();
+      runHeaderProbe();
+      return;
     }
     if (!INSTANT) {
       catalogFeed = false;

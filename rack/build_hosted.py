@@ -34,6 +34,11 @@ PUBLISHED = (
     "_headers",
     "fonts",
     "limits.json",
+    "chatgpt.svg",
+    "claude.svg",
+    "grok.svg",
+    "gemini.svg",
+    "copilot.png",
 )
 FONT_SUFFIXES = {".woff2", ".txt"}
 COPIED = ("app.css", "muse-facelift.css", "app.js", "account-client.js", "taxonomy.js", "write-errors.js")
@@ -241,6 +246,8 @@ def build_publish(out_dir):
     (out / "local-config.js").write_text(HOSTED_LOCAL, encoding="utf-8")
     (out / "account-config.json").write_text(json.dumps(config) + "\n", encoding="utf-8")
     shutil.copyfile(RACK_DIR.parent / "shared" / "limits.json", out / "limits.json")
+    for name in ("chatgpt.svg", "claude.svg", "grok.svg", "gemini.svg", "copilot.png"):
+        shutil.copyfile(RACK_DIR / name, out / name)
     (out / "_headers").write_text(headers, encoding="utf-8")
     require_published(index, out)
     extra = sorted(path.name for path in out.iterdir())

@@ -1022,6 +1022,9 @@ textarea#dismiss-note { resize: none; }
 .card .price { font-weight: 600; }
 .photo-btn { display: block; width: 100%; }
 .card .frame { position: relative; }
+.reason .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.reason .by { display: flex; align-items: center; gap: 8px; }
+.reason .orb { width: 20px; height: 20px; border-radius: 50%; background: var(--well); flex: none; }
 .card .frame .passed { z-index: 1; }
 .coach-lead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .coach-actions { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -1402,6 +1405,7 @@ dialog::backdrop { background: rgba(25, 25, 25, .36); }
 .agent-dot.is-on { background: var(--ink); }
 .agent-dot.is-now { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
 .agent-list { list-style: none; margin: 0 0 16px; padding: 0; }
+#agents-page-list { display: flex; flex-direction: column; gap: 16px; margin: 0 0 16px; }
 .agent-row { display: grid; gap: 4px; margin: 0; padding: 14px 0; border-top: 1px solid var(--rule); }
 .agent-row-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .agent-name { margin: 0; font-weight: 500; }
@@ -2159,6 +2163,31 @@ button.purchased-badge { min-height: 44px; text-align: left; }
     clip: rect(0, 0, 0, 0);
   }
   .shop-bar.menu-open .app-menu { grid-area: nav; }
+  .retail-sticky > .shop-bar {
+    grid-template-columns: auto minmax(0, 1fr) 44px 44px;
+    grid-template-areas: "mark search filter avatar";
+    min-height: 60px;
+    height: auto;
+  }
+  .retail-sticky > .shop-bar:not(:has(.cat-filter-btn:not([hidden]))) {
+    grid-template-columns: auto minmax(0, 1fr) 44px;
+    grid-template-areas: "mark search avatar";
+  }
+  .retail-sticky > .shop-bar .menu-btn { display: none; }
+  .retail-sticky .app-menu,
+  .retail-sticky .store-nav { display: contents; }
+  .retail-sticky .store-nav > button { display: none; }
+  .retail-sticky .account-anchor { grid-area: avatar; justify-content: flex-end; }
+  .retail-sticky > .shop-bar .cat-filter-current:empty { display: none; }
+  .account-menu [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .toolbar [data-action="open-filters"] { display: none; }
 }
 .home-bar {
   display: flex;

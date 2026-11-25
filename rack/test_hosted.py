@@ -26,6 +26,11 @@ PUBLISHED = {
     "_headers",
     "fonts",
     "limits.json",
+    "chatgpt.svg",
+    "claude.svg",
+    "grok.svg",
+    "gemini.svg",
+    "copilot.png",
 }
 
 
@@ -68,8 +73,10 @@ class HostedPublishTest(unittest.TestCase):
             for license_name in ("OFL-Inter.txt", "OFL-SourceSerif4.txt", "OFL-GeistMono.txt"):
                 self.assertIn("SIL Open Font License", (out / "fonts" / license_name).read_text(encoding="utf-8"))
             files = [path for path in out.rglob("*") if path.is_file()]
-            self.assertFalse(any(path.suffix.lower() in PHOTO_SUFFIXES for path in files))
-            text_files = [path for path in files if path.suffix.lower() != ".woff2"]
+            marks = {"chatgpt.svg", "claude.svg", "grok.svg", "gemini.svg", "copilot.png"}
+            self.assertTrue(marks <= {path.name for path in files})
+            self.assertFalse(any(path.suffix.lower() in PHOTO_SUFFIXES and path.name not in marks for path in files))
+            text_files = [path for path in files if path.suffix.lower() != ".woff2" and path.name not in marks]
             joined = "\n".join(path.read_text(encoding="utf-8") for path in text_files)
             self.assertNotIn("service_role", joined.lower())
             self.assertNotIn("catalog.js", names)
