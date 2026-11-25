@@ -1,0 +1,24 @@
+{
+  "contract_version": 1,
+  "picks_stored_per_account": 500,
+  "picks_stored_global": 5000,
+  "picks_per_account_per_day": 60,
+  "agents_per_account": 3,
+  "read_calls_per_account_per_day": 400,
+  "write_calls_per_account_per_day": 40,
+  "learn_calls_per_account_per_day": 80,
+  "user_edit_calls_per_account_per_day": 40,
+  "mcp_calls_per_day": 40000,
+  "explain": {
+    "contract_version": "The rules document agents must send. Unit: version number. Protects callers from an old write contract.",
+    "picks_stored_per_account": "Bot picks one account may keep. Unit: rows. Protects the Supabase free 500 MB database.",
+    "picks_stored_global": "Bot picks Muse will plan for across every account. Unit: rows. Protects the same 500 MB database.",
+    "picks_per_account_per_day": "New bot picks one account may store in a UTC day. Unit: rows. Protects database growth.",
+    "agents_per_account": "Connected agents one account may keep. Unit: grants. Protects tool-call fan-out on the Workers free plan.",
+    "read_calls_per_account_per_day": "Read tool calls for one account in a UTC day. Unit: calls. Protects Workers requests and Supabase egress.",
+    "write_calls_per_account_per_day": "add_recommendations and clear_recommendations calls for one account in a UTC day. Unit: calls. Protects Workers requests.",
+    "learn_calls_per_account_per_day": "list_feedback and mark_feedback_learned calls for one account in a UTC day. Unit: calls. Protects Workers requests and egress.",
+    "user_edit_calls_per_account_per_day": "Calls that write something the person asked for, for one account in a UTC day. Unit: calls. Protects Workers requests.",
+    "mcp_calls_per_day": "MCP tool calls across every account in a UTC day. Unit: calls. Stays under the Workers free 100,000 requests a day so muse-app still has room."
+  }
+}

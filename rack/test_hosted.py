@@ -25,6 +25,7 @@ PUBLISHED = {
     "account-config.json",
     "_headers",
     "fonts",
+    "limits.json",
 }
 
 
@@ -121,7 +122,7 @@ class HostedPublishTest(unittest.TestCase):
             self.assertNotIn("__SUPABASE_ORIGIN__", headers)
             script = (out / "app.js").read_text(encoding="utf-8")
             self.assertIn("https://muse-mcp.mya-chhadia.workers.dev/mcp", script)
-            self.assertIn("About Muse", script)
+            self.assertIn("Help", script)
             self.assertIn("Set up my agent", script)
             self.assertIn("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.", script)
             self.assertNotIn('id="account-copy"', (out / "index.html").read_text(encoding="utf-8"))
