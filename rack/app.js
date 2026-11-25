@@ -3255,18 +3255,19 @@
     if (choices.brands.length) parts.push("Brands: " + choices.brands.join(", "));
     if (choices.styles.length) parts.push("Styles: " + choices.styles.join(", "));
     if (choices.fit.length) parts.push("Fit: " + choices.fit.join(", "));
-    if (choices.budget) parts.push("Budget: " + choices.budget);
+    var budget = budgetPhrase(choices.budget);
+    if (budget) parts.push("Budget: " + budget);
     if (choices.avoid) parts.push("Avoid: " + choices.avoid);
     return parts.join(". ").slice(0, 280);
   }
 
-  function budgetAmount(label) {
+  function budgetPhrase(label) {
+    if (label === "Under $100") return "usually under $100 per item";
+    if (label === "$100 to $300") return "usually $100-300 per item";
+    if (label === "Over $300") return "usually over $300 per item";
     var custom = /^\$(\d+)$/.exec(label || "");
-    if (custom) return Number(custom[1]);
-    if (label === "Under $100") return 50;
-    if (label === "$100 to $300") return 200;
-    if (label === "Over $300") return 400;
-    return null;
+    if (custom) return "usually $" + custom[1] + " per item";
+    return "";
   }
 
   function openFirstRun() {
@@ -3360,13 +3361,11 @@
   function finishFirstRun(skipped) {
     readSetupText();
     var words = skipped ? "" : setupWords(setupChoices);
-    var amount = budgetAmount(setupChoices.budget);
     var patch = {
       setup_step: "ready",
       setup_app: skipped ? "skipped" : "done",
       brands_prefer: skipped ? [] : setupChoices.brands.slice(),
-      brands_avoid: skipped || !setupChoices.avoid ? [] : [setupChoices.avoid],
-      weekly_budget: skipped ? null : amount
+      brands_avoid: skipped || !setupChoices.avoid ? [] : [setupChoices.avoid]
     };
     window.__museSetupRecord = { skipped: skipped, words: words, settings: patch, brands: skipped ? [] : setupChoices.brands.slice(), styles: skipped ? [] : setupChoices.styles.slice() };
     if (!skipped) state.ownWords = words;
@@ -6635,7 +6634,7 @@
       document.querySelector("[data-action='setup-next']").click();
       document.querySelector("[data-action='setup-next']").click();
       var heard = window.__museSetupRecord;
-      check("first-run-saved", heard.skipped === false && heard.words.indexOf("Vuori") !== -1 && heard.words.indexOf("minimal") !== -1 && heard.words.indexOf("relaxed, size M") !== -1 && heard.settings.weekly_budget === 50 && heard.brands[0] === "Vuori" && heard.styles[0] === "minimal");
+      check("first-run-saved", heard.skipped === false && heard.words.indexOf("Vuori") !== -1 && heard.words.indexOf("minimal") !== -1 && heard.words.indexOf("relaxed, size M") !== -1 && heard.words.indexOf("usually under $100 per item") !== -1 && heard.settings.weekly_budget === undefined && heard.brands[0] === "Vuori" && heard.styles[0] === "minimal");
       go("#style");
       check("first-run-style", document.getElementById("own-words").value.indexOf("Vuori") !== -1);
       var reasonBtn = document.querySelector(".style-row [data-action='edit-reason']");
