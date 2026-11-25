@@ -99,12 +99,21 @@ export function runWithEnv<T>(env: Env, fn: () => T): T {
 }
 
 export function needsWrite(body: unknown): boolean {
+  return writeToolCalls(body).length > 0;
+}
+
+/** Write tool calls in one JSON-RPC body. The name is the method, not a field from the arguments. */
+export function writeToolCalls(body: unknown): { name: string; args: unknown }[] {
   const messages = Array.isArray(body) ? body : [body];
-  return messages.some((message) => {
-    if (!message || typeof message !== "object") return false;
-    const record = message as { method?: unknown; params?: { name?: unknown } };
-    return record.method === "tools/call" && typeof record.params?.name === "string" && WRITE_TOOLS.has(record.params.name);
-  });
+  const calls: { name: string; args: unknown }[] = [];
+  for (const message of messages) {
+    if (!message || typeof message !== "object") continue;
+    const record = message as { method?: unknown; params?: { name?: unknown; arguments?: unknown } };
+    if (record.method !== "tools/call" || typeof record.params?.name !== "string") continue;
+    if (!WRITE_TOOLS.has(record.params.name)) continue;
+    calls.push({ name: record.params.name, args: record.params.arguments });
+  }
+  return calls;
 }
 
 export const mcpHandler = createMcpHandler(createServer, {

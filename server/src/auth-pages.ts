@@ -6,6 +6,9 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import { html } from "hono/html";
 import { z } from "zod";
+import { storedAgent } from "./agent-identity.ts";
+import { agentTypeFromClient } from "./agent-signals.ts";
+import { recordAgentSignalQuietly } from "./agent-signal-store.ts";
 import { rememberPlatformToken } from "./platform.ts";
 import { assertSupabaseConfigured, verifySupabaseAccessToken, type AuthProps } from "./supabase-auth.ts";
 
@@ -93,9 +96,41 @@ export async function handleCallback(request: Request, env: Env, oauth: OAuthHel
     scope: granted.length > 0 ? granted : ["muse:read"],
     props,
   });
+  await noteGrantCreated(env, oauth, {
+    userId: verified.userId,
+    accessToken: parsed.data.access_token,
+    clientId: resumed.request.clientId,
+  });
   resumed.headers.set("location", redirectTo);
   resumed.headers.set("cache-control", "no-store");
   return new Response(null, { status: 302, headers: resumed.headers });
+}
+
+async function noteGrantCreated(
+  env: Env,
+  oauth: OAuthHelpers,
+  input: { userId: string; accessToken: string; clientId: string },
+): Promise<void> {
+  try {
+    const client = await oauth.lookupClient(input.clientId);
+    const stamp = storedAgent({ clientId: input.clientId, name: client?.clientName });
+    if (!stamp) return;
+    const listed = await oauth.listUserGrants(input.userId, { limit: 50 });
+    const match = listed.items
+      .filter((grant) => grant.clientId === input.clientId && grant.userId === input.userId)
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (!match) return;
+    await recordAgentSignalQuietly(env, input.accessToken, {
+      grantId: match.id,
+      clientId: stamp.clientId,
+      agentName: stamp.name,
+      agentType: agentTypeFromClient(stamp.clientId, client?.clientName),
+      kind: "grant_created",
+      detail: {},
+    });
+  } catch {
+    console.error(JSON.stringify({ message: "agent signal failed" }));
+  }
 }
 
 async function consentPage(details: ConsentDescription, handle: string): Promise<string> {
