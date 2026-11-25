@@ -342,6 +342,16 @@ Blocks: D3 copy
 Status: open
 Chase's answer:
 
+### R-035 Trim Help to Tips, FAQ, and Privacy
+Asked (PT): 2:20 PM Nov 25, 2026
+Frame or file link: `docs/design/PAGES.md` (Help), `rack/muse-facelift.css` (D4 Help block)
+Need: Cut the Help article (`#about`) down to three sections: Tips, FAQ, and Privacy. Remove "What Muse is" (including the six-node loop), "Set up my agent" (connector URL and sample prompt), and "About me". Setup and connect stay on Agents. Update the jump nav to those three links. FAQ still says "Your own words stay in In your words"; drop that clause. Leave Scan markup hidden. Do not change copy beyond that trim.
+Selectors involved: `#about`, `.about-nav`, `#about-what`, `#about-setup`, `#about-tips`, `#about-faq`, `#about-privacy-section`, `#about-me`, `#about-connector`, `#about-prompt`, `.about-loop`
+Why: Mya, 25 Nov 2026: Help is Tips, FAQ, and Privacy only. This PR styles that page. Removing the sections is markup.
+Blocks: D4 Help
+Status: open
+Chase's answer:
+
 ## Closed
 
 (none)

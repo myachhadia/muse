@@ -280,6 +280,60 @@ dialog::backdrop, #drawer::backdrop { background: rgba(22, 22, 22, .42); backdro
 .about-connector { font-family: var(--font-mono); border-radius: var(--radius-sm); background: var(--color-subtle); border-color: var(--color-border); }
 .about-prompt { font: 400 14px/22px var(--font-sans); border-radius: var(--radius-md); background: var(--color-subtle); border-color: var(--color-border); padding: var(--space-4); }
 
+/* D4 Help. Article type and 4px spacing for the page Mya trimmed to Tips, FAQ, and Privacy (R-035).
+   Section titles stay Inter 600 so the about self-test still matches. The six-node loop keeps its grid. */
+.about { padding-bottom: var(--space-8); }
+.about-title { margin: 0 0 var(--space-6); }
+.about h1 {
+  font: var(--text-display-l);
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  letter-spacing: var(--tracking-display);
+}
+.about p, .about li { font: var(--text-body); }
+.about-nav { gap: var(--space-2); margin: 0 0 var(--space-6); }
+.about-nav button {
+  box-sizing: border-box;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font: var(--text-label);
+}
+.about-nav button:hover { border-color: var(--color-ink); background: var(--color-well); }
+.about-section { border-top-color: var(--color-border); }
+.about-section > summary h2 { font: 600 18px/24px var(--font-sans); font-weight: 600; }
+.about-q {
+  margin: 0;
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.about-q h3 {
+  margin: 0;
+  font: var(--text-label);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.about-q p { margin: var(--space-2) 0 0; color: var(--color-muted); text-decoration: none; }
+.about-notes { margin: 0 0 var(--space-4); padding-left: var(--space-5); }
+.about-notes li { margin: 0 0 var(--space-2); }
+.about-connector {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-subtle);
+  border-color: var(--color-border);
+  overflow-wrap: anywhere;
+}
+.about-loop-icon { background: var(--color-well); border-color: var(--color-border); color: var(--color-ink); }
+.about .about-loop-core { color: var(--color-muted); }
+.about-loop-arrow { stroke: var(--color-muted); }
+.about-loop-head { fill: var(--color-muted); }
+
 /* Category dropdowns */
 .cat-menu { border-radius: var(--radius-md); border-color: var(--color-border); box-shadow: var(--shadow-m); overflow: hidden; }
 .cat-nav > .cat-item:last-child > .cat-menu,
