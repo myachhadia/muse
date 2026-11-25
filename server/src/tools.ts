@@ -12,6 +12,7 @@ import type {
   UserItem,
 } from "../../supabase/types.ts";
 import { currentAgent } from "./agent-identity.ts";
+import { TOOL_CLASSES, agentRoom, loadLimits, readSwitchFor } from "./limits.ts";
 import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory, inferSubcategory } from "./categories.ts";
 import { NotFoundError, type RecommendationWrite, type UserDb } from "./db.ts";
 import {
@@ -101,8 +102,11 @@ export async function updateTasteSummary(db: UserDb, summary: string, firstName?
   return { summary: row.taste_summary, own_words: row.own_words, updated_at: row.updated_at, first_name: firstName || null, learned };
 }
 
-export async function listBrands(db: UserDb): Promise<Brand[]> {
-  return sortByName(await db.listBrands());
+export async function listBrands(db: UserDb): Promise<(Brand & { agent_made: boolean })[]> {
+  return sortByName(await db.listBrands()).map((brand) => ({
+    ...brand,
+    agent_made: Boolean(brand.actor_grant_id),
+  }));
 }
 
 export async function addBrand(db: UserDb, name: string): Promise<{ brand: Brand; already_present: boolean }> {
@@ -120,8 +124,11 @@ export async function removeBrand(db: UserDb, name: string): Promise<{ removed: 
   return { removed: true, name: existing.name };
 }
 
-export async function listStyles(db: UserDb): Promise<Style[]> {
-  return sortByName(await db.listStyles());
+export async function listStyles(db: UserDb): Promise<(Style & { agent_made: boolean })[]> {
+  return sortByName(await db.listStyles()).map((style) => ({
+    ...style,
+    agent_made: Boolean(style.actor_grant_id),
+  }));
 }
 
 export async function addStyle(db: UserDb, name: string): Promise<{ style: Style; already_present: boolean }> {
@@ -170,6 +177,7 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
     note: "",
     reasons: [],
     agent_grant_id: item.agent_grant_id ?? null,
+    actor_grant_id: db.writerGrantId(),
   });
   return { item, saved: true };
 }
@@ -187,6 +195,7 @@ export async function dismissItem(
     note: input.note ?? "",
     reasons: input.reasons ?? [],
     agent_grant_id: item.agent_grant_id ?? null,
+    actor_grant_id: db.writerGrantId(),
   });
   return { item_id: dismissal.item_id, reason: dismissal.reason, dismissed: true };
 }
@@ -410,6 +419,7 @@ export async function listFeedback(
     reaction: "saved" | "bought" | "dismissed" | null;
     reason_text: string | null;
     reacted_at: string;
+    agent_made: boolean;
     picked_by_you: boolean;
     picked_by_label: string | null;
     your_pick_note: string | null;
@@ -468,6 +478,7 @@ export async function listFeedback(
         category: item?.category ?? null,
         price: item?.price ?? null,
         reaction,
+        agent_made: Boolean(event.actor_grant_id),
         reason_text: personWords(event),
         reacted_at: event.created_at,
         picked_by_you: yours,
@@ -475,6 +486,103 @@ export async function listFeedback(
         your_pick_note: yours ? item?.why_picked ?? null : null,
       };
     }),
+  };
+}
+
+export async function prepareRead(db: UserDb, name: string): Promise<{ hidePurchases: boolean }> {
+  const key = readSwitchFor(name);
+  const grantId = (await currentAgent())?.grantId ?? db.writerGrantId();
+  const account = await db.getAccountSettings();
+  const connection = grantId ? await db.getConnectionSettings(grantId) : null;
+  const settings = effectiveSettings({
+    account,
+    agent: connection?.settings ?? null,
+    pausedAt: connection?.paused_at ?? null,
+  });
+  if (key && !settings.context_reads[key]) {
+    const error = new Error(writeErrorSentence("reads_off"));
+    error.name = "ReadClosedError";
+    throw error;
+  }
+  return { hidePurchases: name === "list_feedback" && !settings.context_reads.purchases };
+}
+
+export async function getRules(db: UserDb) {
+  const limits = loadLimits();
+  const grantId = (await currentAgent())?.grantId ?? db.writerGrantId();
+  const account = await db.getAccountSettings();
+  const connection = grantId ? await db.getConnectionSettings(grantId) : null;
+  const settings = effectiveSettings({
+    account,
+    agent: connection?.settings ?? null,
+    pausedAt: connection?.paused_at ?? null,
+  });
+  const since = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const [items, picksToday, connections, classes] = await Promise.all([
+    db.listItems(),
+    db.countBotItemsSince(since),
+    db.countConnections(),
+    Promise.all(TOOL_CLASSES.map(async (className) => {
+      const snap = await db.consumeClassQuota({
+        className,
+        amount: 0,
+        limit: limits.calls[className],
+        globalLimit: limits.mcp_calls_per_day,
+      });
+      return {
+        className,
+        cap: limits.calls[className],
+        used: snap.used,
+        remaining: Math.max(0, limits.calls[className] - snap.used),
+        global_used: snap.global_used,
+      };
+    })),
+  ]);
+  const stored = items.filter((item) => item.source === "bot").length;
+  const already = Boolean(grantId && connections.grantIds.includes(grantId));
+  const agents = agentRoom(connections.count, limits.agents_per_account, already);
+  const globalUsed = classes[0]?.global_used ?? 0;
+  const blocked: string[] = [];
+  if (classes.some((row) => row.remaining === 0)) blocked.push("over_daily_limit");
+  if (limits.mcp_calls_per_day - globalUsed <= 0) blocked.push("over_global_limit");
+  if (agents.code) blocked.push(agents.code);
+  return {
+    contract_version: limits.contract_version,
+    paused: settings.paused,
+    weekly_budget: settings.weekly_budget,
+    picks_per_run: settings.picks_per_run,
+    currency: settings.currency,
+    region: settings.region,
+    focus_categories: settings.focus_categories,
+    context_reads: settings.context_reads,
+    picks_stored: {
+      cap: limits.picks_stored_per_account,
+      used: stored,
+      remaining: Math.max(0, limits.picks_stored_per_account - stored),
+    },
+    picks_stored_global: limits.picks_stored_global,
+    picks_today: {
+      cap: limits.picks_per_account_per_day,
+      used: picksToday,
+      remaining: Math.max(0, limits.picks_per_account_per_day - picksToday),
+    },
+    agents: {
+      cap: limits.agents_per_account,
+      used: connections.count,
+      remaining: Math.max(0, limits.agents_per_account - connections.count),
+      code: agents.code,
+    },
+    classes: Object.fromEntries(classes.map((row) => [row.className, {
+      cap: row.cap,
+      used: row.used,
+      remaining: row.remaining,
+    }])),
+    global_calls: {
+      cap: limits.mcp_calls_per_day,
+      used: globalUsed,
+      remaining: Math.max(0, limits.mcp_calls_per_day - globalUsed),
+    },
+    blocked,
   };
 }
 
@@ -523,6 +631,7 @@ export async function recordPurchase(db: UserDb, input: RecordPurchaseInput): Pr
     note: input.note ?? "",
     reasons: [],
     agent_grant_id: item.agent_grant_id ?? null,
+    actor_grant_id: db.writerGrantId(),
   });
   return {
     ...row,
@@ -675,7 +784,7 @@ async function learnedPreferences(db: UserDb): Promise<LearnedPreferences> {
   const categories = new Map<string, { signals: Set<string>; count: number }>();
   const prices = new Map<string, { signals: Set<string>; count: number }>();
   for (const event of recent) {
-    if (event.action === "context") continue;
+    if (event.action === "context" || event.actor_grant_id) continue;
     const signals = feedbackSignals(event);
     if (!signals.length) continue;
     const item = event.item_id ? byId.get(event.item_id) : undefined;

@@ -293,8 +293,11 @@ describe("tool input schemas", () => {
     assert.match(toolDescriptions.add_recommendations, /Image fields are URLs only/);
     assert.match(toolDescriptions.save_item, /explicitly says they are adding or saving/);
     assert.match(toolDescriptions.save_item, /Never use this for a pick you chose/);
-    assert.match(toolDescriptions.add_closet_item, /explicitly says they own or are adding/);
-    assert.match(toolDescriptions.add_closet_item, /Never use this for a pick you chose/);
+    assert.equal(WRITE_TOOLS.has("add_closet_item"), false);
+    assert.equal("add_closet_item" in toolDescriptions, false);
+    assert.match(toolDescriptions.get_rules, /contract_version/);
+    assert.match(toolDescriptions.record_purchase, /explicitly asked/);
+    assert.match(toolDescriptions.dismiss_item, /explicitly asked/);
     assert.match(toolDescriptions.get_storefront, /agent_name/);
     assert.match(toolDescriptions.list_feedback, /per connected agent/);
     const parsed = addRecommendationsSchema.safeParse({

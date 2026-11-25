@@ -2,6 +2,7 @@ import type { Brand, ClosetItem, Dismissal, FeedbackEvent, PurchaseRecordRow, St
 import { storedAgent, type AgentStamp } from "./agent-identity.ts";
 import {
   NotFoundError,
+  type ClassQuotaSnapshot,
   type ItemPatch,
   type NewClosetItem,
   type NewFeedback,
@@ -11,6 +12,7 @@ import {
   type RecommendationWrite,
   type UserDb,
 } from "./db.ts";
+import { nextClassCount } from "./limits.ts";
 import { DAILY_RECOMMENDATION_ITEM_LIMIT, DAILY_TOOL_CALL_LIMIT } from "./quota.ts";
 import {
   canonicalUrl,
@@ -65,6 +67,9 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
     batches: [],
   };
   const usage = new Map<string, UsageRow>();
+  const classCounts = new Map<string, number>();
+  let globalDay = "";
+  let globalCalls = 0;
   const scans = new Map<string, MemoryScan>();
 
   function forUser(userId: string, agentInput?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb {
@@ -101,7 +106,13 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         return data.brands.filter((row) => row.userId === userId).map(stripUser);
       },
       async insertBrand(name) {
-        const row = { id: crypto.randomUUID(), userId, name, created_at: new Date().toISOString() };
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          name,
+          created_at: new Date().toISOString(),
+          actor_grant_id: writerGrantId,
+        };
         data.brands.push(row);
         return stripUser(row);
       },
@@ -115,7 +126,13 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         return data.styles.filter((row) => row.userId === userId).map(stripUser);
       },
       async insertStyle(name) {
-        const row = { id: crypto.randomUUID(), userId, name, created_at: new Date().toISOString() };
+        const row = {
+          id: crypto.randomUUID(),
+          userId,
+          name,
+          created_at: new Date().toISOString(),
+          actor_grant_id: writerGrantId,
+        };
         data.styles.push(row);
         return stripUser(row);
       },
@@ -233,6 +250,7 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
           reasons: input.reasons,
           note: input.note,
           agent_grant_id: input.agent_grant_id ?? null,
+          actor_grant_id: input.actor_grant_id ?? null,
           created_at: nextStamp(),
           updated_at: nextStamp(),
           agent_read_at: null,
@@ -464,6 +482,40 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         const next = { day, toolCalls: row.toolCalls + calls, recommendationItems: row.recommendationItems + items };
         usage.set(userId, next);
         return { allowed: true, toolCalls: next.toolCalls, recommendationItems: next.recommendationItems };
+      },
+      async consumeClassQuota(input): Promise<ClassQuotaSnapshot> {
+        const today = new Date().toISOString().slice(0, 10);
+        if (globalDay !== today) {
+          globalDay = today;
+          globalCalls = 0;
+        }
+        const key = `${userId}\n${today}\n${input.className}`;
+        const used = classCounts.get(key) ?? 0;
+        const decision = nextClassCount({
+          used,
+          globalUsed: globalCalls,
+          amount: input.amount,
+          limit: input.limit,
+          globalLimit: input.globalLimit,
+        });
+        if (decision.allowed && input.amount > 0) {
+          classCounts.set(key, decision.used);
+          globalCalls = decision.globalUsed;
+        }
+        return {
+          allowed: decision.allowed,
+          code: decision.code,
+          used: decision.allowed && input.amount > 0 ? decision.used : used,
+          global_used: decision.allowed && input.amount > 0 ? decision.globalUsed : globalCalls,
+        };
+      },
+      async countConnections() {
+        const grantIds: string[] = [];
+        for (const key of data.connections.keys()) {
+          if (!key.startsWith(`${userId}\n`)) continue;
+          grantIds.push(key.slice(userId.length + 1));
+        }
+        return { count: grantIds.length, grantIds };
       },
       async getPendingScan() {
         const row = scans.get(userId);

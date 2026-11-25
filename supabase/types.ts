@@ -90,18 +90,24 @@ export interface FeedbackEvent {
   agent_read_at?: string | null;
   /** Grant that wrote the piece, copied when the person reacted. */
   agent_grant_id?: string | null;
+  /** Grant that wrote this reaction. Null when the person wrote it. */
+  actor_grant_id?: string | null;
 }
 
 export interface Brand {
   id: string;
   name: string;
   created_at: string;
+  /** Grant that added this name. Null when the person added it. */
+  actor_grant_id?: string | null;
 }
 
 export interface Style {
   id: string;
   name: string;
   created_at: string;
+  /** Grant that added this name. Null when the person added it. */
+  actor_grant_id?: string | null;
 }
 
 export interface Dismissal {

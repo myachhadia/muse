@@ -9,6 +9,7 @@ import type {
   Style,
   UserItem,
 } from "../../supabase/types.ts";
+import type { ToolClass } from "./limits.ts";
 import type { AccountStored, AgentSettings, ConnectionStored } from "./settings.ts";
 
 export class QueryError extends Error {
@@ -78,6 +79,8 @@ export interface NewFeedback {
   reasons: string[];
   /** Grant that wrote the piece. Null when the person added it. */
   agent_grant_id?: string | null;
+  /** Grant that wrote this reaction. Null when the person wrote it. */
+  actor_grant_id?: string | null;
 }
 
 export interface AgentTitle {
@@ -104,6 +107,20 @@ export interface QuotaUse {
 
 export interface QuotaSnapshot extends QuotaUse {
   allowed: boolean;
+}
+
+export interface ClassQuotaUse {
+  className: ToolClass;
+  amount: number;
+  limit: number;
+  globalLimit: number;
+}
+
+export interface ClassQuotaSnapshot {
+  allowed: boolean;
+  code: "over_daily_limit" | "over_global_limit" | null;
+  used: number;
+  global_used: number;
 }
 
 export interface PendingScanRow {
@@ -166,6 +183,9 @@ export interface UserDb {
   insertCloset(input: NewClosetItem): Promise<ClosetItem>;
   /** Reserve today's UTC cap for this account. Over the cap, the row is unchanged. */
   consumeQuota(input: QuotaUse): Promise<QuotaSnapshot>;
+  /** Amount 0 reads today's counter. Over the cap, the counters stay put. */
+  consumeClassQuota(input: ClassQuotaUse): Promise<ClassQuotaSnapshot>;
+  countConnections(): Promise<{ count: number; grantIds: string[] }>;
   /** The unanswered scan request, or null when the bot has already written picks. */
   getPendingScan(): Promise<PendingScanRow | null>;
   savePendingScan(input: PendingScanRow): Promise<PendingScanRow>;
