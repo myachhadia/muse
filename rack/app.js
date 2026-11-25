@@ -5866,7 +5866,7 @@
       if (supportSummary) supportSummary.click();
       var supportText = support ? support.textContent : "";
       var supportNames = ["Grok Bot", "Claude (claude.ai)", "Gemini CLI", "GitHub Copilot in VS Code", "ChatGPT"];
-      check("agent-support", currentView === "home" && supportStartedClosed && !!supportSummary && supportSummary.tagName === "SUMMARY" && supportSummary.textContent === AGENT_SUPPORT_LABEL && !!supportCard && supportCard.querySelector("h2").textContent === "Connect any agent" && support.open && support.querySelectorAll("li").length === AGENT_SUPPORT.length && supportNames.every(function (name) { return supportText.indexOf(name) !== -1; }) && supportText.indexOf(AGENT_SUPPORT_NOTE) !== -1);
+      check("agent-support", currentView === "home" && supportStartedClosed && !!supportSummary && supportSummary.tagName === "SUMMARY" && supportSummary.textContent === AGENT_SUPPORT_LABEL && !!supportCard && supportCard.querySelector("h2").textContent === "Connect any agent" && support.open && support.querySelectorAll("li").length === AGENT_SUPPORT.length && supportNames.every(function (name) { return supportText.indexOf(name) !== -1; }) && supportText.indexOf("ChatGPT: Supported, including Free (add Muse as a custom connector).") !== -1 && supportText.indexOf(AGENT_SUPPORT_NOTE) !== -1);
       document.querySelector("#landing [data-action='get-started']").click();
       check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account" && document.getElementById("account-password-row").hidden && document.getElementById("account-name-row").hidden && !document.getElementById("account-create"));
       document.getElementById("account").close();
@@ -8193,7 +8193,7 @@
     "Claude (claude.ai): Supported on Free and paid plans (Free allows one custom connector).",
     "Gemini CLI: Supported (free).",
     "GitHub Copilot in VS Code: Supported, including Copilot Free.",
-    "ChatGPT: Business, Enterprise and Edu plans only. Pro can connect read-only. Free and Plus aren't supported yet."
+    "ChatGPT: Supported, including Free (add Muse as a custom connector)."
   ];
   var AGENT_SUPPORT_NOTE = "Any app that can add a custom MCP connector with sign-in can connect. Checked Nov 2026.";
 
