@@ -3238,6 +3238,7 @@
   }
 
   var setupStep = 0;
+  var preferenceEdit = false;
   var setupChoices = { brands: [], styles: [], fit: [], budget: "", avoid: "" };
   var SETUP_SCREENS = [
     { id: "brands", title: "Brands you shop", kind: "chips", add: "Add a brand", choices: ["Vuori", "Aritzia", "COS", "Everlane", "Reformation", "Madewell", "J.Crew", "Nike", "Adidas", "Uniqlo", "Gap", "Mango"] },
@@ -3261,6 +3262,59 @@
     return parts.join(". ").slice(0, 280);
   }
 
+  function preferenceScreens() {
+    return preferenceEdit ? SETUP_SCREENS.filter(function (screen) { return screen.kind !== "note"; }) : SETUP_SCREENS;
+  }
+
+  function sentenceList(text, label) {
+    var match = String(text || "").match(new RegExp("(?:^|\\.\\s*)" + label + ":\\s*([^.]*)"));
+    if (!match) return [];
+    return match[1].split(",").map(function (part) { return part.trim(); }).filter(Boolean);
+  }
+
+  function budgetChoiceFromWords(text) {
+    var match = String(text || "").match(/(?:^|\.\s*)Budget:\s*([^.]*)/);
+    if (!match) return "";
+    var phrase = match[1].trim();
+    if (phrase === "usually under $100 per item") return "Under $100";
+    if (phrase === "usually $100-300 per item") return "$100 to $300";
+    if (phrase === "usually over $300 per item") return "Over $300";
+    var custom = /^usually \$(\d+) per item$/.exec(phrase);
+    return custom ? "$" + custom[1] : "";
+  }
+
+  function currentPreferences() {
+    var row = accountSettingsRow || {};
+    var words = state.ownWords || "";
+    var brands = row.brands_prefer && row.brands_prefer.length ? row.brands_prefer.slice() : sentenceList(words, "Brands");
+    var avoid = row.brands_avoid && row.brands_avoid.length ? row.brands_avoid[0] : (sentenceList(words, "Avoid")[0] || "");
+    return {
+      brands: brands,
+      styles: sentenceList(words, "Styles"),
+      fit: sentenceList(words, "Fit"),
+      budget: budgetChoiceFromWords(words),
+      avoid: avoid
+    };
+  }
+
+  function stripPreferenceSentences(text) {
+    return String(text || "")
+      .replace(/(?:^|\.\s*)(?:Brands|Styles|Fit|Budget|Avoid):\s*[^.]*/g, "")
+      .replace(/\s+/g, " ")
+      .replace(/\s*\.\s*/g, ". ")
+      .replace(/^[\s.]+/, "")
+      .replace(/[\s.]+$/, "")
+      .trim();
+  }
+
+  function mergeOwnWords(existing, choices) {
+    var fresh = setupWords(choices);
+    var kept = stripPreferenceSentences(existing);
+    if (!fresh) return kept.slice(0, 280);
+    if (!kept) return fresh.slice(0, 280);
+    return (kept + ". " + fresh).slice(0, 280);
+  }
+
   function budgetPhrase(label) {
     if (label === "Under $100") return "usually under $100 per item";
     if (label === "$100 to $300") return "usually $100-300 per item";
@@ -3270,28 +3324,44 @@
     return "";
   }
 
-  function openFirstRun() {
-    if (currentView !== "discover") go("#rack");
-    setupStep = 0;
-    setupChoices = { brands: [], styles: [], fit: [], budget: "", avoid: "" };
+  function showPreferenceDialog() {
     var dialog = document.getElementById("first-run");
     if (!dialog) {
       dialog = document.createElement("dialog");
       dialog.id = "first-run";
-      dialog.setAttribute("aria-labelledby", "setup-title");
+      dialog.setAttribute("aria-labelledby", preferenceEdit ? "preference-title" : "setup-title");
       document.body.appendChild(dialog);
     }
+    dialog.setAttribute("aria-labelledby", preferenceEdit ? "preference-title" : "setup-title");
     paintFirstRun();
     if (!dialog.open) dialog.showModal();
+  }
+
+  function openFirstRun() {
+    preferenceEdit = false;
+    if (currentView !== "discover") go("#rack");
+    setupStep = 0;
+    setupChoices = { brands: [], styles: [], fit: [], budget: "", avoid: "" };
+    showPreferenceDialog();
+  }
+
+  function openEditPreferences() {
+    preferenceEdit = true;
+    if (currentView !== "discover") go("#rack");
+    setupStep = 0;
+    setupChoices = currentPreferences();
+    showPreferenceDialog();
   }
 
   function paintFirstRun() {
     var dialog = document.getElementById("first-run");
     if (!dialog) return;
-    var screen = SETUP_SCREENS[setupStep];
+    var screens = preferenceScreens();
+    var screen = screens[setupStep];
     var body = h("form", { id: "setup-form" });
-    body.appendChild(h("p", { class: "setup-count", text: (setupStep + 1) + " of " + SETUP_SCREENS.length }));
-    body.appendChild(h("h2", { id: "setup-title", text: screen.title }));
+    if (preferenceEdit) body.appendChild(h("h2", { id: "preference-title", text: "Your preferences" }));
+    body.appendChild(h("p", { class: "setup-count", text: (setupStep + 1) + " of " + screens.length }));
+    body.appendChild(h(preferenceEdit ? "h3" : "h2", { id: "setup-title", text: screen.title }));
     if (screen.kind === "note") body.appendChild(h("p", { id: "setup-note", text: screen.note }));
     if (screen.kind === "chips" || screen.kind === "one") {
       var picks = screen.id === "brands" ? setupChoices.brands : screen.id === "styles" ? setupChoices.styles : screen.id === "fit" ? setupChoices.fit : [setupChoices.budget];
@@ -3309,8 +3379,9 @@
       body.appendChild(h("input", { id: "setup-free", type: "text", maxlength: "80" }));
     }
     if (screen.id === "budget") {
+      var customAmount = /^\$(\d+)$/.exec(setupChoices.budget || "");
       body.appendChild(h("label", { for: "setup-amount", text: "Custom amount per item" }));
-      body.appendChild(h("input", { id: "setup-amount", type: "number", min: "1", max: "500", inputmode: "numeric" }));
+      body.appendChild(h("input", { id: "setup-amount", type: "number", min: "1", max: "500", inputmode: "numeric", value: customAmount ? customAmount[1] : "" }));
     }
     if (screen.id === "avoid") {
       body.appendChild(h("label", { for: "setup-free", text: "Add something to avoid" }));
@@ -3318,13 +3389,13 @@
     }
     var row = h("div", { class: "stack" });
     row.appendChild(h("button", { type: "button", class: "texty", "data-action": "setup-skip", text: "Skip" }));
-    row.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "setup-next", text: setupStep === SETUP_SCREENS.length - 1 ? "Done" : "Next" }));
+    row.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "setup-next", text: setupStep === preferenceScreens().length - 1 ? "Done" : "Next" }));
     body.appendChild(row);
     dialog.replaceChildren(body);
   }
 
   function toggleSetupChip(value) {
-    var screen = SETUP_SCREENS[setupStep];
+    var screen = preferenceScreens()[setupStep];
     if (!screen || !value) return;
     if (screen.id === "budget") setupChoices.budget = setupChoices.budget === value ? "" : value;
     else if (screen.id === "brands" || screen.id === "styles" || screen.id === "fit") {
@@ -3337,7 +3408,7 @@
   }
 
   function readSetupText() {
-    var screen = SETUP_SCREENS[setupStep];
+    var screen = preferenceScreens()[setupStep];
     if (!screen) return;
     var input = document.getElementById("setup-free");
     var extra = input ? input.value.trim() : "";
@@ -3354,13 +3425,13 @@
 
   function advanceFirstRun() {
     readSetupText();
-    if (setupStep >= SETUP_SCREENS.length - 1) finishFirstRun(false);
+    if (setupStep >= preferenceScreens().length - 1) finishFirstRun(false);
     else { setupStep += 1; paintFirstRun(); }
   }
 
   function finishFirstRun(skipped) {
     readSetupText();
-    var words = skipped ? "" : setupWords(setupChoices);
+    var words = skipped ? "" : (preferenceEdit ? mergeOwnWords(state.ownWords, setupChoices) : setupWords(setupChoices));
     var patch = {
       setup_step: "ready",
       setup_app: skipped ? "skipped" : "done",
@@ -3368,7 +3439,10 @@
       brands_avoid: skipped || !setupChoices.avoid ? [] : [setupChoices.avoid]
     };
     window.__museSetupRecord = { skipped: skipped, words: words, settings: patch, brands: skipped ? [] : setupChoices.brands.slice(), styles: skipped ? [] : setupChoices.styles.slice() };
-    if (!skipped) state.ownWords = words;
+    if (!skipped) {
+      state.ownWords = words;
+      accountSettingsRow = Object.assign({}, accountSettingsRow || {}, patch);
+    }
     var api = accountApi();
     if (api && api.saveAccountSettings) api.saveAccountSettings(patch);
     if (!skipped && api && api.saveOwnWords) api.saveOwnWords(words);
@@ -3384,14 +3458,14 @@
   function profileRedo() {
     var page = h("article", { id: "profile", class: "about" });
     page.appendChild(h("h1", { text: "Profile" }));
-    page.appendChild(h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Redo setup" }));
+    page.appendChild(h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Edit preferences" }));
     return page;
   }
 
   function ownWordsForm() {
     var form = h("form", { id: "own-words-form", class: "style-context" });
     form.appendChild(h("label", { for: "own-words", text: "In your words" }));
-    form.appendChild(h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Redo setup" }));
+    form.appendChild(h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Edit preferences" }));
     var row = h("div", { class: "style-context-row" });
     row.appendChild(h("input", { id: "own-words", type: "text", maxlength: "280", value: state.ownWords || "" }));
     row.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
@@ -5440,10 +5514,12 @@
       window.__museUsageStatus = "";
       render();
     } else if (action === "redo-setup") {
-      window.__museSetupDone = false;
-      openFirstRun();
+      openEditPreferences();
     } else if (action === "setup-skip") {
-      finishFirstRun(true);
+      if (preferenceEdit) {
+        var editDialog = document.getElementById("first-run");
+        if (editDialog && editDialog.open) editDialog.close();
+      } else finishFirstRun(true);
     } else if (action === "setup-next") {
       advanceFirstRun();
     } else if (action === "setup-chip") {
@@ -6676,6 +6752,58 @@
       check("first-run-saved", heard.skipped === false && heard.words.indexOf("Vuori") !== -1 && heard.words.indexOf("minimal") !== -1 && heard.words.indexOf("relaxed, size M") !== -1 && heard.words.indexOf("usually under $100 per item") !== -1 && heard.settings.weekly_budget === undefined && heard.brands[0] === "Vuori" && heard.styles[0] === "minimal");
       go("#style");
       check("first-run-style", document.getElementById("own-words").value.indexOf("Vuori") !== -1);
+      var savedPrefApi = window.__museSessionApi;
+      var agentRead = { brands: [], styles: [], brands_prefer: [], own_words: state.ownWords };
+      accountSettingsRow = Object.assign({}, accountSettingsRow || {}, { brands_prefer: ["Vuori"], brands_avoid: ["logos"] });
+      window.__museSessionApi = {
+        mode: "fixture",
+        session: function () { return { email: "ada@example.com", userId: "11111111-1111-4111-8111-111111111111" }; },
+        saveAccountSettings: function (patch) {
+          if (patch.brands_prefer) agentRead.brands_prefer = patch.brands_prefer.slice();
+          return Promise.resolve(patch);
+        },
+        saveOwnWords: function (words) {
+          agentRead.own_words = words;
+          return Promise.resolve(words);
+        },
+        addLabels: function (table, names) {
+          agentRead[table] = (names || []).slice();
+          return Promise.resolve(names);
+        },
+        get_rules: function () {
+          return { brands_prefer: agentRead.brands_prefer.slice(), brands: agentRead.brands.slice(), styles: agentRead.styles.slice() };
+        },
+        get_taste_summary: function () {
+          return { own_words: agentRead.own_words };
+        }
+      };
+      document.querySelector("#own-words-form [data-action='redo-setup']").click();
+      var keptBrand = document.querySelector("#first-run [data-value='Vuori']");
+      check("edit-preferences-open", document.getElementById("preference-title").textContent === "Your preferences" && document.getElementById("preference-title").textContent.toLowerCase().indexOf("setup") === -1 && document.getElementById("setup-title").textContent === "Brands you shop" && !!keptBrand && keptBrand.getAttribute("aria-pressed") === "true");
+      keptBrand.click();
+      document.querySelector("#first-run [data-value='COS']").click();
+      document.querySelector("#first-run [data-action='setup-next']").click();
+      document.querySelector("#first-run [data-value='minimal']").click();
+      document.querySelector("#first-run [data-value='tailored']").click();
+      document.querySelector("#first-run [data-action='setup-next']").click();
+      document.querySelector("#first-run [data-action='setup-next']").click();
+      document.querySelector("#first-run [data-value='$100 to $300']").click();
+      document.querySelector("#first-run [data-action='setup-next']").click();
+      document.querySelector("#first-run [data-action='setup-next']").click();
+      var rules = window.__museSessionApi.get_rules();
+      var taste = window.__museSessionApi.get_taste_summary();
+      var budgetHits = (taste.own_words.match(/Budget:/g) || []);
+      check("edit-preferences-saved", rules.brands_prefer.join("|") === "COS" && rules.brands.join("|") === "COS" && rules.styles.join("|") === "tailored" && budgetHits.length === 1 && taste.own_words.indexOf("usually $100-300 per item") !== -1 && taste.own_words.indexOf("usually under $100") === -1);
+      go("#style");
+      var styleEdit = document.querySelector("#own-words-form [data-action='redo-setup']");
+      window.__museUsage = { plan: "free", upgrade: null, agents: { cap: 3, used: 1, remaining: 2 }, classes: { read: { cap: 400, used: 10, remaining: 390 }, write: { cap: 40, used: 0, remaining: 40 }, learn: { cap: 80, used: 1, remaining: 79 }, user_edit: { cap: 40, used: 32, remaining: 8 } }, picks: { today: { cap: 60, used: 2, remaining: 58 }, stored: { cap: 12, used: 4, remaining: 8 } }, resets_at: "2026-11-26T00:00:00.000Z" };
+      window.__museUsageStatus = "ready";
+      profileLoad = 1;
+      go("#profile");
+      var profileEdit = document.querySelector("#profile [data-action='redo-setup']");
+      check("edit-preferences-label", !!styleEdit && styleEdit.textContent === "Edit preferences" && !!profileEdit && profileEdit.textContent === "Edit preferences");
+      window.__museSessionApi = savedPrefApi;
+      go("#style");
       var reasonBtn = document.querySelector(".style-row [data-action='edit-reason']");
       check("style-reason-row", !!reasonBtn);
       if (reasonBtn) reasonBtn.click();
@@ -10009,7 +10137,7 @@
     page.appendChild(card);
     var reset = localReset(body.resets_at);
     if (reset) page.appendChild(h("p", { id: "profile-reset", class: "profile-reset", text: reset }));
-    page.appendChild(h("p", { class: "profile-redo" }, [h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Redo setup" })]));
+    page.appendChild(h("p", { class: "profile-redo" }, [h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Edit preferences" })]));
     return page;
   }
 

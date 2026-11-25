@@ -2438,7 +2438,9 @@ details:not([open]) > :not(summary) { display: none; }
 #first-run { width: min(32rem, calc(100vw - 32px)); padding: 24px; }
 #setup-form { display: flex; flex-direction: column; gap: 16px; }
 #setup-form .setup-count { margin: 0; color: var(--ink); font-size: 14px; line-height: 20px; }
-#setup-title { margin: 0; font-family: var(--serif); font-size: 32px; line-height: 38px; font-weight: 700; }
+#setup-title, #preference-title { margin: 0; font-family: var(--serif); font-size: 32px; line-height: 38px; font-weight: 700; }
+#preference-title { margin-bottom: 8px; }
+#preference-title ~ #setup-title { font-size: 22px; line-height: 28px; }
 .setup-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 #setup-form [data-action="setup-chip"][aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 #setup-form .stack { margin-top: 8px; }
