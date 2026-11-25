@@ -48,6 +48,7 @@ function memoryApi() {
     const target = new URL(url);
     const method = (init && init.method) || "GET";
     calls.push({ url: target.toString(), method, init });
+    if (target.pathname === "/auth/v1/logout") return jsonResponse(204, {});
     if (target.pathname === "/auth/v1/token") {
       const text = typeof init.body === "string" ? init.body : init.body.toString();
       assert.equal(init.headers["content-type"], "application/json");
@@ -447,8 +448,9 @@ test("sign-out clears the session, muse storage, and any stored password", async
   local.setItem("muse.account.session.v1", storage.getItem(account.storageKey));
   local.setItem("other-app", "keep");
   assert.equal(api.session().email, "muse@example.com");
-  api.signOut();
+  await api.signOut();
   assert.equal(api.session(), null);
+  assert.equal(backend.calls.some((call) => call.url.indexOf("/auth/v1/logout") !== -1), true);
   assert.equal(storage.getItem(account.storageKey), null);
   assert.equal(local.getItem("muse.rack.local.v1"), null);
   assert.equal(local.getItem("muse.account.session.v1"), null);
@@ -1492,4 +1494,58 @@ test("connected agents are listed and revoked without keeping a token", async ()
   assert.equal(selects[0].includes("agent_client_id"), true);
   assert.equal(selects.some((select) => select.includes("agent_client_id")), true);
   assert.equal(selects.some((select) => !select.includes("agent_client_id")), true);
+});
+
+test("google sign-in reports a disabled provider and does not redirect", async () => {
+  const seen = [];
+  const previous = globalThis.location;
+  globalThis.location = { origin: "https://muse.example" };
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    assign: (url) => { seen.push(url); },
+    fetch: () => Promise.resolve({
+      ok: false,
+      status: 400,
+      type: "basic",
+      headers: { get: () => "" },
+      text: () => Promise.resolve(JSON.stringify({ msg: "Unsupported provider: provider is not enabled" })),
+      json: () => Promise.resolve({ msg: "Unsupported provider: provider is not enabled" }),
+    }),
+  });
+  await assert.rejects(() => api.signInWithGoogle(), (err) => {
+    assert.equal(err.code, "provider_disabled");
+    assert.equal(account.authMessage(err), "Google sign-in isn't turned on yet.");
+    return true;
+  });
+  assert.deepEqual(seen, []);
+  globalThis.location = previous;
+});
+
+test("google sign-in redirects with the supabase oauth call", async () => {
+  const seen = [];
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    assign: (url) => { seen.push(url); },
+    fetch: (url) => {
+      assert.equal(new URL(url).pathname, "/auth/v1/authorize");
+      assert.equal(new URL(url).searchParams.get("provider"), "google");
+      return Promise.resolve({
+        ok: false,
+        status: 302,
+        type: "basic",
+        headers: { get: (name) => (String(name).toLowerCase() === "location" ? "https://accounts.google.com/o/oauth2/v2/auth" : "") },
+        text: () => Promise.resolve(""),
+        json: () => Promise.resolve(null),
+      });
+    },
+  });
+  const result = await api.signInWithOAuth({ provider: "google", options: { redirectTo: "https://muse.example" } });
+  assert.equal(result.error, null);
+  assert.equal(result.data.url, "https://accounts.google.com/o/oauth2/v2/auth");
+  assert.equal(result.data.provider, "google");
+  assert.deepEqual(seen, []);
 });

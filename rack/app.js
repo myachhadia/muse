@@ -78,6 +78,7 @@
   ].join("\n");
   var SCAN_WEBHOOK_HOSTS = ["api2.cursor.sh"];
   var accountStep = "email";
+  var signedOutGuard = false;
   var accountEmail = "";
   var accountBusy = false;
   var agentGrants = [];
@@ -98,6 +99,10 @@
 
   function emailAuthMode() {
     return window.MUSE_EMAIL_AUTH_MODE === "code" ? "code" : "link";
+  }
+
+  function emailAuthOn() {
+    return window.MUSE_EMAIL_AUTH === true;
   }
 
   function scanEnabled() {
@@ -5230,6 +5235,13 @@
       syncFeedback();
     } else if (action === "export-feedback") {
       exportFeedback();
+    } else if (action === "google-sign-in") {
+      continueWithGoogle();
+    } else if (action === "account-use-email") {
+      accountStep = "email";
+      fillAccount();
+      var emailStart = document.getElementById("account-email");
+      if (emailStart) emailStart.focus();
     } else if (action === "open-account") {
       if (!accountSignedIn()) closeAppMenu(false);
       openAccount(t);
@@ -5646,6 +5658,7 @@
 
   function onKey(e) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat && e.target && e.target.id === "account-email") {
+      accountStep = "email";
       var emailForm = document.getElementById("account-form");
       if (emailForm) {
         e.preventDefault();
@@ -6168,10 +6181,10 @@
       var supportNames = ["Grok Bot", "Claude (claude.ai)", "Gemini CLI", "GitHub Copilot in VS Code", "ChatGPT"];
       check("agent-support", currentView === "home" && supportStartedClosed && !!supportSummary && supportSummary.tagName === "SUMMARY" && supportSummary.textContent === AGENT_SUPPORT_LABEL && !!supportCard && supportCard.querySelector("h2").textContent === "Connect any agent" && support.open && support.querySelectorAll("li").length === AGENT_SUPPORT.length && supportNames.every(function (name) { return supportText.indexOf(name) !== -1; }) && supportText.indexOf("ChatGPT: Supported, including Free (add Muse as a custom connector).") !== -1 && supportText.indexOf(AGENT_SUPPORT_NOTE) !== -1);
       document.querySelector("#landing [data-action='get-started']").click();
-      check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account" && document.getElementById("account-password-row").hidden && document.getElementById("account-name-row").hidden && !document.getElementById("account-create"));
+      check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-google").textContent === "Continue with Google" && document.getElementById("account-google").hidden === false && document.getElementById("account-email-row").hidden === true && document.getElementById("account-password-row").hidden && document.getElementById("account-name-row").hidden && !document.getElementById("account-create"));
       document.getElementById("account").close();
       document.querySelector(".home-bar [data-action='open-account']").click();
-      check("landing-sign-in", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account");
+      check("landing-sign-in", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-google").textContent === "Continue with Google" && document.getElementById("account-email-fallback").hidden === true);
       document.getElementById("account").close();
       accountStep = "email";
       window.__museSessionApi = {
@@ -10206,7 +10219,7 @@
   function fillAccount() {
     var api = accountApi();
     var step = accountStep || "email";
-    if (step !== "email" && step !== "code" && step !== "link" && step !== "password" && step !== "setup") step = "email";
+    if (step !== "email" && step !== "code" && step !== "link" && step !== "password" && step !== "setup" && step !== "google") step = "email";
     var fields = document.getElementById("account-fields");
     var submit = document.getElementById("account-submit");
     var signOut = document.getElementById("account-signout");
@@ -10217,6 +10230,7 @@
     var showCode = step === "code";
     var linkStep = step === "link";
     var showPassword = step === "password";
+    var googleStep = step === "google";
     var showEmail = step === "email";
     var showSent = showCode || linkStep || showPassword;
     fields.hidden = false;
@@ -10262,7 +10276,7 @@
     if (lastRow) lastRow.hidden = !setup;
     if (lede) {
       lede.hidden = showCode || linkStep || showPassword;
-      lede.textContent = setup ? "Finish setting up your account" : "Sign in or create an account";
+      lede.textContent = setup ? "Finish setting up your account" : (googleStep ? "Continue with the Google account you want for Muse." : "Sign in or create an account");
     }
     if (resend) {
       resend.hidden = !(showCode || linkStep);
@@ -10286,9 +10300,13 @@
       }
     }
     if (submit) {
-      submit.hidden = showCode || linkStep;
+      submit.hidden = showCode || linkStep || googleStep;
       submit.textContent = setup ? "Save" : (showPassword ? "Sign in" : "Continue");
     }
+    var googleButton = document.getElementById("account-google");
+    var emailFallback = document.getElementById("account-email-fallback");
+    if (googleButton) googleButton.hidden = !googleStep;
+    if (emailFallback) emailFallback.hidden = !(googleStep && emailAuthOn());
     var password = document.getElementById("account-password");
     if (password) {
       password.required = false;
@@ -10453,13 +10471,13 @@
     }
     if (rackLoading) return;
     ui.accountOpener = opener || null;
-    accountStep = "email";
+    accountStep = emailAuthOn() ? "email" : "google";
     accountBusy = false;
     fillAccount();
     var dialog = document.getElementById("account");
     if (!dialog.open) dialog.showModal();
-    var email = document.getElementById("account-email");
-    if (email) email.focus();
+    var focus = document.getElementById(accountStep === "google" ? "account-google" : "account-email");
+    if (focus) focus.focus();
   }
 
   function openSignUp(opener) {
@@ -10510,10 +10528,28 @@
   }
 
   function submitAccount() {
+    if (accountStep === "google") return continueWithGoogle();
     if (accountStep === "setup") return saveAccountSetup();
     if (accountStep === "code") return submitEmailCode();
     if (accountStep === "password") return submitPassword();
     return submitEmail();
+  }
+
+  function continueWithGoogle() {
+    var api = accountApi();
+    if (!api || !api.signInWithGoogle) {
+      setAccountError("Google sign-in isn't turned on yet.");
+      return;
+    }
+    if (accountBusy) return;
+    accountBusy = true;
+    setAccountError("");
+    api.signInWithGoogle().then(function () {
+      accountBusy = false;
+    }, function (err) {
+      accountBusy = false;
+      setAccountError(accountFailureText(err, false));
+    });
   }
 
   function submitEmail() {
@@ -10684,6 +10720,7 @@
     var api = accountApi();
     var session = api && api.session ? api.session() : null;
     personName = (session && session.firstName) || "";
+    signedOutGuard = false;
     peekedSession = null;
     var needsName = !personName;
     accountStep = needsName ? "setup" : "email";
@@ -10732,6 +10769,7 @@
       err.code === "user_already_exists" ||
       err.code === "email_exists" ||
       err.code === "weak_password" ||
+      err.code === "provider_disabled" ||
       err.status === 429 ||
       err.msg
     );
@@ -10778,7 +10816,13 @@
 
   function signOutAccount() {
     var api = accountApi();
-    if (api) api.signOut();
+    signedOutGuard = true;
+    if (api && api.signOut) {
+      try {
+        var pendingSignOut = api.signOut();
+        if (pendingSignOut && pendingSignOut.then) pendingSignOut.then(function () {}, function () {});
+      } catch (err) { /* local state still clears */ }
+    }
     clearMuseBrowserStorage();
     state = blankState();
     if (window.__muse) window.__muse.state = state;
@@ -10799,7 +10843,7 @@
     feedbackDir = null;
     feedbackWritable = false;
     feedbackAsked = false;
-    accountStep = "email";
+    accountStep = emailAuthOn() ? "email" : "google";
     accountEmail = "";
     accountBusy = false;
     agentGrants = [];
@@ -10829,6 +10873,8 @@
     if (drawerBody) drawerBody.replaceChildren();
     fillAccount();
     say("Signed out.");
+    try { history.replaceState({ museSignedOut: 1 }, "", location.pathname + location.search); } catch (err) { /* file preview */ }
+    renderedHash = "";
     render();
     var menuAfter = document.getElementById("account-menu");
     if (menuAfter) {
@@ -11080,6 +11126,12 @@
       render();
     });
     window.addEventListener("popstate", function () {
+      if (signedOutGuard && !accountSignedIn()) {
+        try { history.pushState({ museSignedOut: 1 }, "", location.pathname + location.search); } catch (err) { /* file preview */ }
+        renderedHash = "";
+        render();
+        return;
+      }
       if (overlaySilent) {
         overlaySilent = false;
         return;
