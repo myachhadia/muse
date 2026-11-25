@@ -3,7 +3,7 @@
   "picks_stored_per_account": 500,
   "picks_stored_global": 5000,
   "picks_per_account_per_day": 60,
-  "agents_per_account": 4,
+  "agents_per_account": 3,
   "read_calls_per_account_per_day": 400,
   "write_calls_per_account_per_day": 40,
   "learn_calls_per_account_per_day": 80,
