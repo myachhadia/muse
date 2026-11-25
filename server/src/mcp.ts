@@ -6,6 +6,7 @@ import { subcategoryGuide } from "./categories.ts";
 import { NotFoundError, QueryError } from "./db.ts";
 import { loadLimits, readSwitchFor, toolClass } from "./limits.ts";
 import { writeErrorSentence } from "./settings.ts";
+import { acceptedPhotoPick, callAndRecord, noteEvent } from "./telemetry.ts";
 import { callWithQuota, dailyCallCap, dailyCapsEnabled, dailyItemCap, DailyLimitError, expectedAccounts, StorageFullError } from "./quota.ts";
 import {
   addRecommendationsSchema,
@@ -188,32 +189,43 @@ function register<T>(
       });
       const firstName = firstNameFromAccessToken(props.supabaseAccessToken);
       const accounts = expectedAccounts(env.EXPECTED_ACCOUNTS);
-      const prepared = readSwitchFor(name) ? await prepareRead(db, name) : { hidePurchases: false };
-      const klass = toolClass(name);
-      if (klass) {
-        const limits = loadLimits();
-        const snap = await db.consumeClassQuota({
-          className: klass,
-          amount: 1,
-          limit: limits.calls[klass],
-          globalLimit: limits.mcp_calls_per_day,
-        });
-        if (!snap.allowed && snap.code) {
-          const error = new Error(writeErrorSentence(snap.code));
-          error.name = "ClassLimitError";
-          throw error;
+      const grantId = agent?.grantId ?? null;
+      const value = await callAndRecord(db, { tool: name, grantId }, async () => {
+        const prepared = readSwitchFor(name) ? await prepareRead(db, name) : { hidePurchases: false };
+        const klass = toolClass(name);
+        if (klass) {
+          const limits = loadLimits();
+          const snap = await db.consumeClassQuota({
+            className: klass,
+            amount: 1,
+            limit: limits.calls[klass],
+            globalLimit: limits.mcp_calls_per_day,
+          });
+          if (!snap.allowed && snap.code) {
+            const error = new Error(writeErrorSentence(snap.code)) as Error & { code: string };
+            error.name = "ClassLimitError";
+            error.code = snap.code;
+            throw error;
+          }
         }
-      }
-      const value = await callWithQuota(db, name, input, () => {
-        if (name === "get_taste_summary") return getTasteSummary(db, firstName);
-        if (name === "update_taste_summary") return updateTasteSummary(db, (input as { summary: string }).summary, firstName);
-        return fn(db, input);
-      }, dailyCapsEnabled(env.DAILY_CAPS_ENABLED), {
-        callLimit: dailyCallCap(accounts),
-        itemLimit: dailyItemCap(accounts),
+        const result = await callWithQuota(db, name, input, () => {
+          if (name === "get_taste_summary") return getTasteSummary(db, firstName);
+          if (name === "update_taste_summary") return updateTasteSummary(db, (input as { summary: string }).summary, firstName);
+          return fn(db, input);
+        }, dailyCapsEnabled(env.DAILY_CAPS_ENABLED), {
+          callLimit: dailyCallCap(accounts),
+          itemLimit: dailyItemCap(accounts),
+        });
+        if (prepared.hidePurchases && result && typeof result === "object" && "events" in result && Array.isArray(result.events)) {
+          result.events = result.events.filter((event) => !event || typeof event !== "object" || event.action !== "purchase");
+        }
+        return result;
       });
-      if (prepared.hidePurchases && value && typeof value === "object" && "events" in value && Array.isArray(value.events)) {
-        value.events = value.events.filter((event) => !event || typeof event !== "object" || event.action !== "purchase");
+      if (name === "get_rules") {
+        await noteEvent(db, { grantId, tool: "first_get_rules", outcome: "ok", durationMs: 0, kind: "setup", once: true });
+      }
+      if (name === "add_recommendations" && acceptedPhotoPick(value)) {
+        await noteEvent(db, { grantId, tool: "first_photo_pick", outcome: "ok", durationMs: 0, kind: "setup", once: true });
       }
       console.log(JSON.stringify({ message: "tool ok", tool: name, userId: props.userId }));
       return {

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { newestGrantId, storedAgent } from "./agent-identity.ts";
 import { agentTypeFromClient } from "./agent-signals.ts";
 import { recordAgentSignalQuietly } from "./agent-signal-store.ts";
+import { recordToolEventQuietly } from "./telemetry.ts";
 import { rememberPlatformToken } from "./platform.ts";
 import { assertSupabaseConfigured, verifySupabaseAccessToken, type AuthProps } from "./supabase-auth.ts";
 
@@ -128,6 +129,14 @@ async function noteGrantCreated(
       agentType: agentTypeFromClient(stamp.clientId, client?.clientName),
       kind: "grant_created",
       detail: {},
+    });
+    await recordToolEventQuietly(env, input.accessToken, {
+      grantId,
+      tool: "oauth_granted",
+      outcome: "ok",
+      durationMs: 0,
+      kind: "setup",
+      once: true,
     });
   } catch {
     console.error(JSON.stringify({ message: "agent signal failed" }));
