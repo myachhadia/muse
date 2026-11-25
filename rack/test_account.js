@@ -1403,3 +1403,108 @@ test("an expired link and a rate limit use a friendly sentence", async () => {
   assert.equal(account.authMessage(limited), "Too many emails just now, try again in a few minutes.");
   assert.equal(account.authMessage(limited).indexOf("email rate limit exceeded"), -1);
 });
+
+test("recommendation pieces keep the agent stamp and leave old rows blank", () => {
+  const piece = account.recommendationPiece({
+    id: "item-agent",
+    source: "bot",
+    url: "https://shop.example/tee",
+    title: "Cobalt tee",
+    recommendation_source: "nightly",
+    agent_client_id: " https://chatgpt.example/client ",
+    agent_name: " ChatGPT ",
+  });
+  assert.equal(piece.agent_client_id, "https://chatgpt.example/client");
+  assert.equal(piece.agent_name, "ChatGPT");
+  assert.equal(piece.relationship, "bot_recommendation");
+  const old = account.recommendationPiece({
+    id: "item-old",
+    source: "bot",
+    url: "https://shop.example/old",
+    title: "Old tee",
+    recommendation_source: "nightly",
+  });
+  assert.equal(old.agent_name, null);
+  assert.equal(old.agent_client_id, null);
+});
+
+test("connected agents are listed and revoked without keeping a token", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const target = new URL(url);
+    calls.push({ url: target.toString(), method: (init && init.method) || "GET", body: init && init.body, headers: init && init.headers });
+    if (target.pathname === "/auth/v1/token") {
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+      });
+    }
+    if (target.pathname === "/agents" && (init && init.method) !== "DELETE") {
+      return jsonResponse(200, {
+        agents: [{
+          grant_id: "grant-chatgpt",
+          client_id: "https://chatgpt.example/client",
+          name: "ChatGPT",
+          created_at: "2026-11-20T00:00:00.000Z",
+          scopes: ["mcp"],
+          access_token: "should-not-pass",
+        }, { grant_id: "", name: "Nope" }],
+      });
+    }
+    if (target.pathname === "/agents/grant-chatgpt") {
+      return jsonResponse(200, { revoked: true, access_token: "should-not-pass" });
+    }
+    if (target.pathname.endsWith("/items")) {
+      const select = target.searchParams.get("select") || "";
+      if (select.includes("agent_client_id")) {
+        return jsonResponse(400, { code: "PGRST204", message: "agent_client_id" });
+      }
+      return jsonResponse(200, [{
+        id: "item-1",
+        source: "bot",
+        url: "https://shop.example/vest",
+        title: "Alpine Vest",
+        image_url: "https://cdn.example/front.jpg",
+        recommendation_source: "nightly",
+        created_at: "2026-11-20T00:00:00Z",
+      }]);
+    }
+    return jsonResponse(200, []);
+  };
+  const api = account.create({
+    mode: "supabase",
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+    workerOrigin: "https://muse-mcp.example",
+    payments: "not_configured",
+    affiliate_feed: "not_configured",
+  }, { fetch: fetchImpl, storage });
+  await api.signIn("muse@example.com", PASSWORD);
+  const listed = await api.listAgents();
+  assert.deepEqual(listed.agents, [{
+    grant_id: "grant-chatgpt",
+    client_id: "https://chatgpt.example/client",
+    name: "ChatGPT",
+    created_at: "2026-11-20T00:00:00.000Z",
+    scopes: ["mcp"],
+  }]);
+  assert.equal(JSON.stringify(listed).includes("should-not-pass"), false);
+  const get = calls.find((row) => row.url === "https://muse-mcp.example/agents" && row.method === "GET");
+  assert.equal(get.headers.authorization, "Bearer access-token-value");
+  const removed = await api.revokeAgent("grant-chatgpt");
+  assert.deepEqual(removed, { revoked: true });
+  const deleted = calls.find((row) => row.method === "DELETE");
+  assert.equal(deleted.url, "https://muse-mcp.example/agents/grant-chatgpt");
+  assert.equal(deleted.headers.authorization, "Bearer access-token-value");
+  await assert.rejects(() => api.revokeAgent(""), /grant/);
+  const state = await api.listState();
+  assert.equal(state.items[0].title, "Alpine Vest");
+  assert.equal(state.items[0].agent_name, null);
+  const selects = calls.filter((row) => row.url.includes("/items")).map((row) => new URL(row.url).searchParams.get("select"));
+  assert.equal(selects[0].includes("agent_client_id"), true);
+  assert.equal(selects.some((select) => select.includes("agent_client_id")), true);
+  assert.equal(selects.some((select) => !select.includes("agent_client_id")), true);
+});
