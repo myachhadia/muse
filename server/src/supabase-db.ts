@@ -20,6 +20,7 @@ import { boundFetch } from "./bound-fetch.ts";
 import {
   NotFoundError,
   QueryError,
+  type ClassQuotaSnapshot,
   type ItemPatch,
   type NewFeedback,
   type NewItem,
@@ -63,7 +64,8 @@ interface FeedbackRow {
   created_at: string;
   updated_at?: string | null;
   agent_read_at?: string | null;
-  agent_grant_id?: string | null;
+    agent_grant_id?: string | null;
+  actor_grant_id?: string | null;
 }
 
 const itemSelect =
@@ -263,7 +265,7 @@ function one<T>(rows: T[]): T {
     const beforeClause = before ? `&created_at=lt.${encodeURIComponent(before)}` : "";
     try {
       return await rest<FeedbackRow[]>(
-        `feedback_events?select=${feedbackSelect},updated_at,agent_read_at,agent_grant_id&action=neq.context&order=created_at.asc${sinceClause}${beforeClause}${unread}&limit=101`,
+        `feedback_events?select=${feedbackSelect},updated_at,agent_read_at,agent_grant_id,actor_grant_id&action=neq.context&order=created_at.asc${sinceClause}${beforeClause}${unread}&limit=101`,
       );
     } catch (error) {
       if (!(error instanceof QueryError)) throw error;
@@ -410,7 +412,15 @@ function one<T>(rows: T[]): T {
       return rest<Brand[]>("brands?select=id,name,created_at&order=name.asc");
     },
     async insertBrand(name) {
-      return one(await rest<Brand[]>("brands", { body: { name }, prefer: "return=representation" }));
+      const actor = writerGrantId;
+      const body: Record<string, unknown> = { name };
+      if (actor) body.actor_grant_id = actor;
+      try {
+        return one(await rest<Brand[]>("brands", { body, prefer: "return=representation" }));
+      } catch (error) {
+        if (!actor || !missingRelation(error)) throw error;
+        return one(await rest<Brand[]>("brands", { body: { name }, prefer: "return=representation" }));
+      }
     },
     async deleteBrand(id) {
       const rows = await rest<Brand[]>(`brands?id=eq.${encodeURIComponent(id)}`, {
@@ -423,7 +433,15 @@ function one<T>(rows: T[]): T {
       return rest<Style[]>("styles?select=id,name,created_at&order=name.asc");
     },
     async insertStyle(name) {
-      return one(await rest<Style[]>("styles", { body: { name }, prefer: "return=representation" }));
+      const actor = writerGrantId;
+      const body: Record<string, unknown> = { name };
+      if (actor) body.actor_grant_id = actor;
+      try {
+        return one(await rest<Style[]>("styles", { body, prefer: "return=representation" }));
+      } catch (error) {
+        if (!actor || !missingRelation(error)) throw error;
+        return one(await rest<Style[]>("styles", { body: { name }, prefer: "return=representation" }));
+      }
     },
     async deleteStyle(id) {
       const rows = await rest<Style[]>(`styles?id=eq.${encodeURIComponent(id)}`, {
@@ -571,6 +589,7 @@ function one<T>(rows: T[]): T {
         reason_chips: input.reasons,
       };
       if (input.agent_grant_id) body.agent_grant_id = input.agent_grant_id;
+      if (input.actor_grant_id) body.actor_grant_id = input.actor_grant_id;
       try {
         const rows = await rest<FeedbackRow[]>("feedback_events", {
           body,
@@ -578,8 +597,9 @@ function one<T>(rows: T[]): T {
         });
         return toFeedback(one(rows));
       } catch (error) {
-        if (!input.agent_grant_id || !missingRelation(error)) throw error;
+        if ((!input.agent_grant_id && !input.actor_grant_id) || !missingRelation(error)) throw error;
         delete body.agent_grant_id;
+        delete body.actor_grant_id;
         const rows = await rest<FeedbackRow[]>("feedback_events", {
           body,
           prefer: "return=representation",
@@ -763,6 +783,46 @@ function one<T>(rows: T[]): T {
         toolCalls: Number(payload?.tool_calls ?? 0),
         recommendationItems: Number(payload?.recommendation_items ?? 0),
       };
+    },
+    async consumeClassQuota(input): Promise<ClassQuotaSnapshot> {
+      try {
+        const payload = await rest<{
+          allowed?: boolean;
+          code?: string | null;
+          used?: number;
+          global_used?: number;
+        }>("rpc/consume_class_quota", {
+          method: "POST",
+          body: {
+            p_class: input.className,
+            p_amount: input.amount,
+            p_limit: input.limit,
+            p_global_limit: input.globalLimit,
+          },
+        });
+        const code = payload?.code === "over_daily_limit" || payload?.code === "over_global_limit" ? payload.code : null;
+        return {
+          allowed: payload?.allowed !== false,
+          code,
+          used: Number(payload?.used ?? 0),
+          global_used: Number(payload?.global_used ?? 0),
+        };
+      } catch (error) {
+        if (missingRelation(error) || (error instanceof QueryError && error.status === 404)) {
+          return { allowed: true, code: null, used: 0, global_used: 0 };
+        }
+        throw error;
+      }
+    },
+    async countConnections() {
+      try {
+        const rows = await rest<{ grant_id: string }[]>("agent_connections?select=grant_id");
+        const grantIds = rows.map((row) => row.grant_id).filter((id) => typeof id === "string" && id.length > 0);
+        return { count: grantIds.length, grantIds };
+      } catch (error) {
+        if (error instanceof QueryError) return { count: 0, grantIds: [] };
+        throw error;
+      }
     },
     async getPendingScan() {
       try {
@@ -1032,5 +1092,6 @@ function toFeedback(row: FeedbackRow): FeedbackEvent {
     updated_at: row.updated_at ?? null,
     agent_read_at: row.agent_read_at ?? null,
     agent_grant_id: row.agent_grant_id ?? null,
+    actor_grant_id: row.actor_grant_id ?? null,
   };
 }
