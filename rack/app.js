@@ -6462,9 +6462,10 @@
       go("#profile");
       check("profile-signed-out", !!document.getElementById("profile-empty"));
       var savedUsageApi = window.__museSessionApi;
+      var profileSession = { email: "ada@example.com", userId: "11111111-1111-4111-8111-111111111111", avatarUrl: "" };
       window.__museSessionApi = {
         mode: "fixture",
-        session: function () { return { email: "ada@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
+        session: function () { return profileSession; }
       };
       window.__museUsage = {
         plan: "free",
@@ -6483,7 +6484,26 @@
       profileLoad = 1;
       go("#profile");
       var usageText = text("#usage-card");
-      check("profile-usage", document.getElementById("profile-email").textContent === "ada@example.com" && document.getElementById("profile-plan").textContent.indexOf("free") !== -1 && document.getElementById("profile-agents").textContent === "Agents · 1 of 3" && usageText.indexOf("Agent reads") !== -1 && usageText.indexOf("10 of 400") !== -1 && usageText.indexOf("Picks & saves written") !== -1 && usageText.indexOf("Learning updates") !== -1 && usageText.indexOf("Your edits") !== -1 && usageText.indexOf("Picks today") !== -1 && usageText.indexOf("Stored picks") !== -1 && usageText.indexOf("4 of 12") !== -1 && usageText.indexOf("user_edit") === -1 && document.querySelectorAll("#usage-card .usage-fill").length === 6 && document.querySelector("#usage-card .usage-fill.is-high") && document.getElementById("profile-reset").textContent.indexOf("Resets in ") === 0 && document.getElementById("profile-reset").textContent.indexOf("h (") !== -1 && !document.getElementById("profile-upgrade") && !!document.querySelector("#profile [data-action='redo-setup']"));
+      check("profile-usage", document.getElementById("profile-email").textContent === "ada@example.com" && document.getElementById("profile-plan").textContent.indexOf("free") !== -1 && document.getElementById("profile-agents").textContent === "Agents · 1 of 3" && usageText.indexOf("Agent reads") !== -1 && usageText.indexOf("10 of 400") !== -1 && usageText.indexOf("Picks & saves written") !== -1 && usageText.indexOf("Learning updates") !== -1 && usageText.indexOf("Your edits") !== -1 && usageText.indexOf("Picks today") !== -1 && usageText.indexOf("Stored picks") !== -1 && usageText.indexOf("4 of 12") !== -1 && usageText.indexOf("user_edit") === -1 && document.querySelectorAll("#usage-card .usage-fill").length === 6 && document.querySelector("#usage-card .usage-fill.is-high") && document.getElementById("profile-reset").textContent.indexOf("Resets in ") === 0 && document.getElementById("profile-reset").textContent.indexOf("h (") !== -1 && !document.getElementById("profile-upgrade") && !!document.querySelector("#profile [data-action='redo-setup']") && document.querySelector("#profile [data-action='redo-setup']").textContent === "Edit preferences");
+      var avatarToneNow = avatarTone(profileSession.userId);
+      var avatarNav = document.querySelector("button.account-nav");
+      var avatarOrb = document.querySelector("#profile .profile-orb");
+      avatarNav.click();
+      var avatarMenu = document.querySelector("#account-menu .account-initial");
+      check("avatar-shared", ["sand", "sage", "clay", "mist"].indexOf(avatarToneNow) !== -1 && !!avatarNav && avatarNav.getAttribute("data-avatar") === avatarToneNow && avatarNav.classList.contains("is-current") && avatarNav.textContent.trim() === "" && !avatarNav.querySelector("img") && !!avatarMenu && avatarMenu.getAttribute("data-avatar") === avatarToneNow && avatarMenu.textContent.trim() === "" && !!avatarOrb && avatarOrb.getAttribute("data-avatar") === avatarToneNow && avatarOrb.textContent.trim() === "" && document.getElementById("profile").classList.contains("page") && getComputedStyle(avatarOrb).width === "72px" && getComputedStyle(avatarOrb).height === "72px");
+      closeAccountMenu(false);
+      profileSession.avatarUrl = "https://cdn.example/ada.jpg";
+      render();
+      check("avatar-photo", document.querySelector("button.account-nav img").getAttribute("src") === "https://cdn.example/ada.jpg" && document.querySelector("#profile .profile-orb img").getAttribute("src") === "https://cdn.example/ada.jpg" && document.querySelector("button.account-nav").textContent.trim() === "" && document.querySelector("#profile .profile-orb").textContent.trim() === "");
+      profileSession.avatarUrl = "http://cdn.example/ada.jpg";
+      render();
+      check("avatar-photo-https", !document.querySelector("button.account-nav img") && !document.querySelector("#profile .profile-orb img"));
+      profileSession.avatarUrl = "";
+      render();
+      document.querySelector("button.account-nav").click();
+      document.querySelector("#account-menu [data-action='sign-out']").click();
+      check("avatar-signout", document.getElementById("sure").open && document.getElementById("sure-title").textContent === "Are you sure?" && document.getElementById("sure-yes").textContent === "Sign out" && document.getElementById("sure-copy").textContent.indexOf("Sign out of Muse") !== -1);
+      document.querySelector("#sure [data-action='confirm-no']").click();
       window.__museUsageStatus = "error";
       render();
       check("profile-error", document.getElementById("profile-error") && document.getElementById("profile-error").getAttribute("role") === "alert");
@@ -8408,11 +8428,11 @@
           window.__signedNow = true;
           render();
           var accountNav = document.querySelector("[data-action='open-account']");
-          check("sign-in-hides-card", !document.getElementById("account").open && document.getElementById("rack-loading").textContent === "Loading your rack" && (document.querySelectorAll(".rack-skeleton").length === 4 || document.querySelectorAll(".rack-skeleton").length === 8) && document.getElementById("grid").getAttribute("aria-busy") === "true" && accountNav.textContent === "Y" && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav") && accountNav.getBoundingClientRect().height === 44 && document.getElementById("count").textContent === "" && document.getElementById("saved-count").classList.contains("count-hold") && document.getElementById("closet-count").classList.contains("count-hold"));
+          check("sign-in-hides-card", !document.getElementById("account").open && document.getElementById("rack-loading").textContent === "Loading your rack" && (document.querySelectorAll(".rack-skeleton").length === 4 || document.querySelectorAll(".rack-skeleton").length === 8) && document.getElementById("grid").getAttribute("aria-busy") === "true" && accountNav.textContent.trim() === "" && accountNav.getAttribute("data-avatar") === avatarTone("11111111-1111-4111-8111-111111111111") && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav") && accountNav.getBoundingClientRect().height === 44 && document.getElementById("count").textContent === "" && document.getElementById("saved-count").classList.contains("count-hold") && document.getElementById("closet-count").classList.contains("count-hold"));
           personName = "Mya";
           render();
           accountNav = document.querySelector("[data-action='open-account']");
-          check("account-initial", accountNav.textContent === "M" && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav"));
+          check("account-initial", accountNav.textContent.trim() === "" && accountNav.getAttribute("data-avatar") === avatarTone("11111111-1111-4111-8111-111111111111") && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav"));
           accountNav.click();
           var accountMenu = document.getElementById("account-menu");
           check("account-menu", !!accountMenu && !accountMenu.hidden && accountMenu.textContent.indexOf("Mya") !== -1 && accountMenu.textContent.indexOf("you@example.com") !== -1 && !!accountMenu.querySelector("[data-action='sign-out']") && accountMenu.querySelector("[data-action='sign-out']").textContent === "Sign out" && !document.getElementById("account").open);
@@ -8538,12 +8558,24 @@
     return clean ? clean(session.firstName) : "";
   }
 
-  function accountInitial() {
-    var name = displayFirst();
-    if (name) return name.slice(0, 1).toUpperCase();
-    var session = accountSession();
-    var email = session && session.email ? String(session.email).trim() : "";
-    return email ? email.slice(0, 1).toUpperCase() : "";
+  function avatarTone(userId) {
+    var text = String(userId || "");
+    var hash = 0;
+    for (var i = 0; i < text.length; i += 1) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) >>> 0;
+    return ["sand", "sage", "clay", "mist"][hash % 4];
+  }
+
+  function avatarPhoto(session) {
+    var url = session && typeof session.avatarUrl === "string" ? session.avatarUrl.trim() : "";
+    return /^https:\/\/\S+$/.test(url) ? url : "";
+  }
+
+  function paintAvatar(el, session) {
+    if (!el) return;
+    el.textContent = "";
+    el.setAttribute("data-avatar", avatarTone(session && session.userId));
+    var photo = avatarPhoto(session);
+    if (photo) el.appendChild(h("img", { src: photo, alt: "" }));
   }
 
   function menuName() {
@@ -8568,14 +8600,16 @@
     if (!accountSignedIn()) {
       btn.className = "texty";
       btn.textContent = "Sign in";
+      btn.removeAttribute("data-avatar");
       btn.removeAttribute("aria-label");
       btn.removeAttribute("aria-haspopup");
       btn.removeAttribute("aria-controls");
       btn.removeAttribute("aria-expanded");
       return;
     }
-    btn.className = "account-nav";
-    btn.textContent = accountInitial();
+    btn.className = "account-nav" + (currentView === "profile" ? " is-current" : "");
+    paintAvatar(btn, accountSession());
+    paintAvatar(document.getElementById("account-initial"), accountSession());
     btn.setAttribute("aria-label", "Account");
     btn.setAttribute("aria-haspopup", "menu");
     btn.setAttribute("aria-controls", "account-menu");
@@ -8598,7 +8632,9 @@
     var name = menuName();
     menu.replaceChildren();
     var head = h("div", { class: "account-menu-person" });
-    head.appendChild(h("span", { class: "account-initial", text: accountInitial() }));
+    var mark = h("span", { class: "account-initial" });
+    paintAvatar(mark, session);
+    head.appendChild(mark);
     var copy = h("div", {});
     if (name) copy.appendChild(h("p", { class: "account-menu-name", text: name }));
     copy.appendChild(h("p", { class: "account-menu-email", text: email }));
@@ -10088,14 +10124,17 @@
   };
 
   function profileView() {
-    var page = h("article", { id: "profile", class: "about profile-page" });
+    var page = h("article", { id: "profile", class: "page profile-page" });
     page.appendChild(h("h1", { text: "Profile" }));
     var session = accountSession();
     if (!session) {
       page.appendChild(h("p", { id: "profile-empty", text: "Sign in to see your plan and usage." }));
       return page;
     }
-    var account = h("section", { class: "profile-account" });
+    var account = h("section", { class: "profile-account account" });
+    var orb = h("div", { class: "profile-orb" });
+    paintAvatar(orb, session);
+    account.appendChild(orb);
     account.appendChild(h("p", { id: "profile-email", text: session.email || "" }));
     page.appendChild(account);
     var body = window.__museUsage;

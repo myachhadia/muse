@@ -1578,6 +1578,12 @@ dialog::backdrop { background: rgba(25, 25, 25, .36); }
 .account-menu .btn-secondary { width: 100%; }
 .account-menu-agents { display: flex; width: 100%; justify-content: flex-start; margin: 0 0 8px; padding: 0 8px; }
 .account-person { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
+.profile-orb[data-avatar="sand"] { --avatar: var(--color-avatar-sand); }
+.profile-orb[data-avatar="sage"] { --avatar: var(--color-avatar-sage); }
+.profile-orb[data-avatar="clay"] { --avatar: var(--color-avatar-clay); }
+.profile-orb[data-avatar="mist"] { --avatar: var(--color-avatar-mist); }
+.profile-orb { overflow: hidden; }
+.profile-orb img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .account-initial {
   width: 40px;
   height: 40px;

@@ -40,6 +40,14 @@
     return cleanLastName(meta && meta.last_name);
   }
 
+  function avatarUrlFromUser(user) {
+    var meta = user && user.user_metadata;
+    var url = meta && (meta.avatar_url || meta.picture);
+    if (typeof url !== "string") return "";
+    url = url.trim();
+    return /^https:\/\/\S+$/.test(url) ? url : "";
+  }
+
   var AUTH_LINK_TYPES = { email: 1, signup: 1, magiclink: 1, recovery: 1, invite: 1, email_change: 1 };
 
   function authLinkType(value) {
@@ -548,6 +556,7 @@
       var email = session.email;
       var knownName = session.firstName || "";
       var knownLast = session.lastName || "";
+      var knownAvatar = session.avatarUrl || "";
       var started = epoch;
       return fetchImpl(new URL("/auth/v1/token?grant_type=refresh_token", origin()), {
         method: "POST",
@@ -565,7 +574,8 @@
             userId: userId,
             email: (payload.user && payload.user.email) || email,
             firstName: firstNameFromUser(payload.user) || knownName,
-            lastName: lastNameFromUser(payload.user) || knownLast
+            lastName: lastNameFromUser(payload.user) || knownLast,
+            avatarUrl: avatarUrlFromUser(payload.user) || knownAvatar
           });
         });
       });
@@ -839,7 +849,8 @@
         userId: user.id,
         email: user.email || fallbackEmail || "",
         firstName: firstNameFromUser(user),
-        lastName: lastNameFromUser(user)
+        lastName: lastNameFromUser(user),
+        avatarUrl: avatarUrlFromUser(user)
       };
     }
 
@@ -1004,7 +1015,8 @@
               userId: user.id,
               email: user.email || "",
               firstName: firstNameFromUser(user),
-              lastName: lastNameFromUser(user)
+              lastName: lastNameFromUser(user),
+              avatarUrl: avatarUrlFromUser(user)
             });
           });
         });
@@ -1124,7 +1136,8 @@
           email: session.email,
           expiresAt: session.expiresAt,
           firstName: cleanFirstName(session.firstName),
-          lastName: cleanLastName(session.lastName)
+          lastName: cleanLastName(session.lastName),
+          avatarUrl: /^https:\/\/\S+$/.test(session.avatarUrl || "") ? session.avatarUrl : ""
         };
       },
       updateFirstName: function (firstName) {
