@@ -1,0 +1,46 @@
+<a class="sr" href="#main">Skip to content</a>
+<header class="r-bar" id="bar">
+  <a class="wordmark" href="../muse-d3-prototype.html#rack" aria-label="Muse, back to your rack">MUSE</a>
+  <label class="r-search" id="search"><span class="sr">Search this page</span>{{SEARCH}}<input id="q" type="search" placeholder="Search this page" autocomplete="off"></label>
+  <nav class="r-nav" aria-label="Main">
+    <a href="../muse-d3-prototype.html#rack" data-nav="rack">Rack</a>
+    <a href="#saved" data-nav="saved">Saved</a>
+    <a href="#closet" data-nav="closet">Closet</a>
+    <a href="#style" data-nav="style">Style</a>
+    <a href="../../d2/d2-preview.html#agents" data-nav="agents">Agents</a>
+    <span class="menu-wrap"><button class="orb-btn" id="orb" aria-label="Account menu" aria-haspopup="true" aria-expanded="false"><span class="orb"></span></button></span>
+  </nav>
+  <div class="r-phone">
+    <button class="icon-btn" id="m-search" aria-label="Search" aria-expanded="false">{{SEARCH}}</button>
+    <button class="icon-btn" id="m-filter" aria-label="Jump to filters">{{FILTER}}</button>
+    <button class="orb-btn" id="orb2" aria-label="Menu" aria-haspopup="true" aria-expanded="false"><span class="orb"></span></button>
+  </div>
+  <div class="menu" id="menu" role="menu" aria-label="Account">
+    <a class="ph-only" href="../muse-d3-prototype.html#rack" role="menuitem">Rack</a>
+    <a class="ph-only" href="#saved" data-nav="saved" role="menuitem">Saved</a>
+    <a class="ph-only" href="#closet" data-nav="closet" role="menuitem">Closet</a>
+    <a class="ph-only" href="#style" data-nav="style" role="menuitem">Style</a>
+    <a class="ph-only" href="../../d2/d2-preview.html#agents" role="menuitem">Agents</a>
+    <hr class="ph-only">
+    <a href="../../d2/d2-preview.html#profile" role="menuitem">Profile</a>
+    <a href="../muse-d3-prototype.html#faq" role="menuitem">Help</a>
+    <hr>
+    <button class="danger" id="so-open" role="menuitem">Sign out</button>
+  </div>
+</header>
+
+<main id="main">
+ <section class="screen" id="v-saved" aria-label="Saved"></section>
+ <section class="screen" id="v-closet" aria-label="My Closet"></section>
+ <section class="screen" id="v-style" aria-label="Style"></section>
+</main>
+
+<div class="overlay" id="o-drawer" role="dialog" aria-modal="true" aria-label="Piece details">
+  <a class="scrim" id="drawer-scrim" href="#saved" aria-label="Close"></a>
+  <aside class="sheet" id="sheet" tabindex="-1"></aside>
+</div>
+<div class="dlg" id="o-dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-h">
+  <a class="scrim" id="dlg-scrim" href="#saved" aria-label="Close"></a>
+  <div class="dialog" id="dialog"></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>

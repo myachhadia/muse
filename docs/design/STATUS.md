@@ -1,6 +1,6 @@
 # Design status
 
-Last updated: 2026-11-25 11:29 AM PT
+Last updated: 2026-11-25 1:40 PM PT
 
 Single writer: the design bot and its cloud agents. Chase reads this file and never edits it. Chase's state lives in the root `STATUS.md`, which the design bot reads and never edits.
 
@@ -19,7 +19,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 |---|---|---|---|---|---|
-| Design bot | D2 Profile and Agents styles | `muse/design/d2-profile-agents` | #86 | 11:29 AM Nov 25 | Chase for markup, JS, and server (R-006 to R-015) |
+| Design bot | D3 rack, drawer, landing, Saved, Closet, Style | `muse/design/d3-rack-landing-screens` | #87 | 1:30 PM Nov 25 | |
 
 ## FREEZE windows (rack/ closed to Chase)
 
@@ -30,8 +30,8 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 ## Waiting on Mya
 
 - Approve D1 tokens and component sheet: approved 25 Nov 2026. Merged as PR #83. Component sheet in Figma is still open.
-- Approve D2 frames (Profile, Agents): approved 25 Nov 2026, with the decisions in `DECISIONS.md`. This branch styles them. Help and sign-in frames are still open.
-- Approve D3 frames (Rack, landing, hero):
+- Approve D2 frames (Profile, Agents): approved 25 Nov 2026. Merged as PR #86. Help and sign-in frames are still open.
+- Approve D3 frames (Rack, landing, hero): prototype signed off 25 Nov 2026. This branch is the CSS.
 - Merge:
 - Other:
 
@@ -52,9 +52,11 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 - R-013 a disconnected agent frees its slot
 - R-014 ship the official app marks on agent cards (`data-app`, confirm brand use)
 - R-015 lead agent field, tag, and Make lead agent control
+- R-016 through R-034, D3 markup and copy (see REQUESTS.md). CSS for those classes is in this branch and waits on the markup.
 
 ## Recently merged design PRs (keep last 8)
 
+- PR #86 — design(rack): D2 Profile and Agents styles — 25 Nov 2026
 - PR #83 — design(rack): Georgia headlines and D1 tokens — 25 Nov 2026
 - PR #82 — docs(design): D0 baseline screenshots and audit — 25 Nov 2026
 

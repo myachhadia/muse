@@ -152,6 +152,196 @@ Why: Mya, 25 Nov 2026. The first connected agent starts as lead, and the person 
 Blocks: D2 agent cards, after this PR
 Chase's answer:
 
+### R-016 Card markup for the top-left X, passed, and bought
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html`, `docs/design/D3-NOTES.md`
+Need: On rack and Saved cards, put `.dismiss-photo` before `.save` (or give it a class) so the X can sit top-left. Add a passed state with "Passed" and Undo, and a well "Bought" tag under the price. Saved uses a filled ink heart that unsaves. Add Saved sort (Newest / Price / Brand) and category chips with counts. Saved has no toolbar today.
+Selectors involved: `.card .dismiss-photo`, `.card .save`, `.card.is-passed`, `.passed`, `.tag`, `.price-was`, `.chip`
+Why: D3 card layout. CSS for the left X, the hidden percent-off, and the passed/bought classes is in `rack/muse-facelift.css`. The passed overlay, Bought tag, and Saved toolbar wait on this markup.
+Blocks: D3 rack and Saved cards
+Status: open
+Chase's answer:
+
+### R-017 First-pick flag and coach row
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#rack` coach)
+Need: Flag the first item ever written, or the first since sign-up. Render a coach row above the grid and a "New" pill on that card. "See why" opens the drawer with "Why this piece" expanded.
+Selectors involved: `.coach`, `.card.is-first`, `.newtag`
+Why: D3 first-pick treatment. CSS is shipped. The flag and the row are not in the rack markup.
+Blocks: D3 rack
+Status: open
+Chase's answer:
+
+### R-018 Rack drawer: Pass, picked-by, and reason attribution
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#drawer`, `#reason`)
+Need: A "Pass" button, a "Picked by <agent name>" pill, and reason attribution (agent, app, and date). Esc, the scrim, and Back close the drawer. Include the Fit and details section. The reason block is a Georgia quote on the subtle surface.
+Selectors involved: `.picked-by`, `.reason`, `.reason q`, `#drawer`, `.drawer-actions`
+Why: D3 drawer. The 480px sheet, flat scrim, centred section titles, and 52px primary are in the facelift CSS. Pass, the pill, and the quote markup are not.
+Blocks: D3 drawer
+Status: open
+Chase's answer:
+
+### R-019 Landing markup, official marks, and the four feature cards
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#landing`, `#features`), `docs/design/previews/d3/src/logos/SOURCES.md`
+Need: Type-led hero markup (kicker, h1, lead, CTAs, fine print), floating official app-mark pills (`.floats` / `.float`), one Works-with line (“Works with any AI app that supports custom connectors (MCP).”), and `#features` as four `<article class="feat">` each with `.viz` (native HTML mini UI, `role=img` and `aria-label`) and `.feat-body` (h3 + p). Ship the logo files from `src/logos` with the landing. Confirm legal and brand use with Mya before production. Do not redraw or recolor the marks. Sample photos in the visuals use 11 distinct fixture URLs. Agent rows use the official app logo plus the agent display name. New copy needs Mya and Chase approval. FAQ, privacy panel, and reduced-motion stay.
+Selectors involved: `.hero`, `.floats`, `.float`, `.works`, `.feat-grid`, `.feat`, `.viz`, `.feat-body`, `.steps3`
+Why: D3 landing, rev 3, 25 Nov. The live landing is still `.home` / `.home-hero` / `.home-card`. CSS for both the live type scale and the prototype classes is in the facelift. The new structure waits on this request.
+Blocks: D3 landing
+Status: open
+Chase's answer:
+
+### R-020 Sign-in: Google first, email code as backup
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#signin`, `#code`)
+Need: Google is the main path. Email code is the backup. A text-only Google button is fine. Six code boxes use Geist Mono.
+Selectors involved: `#account`, `#account-google`, `.code-box`, `.s-card`, `.code`
+Why: Decision source: Mya, 25 Nov 2026. This supersedes the open DECISIONS vs PAGES conflict. The live dialog CSS (440px card, mono code boxes) is in the facelift. The page-style sign-in and making Google the primary control are markup and behavior.
+Blocks: D3 sign-in
+Status: open
+Chase's answer:
+
+### R-021 Fixture photos, sizes, colors, and the no-photo piece
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `rack/preview-fixtures.js`, `docs/design/D3-NOTES.md`
+Need: Several preview photos do not match their titles (merino crew shows a poncho, cropped poplin top shows a handbag, linen midi dress shows a clothes rail, exercise dress shows a gym group). Swap the preview image URLs. Closet fixtures also need sizes and colors. Pieces added by hand need a no-photo treatment (`preview-belt` already has no photo).
+Selectors involved: `.type-card`, `.nophoto`
+Why: The flat well and Georgia name are in the facelift. The fixture URLs are Chase's file. Design does not edit `preview-fixtures.js`.
+Blocks: D3 rack and Closet honesty
+Status: open
+Chase's answer:
+
+### R-022 Landing privacy wording
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (privacy panel)
+Need: Confirm the privacy lines. The prototype does not say "Muse never sells your data". The lines it uses are factual. Confirm the wording before it ships.
+Selectors involved: `.privacy` (prototype)
+Why: Copy is Mya's and Chase's to approve. No privacy claim was added to the live landing in this PR.
+Blocks: D3 landing copy
+Status: open
+Chase's answer:
+
+### R-023 Closet: one grid with a source filter
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#closet`)
+Need: Closet today has two blocks (purchases, and "Pieces you added"). Merge them into one grid with chips All / Bought / Added by you, and the same Category / Subcategory / Brand / Color / Sort filters on both. Each row needs `source` (bought | added), a `paid` price, `color`, `size`, `bought_at`, and `added_at`. `closetRows()` should include added pieces. Subcategory stays disabled until a category is chosen.
+Selectors involved: `.closet-filters`, `.filters`, `.fgroup`, `.chip`, `#closet-grid`
+Why: D3 closet. Filter and phone disclosure CSS is in the facelift. The single grid and the source field are not.
+Blocks: D3 Closet
+Status: open
+Chase's answer:
+
+### R-024 Closet totals count every piece
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`.stats`)
+Need: Pieces, Spent, and Saved count every closet piece, including pieces the person added. Use the paid price when the piece was marked bought, otherwise the listed price. Saved is still versus original / compare-at prices. Today the app only totals purchases.
+Selectors involved: `.closet-stats`, `.stat`, `.stat-value`
+Why: Decision source: Mya, 25 Nov 2026. The stats-card CSS is in the facelift. The counters still ignore added pieces.
+Blocks: D3 Closet
+Status: open
+Chase's answer:
+
+### R-025 Closet insights: short "Why you bought" labels
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`.insights`)
+Need: "Why you bought" (today "Purchase reasons") shows the top reason labels from bought rows, at most two or three short labels.
+Selectors involved: `.insights`, `#closet-insights`
+Why: D3 closet insights. The panel CSS is in the facelift. The label change is copy plus how the tops are chosen.
+Blocks: D3 Closet
+Status: open
+Chase's answer:
+
+### R-026 Remove-from-closet confirm body line
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#closet/<id>/remove`)
+Need: Keep "Remove this piece from your closet?". Confirm the added body line: "Your agents will stop treating it as something you own." Ship it only if that sentence is true.
+Selectors involved: `#sure`, `[data-action="remove-closet"]`
+Why: The danger outline is already the remove control. The extra sentence is design copy and needs a yes before it is shown.
+Blocks: D3 Closet
+Status: open
+Chase's answer:
+
+### R-027 Add-a-piece dialog
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#closet/add`)
+Need: Same fields as `#add-piece` today, minus the Subcategory select (the design drops it; Chase can keep it). Primary label is "Add to closet". Cancel is a secondary button, not a text button. A piece with no photo renders the flat well and the Georgia name.
+Selectors involved: `#add-piece`, `.type-card`, `.nophoto`
+Why: D3 add-a-piece dialog. Dialog width, radius, and padding are in the facelift. The label and button changes are markup.
+Blocks: D3 Closet
+Status: open
+Chase's answer:
+
+### R-028 Style summary, reasons, and dropping "In your words"
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#style`)
+Need: (a) Replace the "training data" caption with "Your agents learn from every reason you leave." (b) Show who wrote the summary: agent name, app, a "Lead agent" pill, and the update date. This needs `style_summary_author` and which agent is the lead. Note copy: "<agent> writes this summary because it was your first agent. Change your lead agent in Agents." Agents links to `#agents`. (c) Drop `ownWordsForm` / "In your words" from Style. (d) Reasons: rename "Dismissed" to "Passed", add a Bought tab, always render the 56px thumb slot, "Add a reason" when blank, and delete through a confirm dialog instead of the inline "Delete this? Yes / Cancel". (e) The name form ("What should Muse call you?") leaves Style. D2 Profile owns "Name on your cards".
+Selectors involved: `#style`, `.style-summary`, `.style-caption`, `.style-thumb`, `.sum-text`, `.attrib`, `.sum-share`, `.rrow`, `.rthumb`
+Why: Decision source for dropping "In your words": Mya, 25 Nov 2026. Summary type, the 56×72 thumb, and the danger delete hover are in the facelift. The caption, the author line, the tabs, and removing the form are markup and copy.
+Blocks: D3 Style
+Status: open
+Chase's answer:
+
+### R-029 Open the piece drawer from Saved, Closet, and Style rows
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html`
+Need: `data-action="open"` on the row title and thumb. Style rows today link out. A Style-row drawer shows "Your reason" and Edit reason. Passed pieces show "Undo pass".
+Selectors involved: `.style-title`, `.style-thumb`, `.rthumb`, `.rtitle`, `#drawer`
+Why: D3 drawers from the three screens. The sheet CSS is shared. The row actions are not.
+Blocks: D3 Saved, Closet, Style
+Status: open
+Chase's answer:
+
+### R-030 Pass and "I bought this" reason dialogs
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#saved/<id>/pass`, bought dialog)
+Need: Chips plus one optional note, 140 characters, Skip allowed. The sample chips in the design are placeholders. Real chips come from the app's reason list.
+Selectors involved: `#modal`, `.dialog`, `.reason-chips`, `#dismiss-note`
+Why: Decision source: Mya, 25 Nov 2026, kept the optional free-text box ("Or say it in your own words", Skip allowed). Dialog size and the phone stack are in the facelift. Chip copy stays the app's list.
+Blocks: D3 reason dialogs
+Status: open
+Chase's answer:
+
+### R-031 Undo toast after each mutation
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`.toast`)
+Need: After Save, Unsave, Pass, Remove, and Delete, show an inverse toast for 6 seconds with Undo underlined. Each of those mutations needs an undo.
+Selectors involved: `.undo-bar`, `.toast`
+Why: The inverse bar, 48px height, underlined Undo, and the phone full-width offset are in the facelift. The 6 second timer and undo for every mutation are behavior.
+Blocks: D3 toasts
+Status: open
+Chase's answer:
+
+### R-032 Phone navigation in the avatar menu
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`.menu`)
+Need: On phones, Rack, Saved, Closet, Style, and Agents all live in the avatar menu. The header is one row: MUSE, search, filter, menu. The filter icon opens Closet's Filters disclosure or jumps to Saved's chips. Style has no filter icon.
+Selectors involved: `.shop-bar`, `.menu-btn`, `.menu`, `.fgroup`, `#app-menu`
+Why: Decision source: Mya, 25 Nov 2026. The one-row header CSS now runs at 720px and below. Putting Rack and Saved into that menu, and pointing the filter icon at Closet or Saved, is markup.
+Blocks: D3 phone nav
+Status: open
+Chase's answer:
+
+### R-033 Lead agent
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/previews/d3/muse-d3-prototype.html` (`#style` note), Agents screen
+Need: The first agent a person connects is the lead by default. They can change it in Agents. Needs a `lead_agent_id` (or equivalent), set on first connect, and a "Make lead agent" control on each non-lead Agents card. Short confirm: this agent will start writing the Style summary. The current lead card shows the "Lead agent" pill and no button. If the lead has been changed, the Style note should say they are the lead, not "first agent". Confirm the exact wording when reassignment ships.
+Selectors involved: `.sum-share`, `.attrib`, `#agents`
+Why: Decision source: Mya, 25 Nov 2026. The note CSS (`.sum-share`, underlined Agents link) is in the facelift. The field and the Agents control are not.
+Blocks: D3 Style and Agents
+Status: open
+Chase's answer:
+
+### R-034 Design copy still needing approval
+Asked (PT): 1:30 PM Nov 25, 2026
+Frame or file link: `docs/design/D3-NOTES.md` (candidate 19), `docs/design/previews/d3/muse-d3-prototype.html`
+Need: Approve the design-written copy that is not already decided: the Closet coming-later panel, empty-state lines, toast lines, and dialog lines. The lead-agent note, the page titles, and the Closet totals wording are decided.
+Selectors involved: `.soon-panel`, `.empty`, `.toast`, `.dialog`
+Why: Copy stays with Mya and Chase. This PR does not change live copy.
+Blocks: D3 copy
+Status: open
+Chase's answer:
+
 ## Closed
 
 (none)
