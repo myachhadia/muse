@@ -234,6 +234,7 @@
       closetBrand: "All",
       closetColor: "All",
       closetSort: "newest",
+      closetSource: "all",
       addedAfter: "",
       confirm: null
     };
@@ -3788,41 +3789,78 @@
     }).slice(0, limit);
   }
 
-  function closetRows() {
+  function closetEntry(id, source, ev, piece) {
+    var listed = finiteAmount(piece && piece.price);
+    var paid = source === "bought" ? finiteAmount(ev && ev.price) : null;
+    return {
+      id: id,
+      source: source,
+      product: piece,
+      event: ev,
+      paid: paid,
+      listed: listed,
+      spend: paid != null ? paid : listed,
+      color: (ev && ev.color) || (piece ? (pieceColor(piece) || colorFamily(piece)) : "") || "",
+      colorFamily: piece ? colorFamily(piece) : "Other",
+      size: (ev && ev.size) || cardSize(piece) || "",
+      bought_at: source === "bought" ? (ev && ev.timestamp) || "" : "",
+      added_at: source === "added" ? ((piece && (piece.created_at || piece.added_at)) || (ev && ev.timestamp) || "") : "",
+      brand: (ev && ev.brand) || (piece && (piece.source_name || piece.brand)) || "",
+      title: (ev && ev.title) || (piece && piece.name) || id,
+      reasons: (ev && ev.reasons) || []
+    };
+  }
+
+  function closetAllRows() {
     var map = closetMap();
     var rows = Object.keys(map).map(function (id) {
-      return { id: id, event: map[id], product: byId(id) };
+      return closetEntry(id, "bought", map[id], byId(id));
     });
-    rows = rows.filter(function (row) {
-      var piece = row.product;
-      var ev = row.event;
-      if (ui.closetCategory !== "All" && (!piece || canonicalCategory(piece.category) !== ui.closetCategory)) return false;
-      if (ui.closetSubcategory && (!piece || !inSub(piece, ui.closetSubcategory))) return false;
-      if (ui.closetBrand !== "All" && (ev.brand || "") !== ui.closetBrand) return false;
-      if (ui.closetColor !== "All" && (piece ? colorFamily(piece) : "Other") !== ui.closetColor) return false;
-      return true;
-    });
-    rows.sort(function (a, b) {
-      if (ui.closetSort === "price") {
-        var ap = finiteAmount(a.event.price);
-        var bp = finiteAmount(b.event.price);
-        if (ap == null && bp == null) return 0;
-        if (ap == null) return 1;
-        if (bp == null) return -1;
-        if (ap !== bp) return ap - bp;
-      } else if (ui.closetSort === "brand") {
-        var brand = (a.event.brand || "").localeCompare(b.event.brand || "");
-        if (brand) return brand;
-      }
-      return (b.event.timestamp || "").localeCompare(a.event.timestamp || "");
+    addedPieces.forEach(function (piece) {
+      if (!piece || !piece.id || map[piece.id]) return;
+      rows.push(closetEntry(piece.id, "added", {
+        product_id: piece.id,
+        title: piece.name,
+        brand: piece.source_name || piece.brand || "",
+        price: finiteAmount(piece.price),
+        color: pieceColor(piece),
+        size: cardSize(piece),
+        timestamp: piece.created_at || piece.added_at || "",
+        reasons: []
+      }, piece));
     });
     return rows;
   }
 
-  function closetSelect(id, labelText, value, options) {
+  function closetRows() {
+    return closetAllRows().filter(function (row) {
+      var piece = row.product;
+      if ((ui.closetSource || "all") === "bought" && row.source !== "bought") return false;
+      if (ui.closetSource === "added" && row.source !== "added") return false;
+      if (ui.closetCategory !== "All" && (!piece || canonicalCategory(piece.category) !== ui.closetCategory)) return false;
+      if (ui.closetSubcategory && (!piece || !inSub(piece, ui.closetSubcategory))) return false;
+      if (ui.closetBrand !== "All" && row.brand !== ui.closetBrand) return false;
+      if (ui.closetColor !== "All" && row.colorFamily !== ui.closetColor) return false;
+      return true;
+    }).sort(function (a, b) {
+      if (ui.closetSort === "price") {
+        if (a.spend == null && b.spend == null) return 0;
+        if (a.spend == null) return 1;
+        if (b.spend == null) return -1;
+        if (a.spend !== b.spend) return a.spend - b.spend;
+      } else if (ui.closetSort === "brand") {
+        var brand = a.brand.localeCompare(b.brand);
+        if (brand) return brand;
+      }
+      return (b.bought_at || b.added_at || "").localeCompare(a.bought_at || a.added_at || "");
+    });
+  }
+
+  function closetSelect(id, labelText, value, options, disabled) {
     var lab = h("label");
     lab.appendChild(h("span", { text: labelText }));
     var select = h("select", { id: id, "aria-label": labelText });
+    if (disabled) select.disabled = true;
     options.forEach(function (opt) {
       var o = h("option", { value: opt[0], text: opt[1] });
       if (opt[0] === value) o.setAttribute("selected", "");
@@ -3833,84 +3871,88 @@
   }
 
   function closetCard(row) {
-    var ev = row.event;
     var piece = row.product;
-    var title = ev.title || (piece && piece.name) || ev.product_id;
-    var root = h("article", { class: "card", "data-product": ev.product_id });
+    var title = row.title;
+    var root = h("article", { class: "card", "data-product": row.id, "data-source": row.source });
     var photoBtn = h("button", {
       type: "button",
       class: "photo-btn",
       "data-action": "open",
-      "data-id": ev.product_id,
+      "data-id": row.id,
       "aria-label": "View " + title
     });
-    if (piece) photoBtn.appendChild(photo(piece.id, imageAlt(piece)));
+    photoBtn.appendChild(piece ? photo(piece.id, imageAlt(piece)) : photo(row.id, title));
     root.appendChild(photoBtn);
-    root.appendChild(h("p", { class: "retailer", text: ev.brand || (piece && piece.source_name) || "" }));
+    root.appendChild(h("p", { class: "retailer", text: row.brand }));
     root.appendChild(h("h2", { class: "name", text: title }));
-    root.appendChild(purchasedBadge(ev.product_id));
-    root.appendChild(h("p", { class: "meta", text: ev.color || "Color not recorded" }));
-    root.appendChild(h("p", { class: "meta", text: ev.size ? "Size " + ev.size : "Size not recorded" }));
-    root.appendChild(h("p", { class: "price", text: closetMoney(ev.price) }));
-    root.appendChild(h("p", { class: "meta", text: purchaseDateLabel(ev.timestamp) }));
+    if (row.source === "bought") root.appendChild(purchasedBadge(row.id));
+    root.appendChild(h("span", {
+      class: "tag",
+      text: row.source === "added" ? "Added by you" : "Bought " + purchaseDateLabel(row.bought_at)
+    }));
+    root.appendChild(h("p", { class: "meta", text: row.color || "Color not recorded" }));
+    root.appendChild(h("p", { class: "meta", text: row.size ? "Size " + row.size : "Size not recorded" }));
+    root.appendChild(h("p", { class: "price", text: closetMoney(row.spend) }));
     return root;
   }
 
-  function piecesYouAdded() {
-    return addedPieces.filter(function (piece) {
-      return piece && piece.id && !inCloset(piece.id);
+  function closetSourceChips(rows) {
+    var counts = { all: rows.length, bought: 0, added: 0 };
+    rows.forEach(function (row) { counts[row.source] += 1; });
+    var bar = h("div", { class: "chips", id: "closet-source", role: "group", "aria-label": "Where it came from" });
+    [["all", "All"], ["bought", "Bought"], ["added", "Added by you"]].forEach(function (item) {
+      var pressed = (ui.closetSource || "all") === item[0];
+      var btn = h("button", {
+        type: "button",
+        class: "chip",
+        "data-action": "closet-source",
+        "data-source": item[0],
+        "aria-pressed": pressed ? "true" : "false"
+      });
+      btn.append(document.createTextNode(item[1] + " "), h("span", { class: "n", text: String(counts[item[0]]) }));
+      bar.appendChild(btn);
     });
-  }
-
-  function addedClosetBlock(pieces) {
-    var block = h("div", { class: "closet-added", id: "closet-added" });
-    block.appendChild(h("h2", { text: "Pieces you added" }));
-    var grid = h("div", { class: "grid" });
-    pieces.forEach(function (piece) { grid.appendChild(card(piece)); });
-    block.appendChild(grid);
-    return block;
+    return bar;
   }
 
   function closetView() {
     var wrap = h("div");
-    var active = closetMap();
-    var ids = Object.keys(active);
+    var all = closetAllRows();
     var spent = 0;
     var saved = 0;
-    ids.forEach(function (id) {
-      var paid = finiteAmount(active[id].price);
-      if (paid == null) return;
-      spent += paid;
-      var original = compareAt(byId(id));
-      if (original != null && original > paid) saved += original - paid;
+    all.forEach(function (row) {
+      if (row.spend == null) return;
+      spent += row.spend;
+      var original = compareAt(row.product);
+      if (original != null && original > row.spend) saved += original - row.spend;
     });
     var head = h("div", { id: "closet-head" });
     head.appendChild(h("h1", { class: "store-title", text: "My Closet" }));
     head.appendChild(h("div", { class: "closet-add-row", id: "closet-add" }, [
       h("button", { type: "button", class: "btn-secondary", "data-action": "add-piece", text: "Add a piece" })
     ]));
-    var stats = h("div", { class: "closet-stats" });
-    [["Pieces", ids.length === 1 ? "1 piece" : ids.length + " pieces"], ["Spent", closetMoney(ids.length ? spent : 0)], ["Saved", closetMoney(ids.length ? saved : 0) + " versus original prices"]].forEach(function (stat) {
-      var block = h("p");
-      block.append(h("span", { class: "meta", text: stat[0] }), h("span", { class: "stat-value", text: stat[1] }));
-      stats.appendChild(block);
-    });
-    head.appendChild(stats);
+    if (all.length) {
+      var stats = h("div", { class: "closet-stats stats" });
+      [["Pieces", String(all.length)], ["Spent", closetMoney(spent)], ["Saved", closetMoney(saved)]].forEach(function (stat) {
+        var block = h("p", { class: "stat" });
+        block.append(h("span", { class: "meta", text: stat[0] }), h("span", { class: "stat-value", text: stat[1] }));
+        if (stat[0] === "Saved") block.appendChild(h("span", { class: "stat-note", text: "versus original prices" }));
+        stats.appendChild(block);
+      });
+      head.appendChild(stats);
+    }
     wrap.appendChild(head);
-    var yours = piecesYouAdded();
-    if (!ids.length && !yours.length) {
-      wrap.appendChild(h("p", { id: "closet-empty", text: "Nothing here yet. Items you purchase from your rack will show up here." }));
-    } else if (!ids.length) {
-      wrap.appendChild(addedClosetBlock(yours));
+    if (!all.length) {
+      var empty = h("div", { id: "closet-empty", class: "empty" });
+      empty.appendChild(h("h2", { text: "Nothing here yet." }));
+      empty.appendChild(h("p", { text: "Pieces you buy from your rack show up here. You can also add a piece you already own." }));
+      wrap.appendChild(empty);
     } else {
       var brands = [];
       var colors = [];
-      ids.forEach(function (id) {
-        var brand = active[id].brand || "";
-        if (brand && brands.indexOf(brand) === -1) brands.push(brand);
-        var piece = byId(id);
-        var color = piece ? colorFamily(piece) : "Other";
-        if (colors.indexOf(color) === -1) colors.push(color);
+      all.forEach(function (row) {
+        if (row.brand && brands.indexOf(row.brand) === -1) brands.push(row.brand);
+        if (colors.indexOf(row.colorFamily) === -1) colors.push(row.colorFamily);
       });
       brands.sort(function (a, b) { return a.localeCompare(b); });
       var categories = (taxonomy().categories || []).map(function (entry) { return entry.name; });
@@ -3918,29 +3960,36 @@
       if (ui.closetCategory !== "All") {
         var entry = categoryByName(ui.closetCategory);
         ((entry && entry.subcategories) || []).forEach(function (sub) { subOptions.push([sub.name, sub.name]); });
-        ids.forEach(function (id) {
-          var piece = byId(id);
+        all.forEach(function (row) {
+          var piece = row.product;
           if (!piece || piece.category !== ui.closetCategory || !piece.subcategory) return;
           if (!subOptions.some(function (opt) { return opt[0] === piece.subcategory; })) subOptions.push([piece.subcategory, piece.subcategory]);
         });
       }
-      var filters = h("div", { class: "closet-filters" });
+      wrap.appendChild(closetSourceChips(all));
+      var filters = h("div", { class: "closet-filters filters" });
       filters.append(
         closetSelect("closet-category", "Category", ui.closetCategory, [["All", "All"]].concat(categories.map(function (name) { return [name, name]; }))),
-        closetSelect("closet-subcategory", "Subcategory", ui.closetSubcategory, subOptions),
+        closetSelect("closet-subcategory", "Subcategory", ui.closetSubcategory, subOptions, ui.closetCategory === "All"),
         closetSelect("closet-brand", "Brand", ui.closetBrand, [["All", "All"]].concat(brands.map(function (name) { return [name, name]; }))),
         closetSelect("closet-color", "Color", ui.closetColor, [["All", "All"]].concat(colors.sort().map(function (name) { return [name, name]; }))),
         closetSelect("closet-sort", "Sort", ui.closetSort, [["newest", "Newest"], ["price", "Price"], ["brand", "Brand"]])
       );
-      wrap.appendChild(filters);
-      var colorTops = topLabels(ids.map(function (id) { return byId(id) ? colorFamily(byId(id)) : ""; }), 3);
-      var brandTops = topLabels(ids.map(function (id) { return active[id].brand || ""; }), 3);
-      var reasonTops = topLabels(ids.reduce(function (all, id) { return all.concat(active[id].reasons || []); }, []), 3);
+      var group = h("details", { class: "fgroup", id: "closet-filters" });
+      if (ui.closetFiltersOpen || !phoneHeader()) group.open = true;
+      group.appendChild(h("summary", { text: "Filters" }));
+      group.appendChild(filters);
+      wrap.appendChild(group);
+      var colorTops = topLabels(all.map(function (row) { return row.colorFamily || ""; }), 3);
+      var brandTops = topLabels(all.map(function (row) { return row.brand || ""; }), 3);
+      var reasonTops = topLabels(all.reduce(function (labels, row) {
+        return row.source === "bought" ? labels.concat(row.reasons || []) : labels;
+      }, []), 3);
       var insights = h("div", { class: "insights", id: "closet-insights" });
-      insights.appendChild(h("p", { class: "meta", text: "Closet insights" }));
+      insights.appendChild(h("h2", { text: "Closet insights" }));
       insights.appendChild(h("p", { text: "Top colors · " + (colorTops.join(", ") || "None yet") }));
       insights.appendChild(h("p", { text: "Top brands · " + (brandTops.join(", ") || "None yet") }));
-      insights.appendChild(h("p", { text: "Purchase reasons · " + (reasonTops.join(", ") || "None yet") }));
+      insights.appendChild(h("p", { text: "Why you bought · " + (reasonTops.join(", ") || "None yet") }));
       wrap.appendChild(insights);
       var shown = closetRows();
       var grid = h("div", { class: "grid", id: "closet-grid" });
@@ -3952,7 +4001,6 @@
           h("button", { type: "button", class: "btn-secondary", id: "load-more", "data-action": "load-more", "data-kind": "closet", text: "Load more" })
         ]));
       }
-      if (yours.length) wrap.appendChild(addedClosetBlock(yours));
     }
     var owned = ORDER.map(byId).filter(function (piece) {
       return piece && piece.relationship === "user_owned" && !inCloset(piece.id) && !isPurchased(piece.id);
@@ -4375,7 +4423,7 @@
     var btn = document.querySelector("[data-action='open-cat-filters']");
     var menu = catFilterMenu();
     if (btn) {
-      btn.hidden = currentView !== "discover";
+      btn.hidden = !(currentView === "discover" || (phoneHeader() && currentView === "closet"));
       btn.setAttribute("aria-expanded", menu && !menu.hidden ? "true" : "false");
     }
     var slot = document.querySelector(".cat-filter-current");
@@ -5510,7 +5558,8 @@
     if (!inCloset(productId)) return;
     appendClosetRemove(productId);
     syncClosetRemove(productId);
-    say("Removed from the closet.");
+    var gone = byId(productId);
+    say((gone && gone.name ? gone.name : "Piece") + " removed from your closet.");
     if (ui.drawerId === productId) fillDrawer();
     if (currentView === "closet") render();
     else go("#store/closet");
@@ -5542,6 +5591,7 @@
     ui.closetBrand = "All";
     ui.closetColor = "All";
     ui.closetSort = "newest";
+    ui.closetSource = "all";
     ui.undoOfferId = null;
     ui.deleteConfirm = "";
     try { localStorage.removeItem(KEY); } catch (err) { memoryMode = true; }
@@ -5937,11 +5987,23 @@
       openFeedbackSheet("own", id, t);
     } else if (action === "remove-closet") {
       askConfirm({ kind: "closet", productId: id });
+    } else if (action === "closet-source") {
+      ui.closetSource = t.getAttribute("data-source") || "all";
+      if (currentView === "closet") render();
     } else if (action === "new-tonight") {
       ui.newTonight = !ui.newTonight;
       say(ui.newTonight ? "New tonight selected." : "New tonight cleared.");
       render();
     } else if (action === "open-cat-filters") {
+      if (phoneHeader() && currentView === "closet") {
+        var closetFilters = document.getElementById("closet-filters");
+        if (closetFilters) {
+          closetFilters.open = !closetFilters.open;
+          ui.closetFiltersOpen = closetFilters.open;
+          t.setAttribute("aria-expanded", closetFilters.open ? "true" : "false");
+        }
+        return;
+      }
       if (phoneHeader()) {
         openFilters(t);
         return;
@@ -6788,6 +6850,20 @@
       check("header-390-labels", labelCentered(menu.querySelector("[data-view='discover']")) && labelCentered(menu.querySelector("[data-action='sign-out']")));
       menu.querySelector("[data-view='closet']").click();
       check("header-390-go", currentView === "closet" && document.getElementById("account-menu").hidden);
+      state.feedbackEvents = [{ type: "purchase", product_id: "probe-coat", price: 40, brand: "Probe", title: "Probe Coat", reasons: ["Fit"], timestamp: "2026-11-20T00:00:00.000Z", color: "Navy", size: "S" }];
+      go("#closet");
+      var closetGroup = document.getElementById("closet-filters");
+      check("closet-390-filters", !!closetGroup && !closetGroup.open && !!document.querySelector(".shop-bar .cat-filter-btn") && !document.querySelector(".shop-bar .cat-filter-btn").hidden);
+      document.querySelector(".shop-bar .cat-filter-btn").click();
+      check("closet-390-open", closetGroup.open && !!closetGroup.querySelector("#closet-category"));
+      var phoneTitle = document.querySelector("#closet-head .store-title").getBoundingClientRect();
+      var phoneAdd = document.querySelector("#closet-add").getBoundingClientRect();
+      var phoneHead = document.getElementById("closet-head").getBoundingClientRect();
+      var phoneValues = document.querySelectorAll("#closet-head .stat-value");
+      var phoneSame = Math.abs(phoneTitle.top - phoneAdd.top) < 12;
+      var phoneBelow = phoneAdd.top >= phoneTitle.bottom - 4;
+      check("closet-390-add", (phoneSame || phoneBelow) && Math.abs(phoneAdd.right - phoneHead.right) < 12 && phoneAdd.width < phoneHead.width * 0.7);
+      check("closet-390-stats", phoneValues.length === 3 && phoneValues[0].textContent === "1" && phoneValues[0].textContent.indexOf("piece") === -1 && phoneValues[2].textContent.indexOf("versus") === -1 && document.querySelector("#closet-head .stat-note").textContent === "versus original prices");
     } else {
       var nav = document.getElementById("store-nav");
       var visible = ["discover", "saved", "closet", "style", "agents"].every(function (view) {
@@ -7048,10 +7124,12 @@
       go("#store/scenarios");
       check("scenarios-route", currentView === "discover" && (location.hash || "").indexOf("scenario") === -1);
       go("#closet");
-      check("closet-empty", text("#closet-empty") === "Nothing here yet. Items you purchase from your rack will show up here." && text("#closet-head").indexOf("My Closet") !== -1 && text("#closet-head").indexOf("0 pieces") !== -1);
+      check("closet-empty", text("#closet-empty").indexOf("Nothing here yet.") !== -1 && text("#closet-empty").indexOf("Pieces you buy from your rack show up here. You can also add a piece you already own.") !== -1 && text("#closet-head").indexOf("My Closet") !== -1 && !!document.querySelector("#closet-add [data-action='add-piece']") && document.getElementById("store-nav").textContent.indexOf("Closet") !== -1);
+      check("closet-empty-stats", !document.querySelector("#closet-head .closet-stats"));
       check("closet-nav", !!document.querySelector("#store-nav [data-view='closet']") && !!document.querySelector("#store-nav [data-view='discover']") && !!document.querySelector("#store-nav [data-view='saved']") && !!document.querySelector("#store-nav [data-view='style']") && document.querySelector("#store-nav [data-view='style']").textContent === "Style" && !document.querySelector("#store-nav [data-view='dismissed']") && !document.querySelector("#store-nav [data-view='purchased']") && document.getElementById("store-nav").textContent.indexOf("Rack") !== -1 && document.getElementById("closet-count").textContent === "0" && !document.querySelector(".utilities [data-action='add-piece']") && !document.querySelector("#store-nav [data-action='add-piece']") && !!document.querySelector("#closet-add [data-action='add-piece']"));
       go("#add-piece");
       check("add-piece-route", currentView === "closet" && document.getElementById("add-piece").open && (location.hash || "") === "#add-piece" && document.getElementById("add-piece-title").textContent === "Add a piece");
+      check("closet-add-dialog", document.querySelector("#add-piece-form .btn-primary").textContent === "Add to closet" && document.querySelector("#add-piece [data-action='close-add-piece']").classList.contains("btn-secondary"));
       document.querySelector("[data-action='close-add-piece']").click();
       check("add-piece-close", !document.getElementById("add-piece").open && (location.hash || "") === "#closet");
       go("#add");
@@ -8235,7 +8313,13 @@
       if (document.getElementById("filters").open) document.getElementById("filters").close();
       go("#store/purchased");
       var boughtCard = document.querySelector("#closet-grid [data-product='real-cottonon-bomber']");
-      check("purchased-section", (location.hash || "") === "#closet" && text("#closet-head").indexOf("My Closet") !== -1 && !!boughtCard && boughtCard.textContent.indexOf("Luxe Tuck") !== -1 && text("#closet-head").indexOf("1 piece") !== -1 && text("#closet-head").indexOf("$59.99") !== -1 && text("#closet-head").indexOf("$20") !== -1 && text("#closet-insights").indexOf("Closet insights") !== -1 && document.getElementById("closet-count").textContent === "1");
+      var closetStats = document.querySelectorAll("#closet-head .stat-value");
+      var closetTitle = document.querySelector("#closet-head .store-title").getBoundingClientRect();
+      var closetAdd = document.querySelector("#closet-add").getBoundingClientRect();
+      var closetHead = document.getElementById("closet-head").getBoundingClientRect();
+      check("purchased-section", (location.hash || "") === "#closet" && text("#closet-head").indexOf("My Closet") !== -1 && !!boughtCard && boughtCard.textContent.indexOf("Luxe Tuck") !== -1 && closetStats.length === 3 && closetStats[0].textContent === "1" && closetStats[1].textContent === "$59.99" && closetStats[2].textContent === "$20" && text("#closet-insights").indexOf("Closet insights") !== -1 && document.getElementById("closet-count").textContent === "1");
+      check("closet-add-place", Math.abs(closetTitle.top - closetAdd.top) < 8 && Math.abs(closetAdd.right - closetHead.right) < 8 && closetAdd.width < closetHead.width * 0.7);
+      check("closet-stat-values", closetStats[0].textContent.indexOf("piece") === -1 && closetStats[2].textContent.indexOf("versus") === -1 && document.querySelector("#closet-head .stat-note").textContent === "versus original prices");
       document.getElementById("closet-category").value = "Tops";
       document.getElementById("closet-category").dispatchEvent(new Event("change", { bubbles: true }));
       check("closet-filter", !document.querySelector("#closet-grid [data-product='real-cottonon-bomber']") && text("#closet-empty").indexOf("Nothing matches these filters.") !== -1);
@@ -8244,6 +8328,18 @@
       document.getElementById("closet-sort").value = "brand";
       document.getElementById("closet-sort").dispatchEvent(new Event("change", { bubbles: true }));
       check("closet-sort", ui.closetSort === "brand" && !!document.querySelector("#closet-grid [data-product='real-cottonon-bomber']"));
+      check("closet-one-grid", document.querySelectorAll("#closet-grid").length === 1 && !document.getElementById("closet-added") && !!document.querySelector("#closet-source [data-source='all']") && !!document.querySelector("#closet-source [data-source='bought']") && !!document.querySelector("#closet-source [data-source='added']") && document.getElementById("closet-subcategory").disabled && !!document.querySelector("details.fgroup#closet-filters"));
+      check("closet-why", text("#closet-insights").indexOf("Why you bought") !== -1 && text("#closet-insights").indexOf("Purchase reasons") === -1 && text("#closet-insights").indexOf("Trusted brand") !== -1);
+      var addedBefore = addedPieces.slice();
+      var orderBefore = ORDER.slice();
+      rememberAdded({ id: "closet-added-probe", name: "Hand knit", source: "user", relationship: "user_added", price: 20, source_name: "Hand", category: "Tops", created_at: "2026-11-20T00:00:00.000Z" });
+      go("#store/closet");
+      var addedCard = document.querySelector("#closet-grid [data-product='closet-added-probe']");
+      check("closet-added-row", !!addedCard && addedCard.textContent.indexOf("Added by you") !== -1 && !!addedCard.querySelector(".type-card .type-name") && addedCard.querySelector(".type-name").textContent === "Hand knit" && !addedCard.querySelector("img") && document.querySelector("#closet-head .stat-value").textContent === "2" && text("#closet-head").indexOf("$79.99") !== -1);
+      addedPieces = addedBefore;
+      delete FACTS["closet-added-probe"];
+      ORDER = orderBefore;
+      go("#store/closet");
       var bomberPurchases = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length;
       document.querySelector("#closet-grid [data-product='real-cottonon-bomber'] [data-action='open']").click();
       check("closet-detail", text("#drawer").indexOf("You bought this because") !== -1 && text("#drawer").indexOf("Trusted brand") !== -1 && !!document.querySelector("#drawer [data-action='remove-closet']") && !!document.querySelector("#drawer [data-action='edit-purchase']") && !!document.querySelector("#drawer a[href^='http']") && !!document.querySelector("#drawer img"));
@@ -8251,11 +8347,13 @@
       var sureRemove = document.getElementById("sure");
       var sureRemoveYes = document.getElementById("sure-yes");
       check("closet-remove-ask", !!sureRemove && sureRemove.open && sureRemove.textContent.indexOf("Are you sure?") !== -1 && !!sureRemoveYes && sureRemoveYes.textContent === "Remove" && getComputedStyle(sureRemoveYes).backgroundColor === "rgb(180, 35, 24)" && inCloset("real-cottonon-bomber"));
+      check("closet-remove-line", sureRemove.textContent.indexOf("Remove this piece from your closet?") !== -1 && sureRemove.textContent.indexOf("stays in Muse") !== -1 && sureRemove.textContent.indexOf("stop treating it") === -1);
       document.querySelector("#sure [data-action='confirm-no']").click();
       check("closet-remove-cancel", !document.getElementById("sure").open && inCloset("real-cottonon-bomber"));
       document.querySelector("#drawer [data-action='remove-closet']").click();
       document.querySelector("#sure [data-action='confirm-yes']").click();
       check("closet-remove", !inCloset("real-cottonon-bomber") && isPurchased("real-cottonon-bomber") && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length === bomberPurchases && state.feedbackEvents.some(function (ev) { return ev.type === "closet_remove" && ev.product_id === "real-cottonon-bomber"; }) && !document.querySelector("#closet-grid [data-product='real-cottonon-bomber']"));
+      check("closet-toast", document.getElementById("live").textContent.indexOf("removed from your closet") !== -1);
       go("#store/discover");
       check("purchased-stays-off-rack", !document.querySelector("#grid [data-product='real-cottonon-bomber']") && !state.dismissed["real-cottonon-bomber"]);
       document.querySelector("[data-product='real-sander-trouser'] [data-action='open']").click();
@@ -12393,7 +12491,9 @@
       copy.textContent = "Sign out of Muse on this device?";
       yes.textContent = "Sign out";
     } else {
-      copy.textContent = "Remove this piece from your closet?";
+      var piece = byId(next.productId);
+      var name = piece && piece.name ? piece.name : "This piece";
+      copy.textContent = "Remove this piece from your closet? " + name + " stays in Muse.";
       yes.textContent = "Remove";
     }
     if (!dialog.open) dialog.showModal();
