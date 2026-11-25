@@ -270,6 +270,7 @@ create policy agent_signals_owner on public.agent_signals
 
 revoke all on public.agent_connections from anon, public;
 revoke all on public.agent_signals from anon, public;
+revoke delete on public.agent_connections from authenticated;
 grant select, insert, update on public.agent_connections to authenticated;
 grant select, insert, delete on public.agent_signals to authenticated;
 
