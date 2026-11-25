@@ -19,7 +19,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 |---|---|---|---|---|---|
-| Design bot | D1 tokens and Georgia headlines | `muse/design/d1-tokens-georgia` | (opening) | 10:54 AM Nov 25 | |
+| Design bot | D1 tokens and Georgia headlines | `muse/design/d1-tokens-georgia` | #83 | 10:54 AM Nov 25 | |
 
 ## FREEZE windows (rack/ closed to Chase)
 
