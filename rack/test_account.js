@@ -1454,6 +1454,9 @@ test("connected agents are listed and revoked without keeping a token", async ()
         }, { grant_id: "", name: "Nope" }],
       });
     }
+    if (target.pathname === "/agents/grant-chatgpt" && (init && init.method) === "PATCH") {
+      return jsonResponse(200, { agent: { label: "Work ChatGPT" } });
+    }
     if (target.pathname === "/agents/grant-chatgpt") {
       return jsonResponse(200, { revoked: true, access_token: "should-not-pass" });
     }
@@ -1488,10 +1491,24 @@ test("connected agents are listed and revoked without keeping a token", async ()
     grant_id: "grant-chatgpt",
     client_id: "https://chatgpt.example/client",
     name: "ChatGPT",
+    agent_type: "",
+    label: null,
     created_at: "2026-11-20T00:00:00.000Z",
     scopes: ["mcp"],
+    status: "needs_setup",
+    last_write_at: null,
+    last_write_ok: false,
+    last_seen_at: null,
+    write_count: 0,
+    signals: [],
   }]);
   assert.equal(JSON.stringify(listed).includes("should-not-pass"), false);
+  const renamed = await api.renameAgent("grant-chatgpt", "Work ChatGPT");
+  assert.deepEqual(renamed, { label: "Work ChatGPT" });
+  const patched = calls.find((row) => row.method === "PATCH");
+  assert.equal(patched.url, "https://muse-mcp.example/agents/grant-chatgpt");
+  assert.equal(JSON.parse(patched.body).label, "Work ChatGPT");
+  assert.equal(patched.headers.authorization, "Bearer access-token-value");
   const get = calls.find((row) => row.url === "https://muse-mcp.example/agents" && row.method === "GET");
   assert.equal(get.headers.authorization, "Bearer access-token-value");
   const removed = await api.revokeAgent("grant-chatgpt");

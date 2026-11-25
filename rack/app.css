@@ -2391,4 +2391,21 @@ button.purchased-badge { min-height: 44px; text-align: left; }
     transition: none !important;
   }
 }
+.agent-type { color: var(--color-muted, var(--muted)); font-size: 12px; line-height: 18px; font-weight: 400; }
+.agent-checking { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.agent-signals { margin: 8px 0 12px; }
+.agent-signals summary { cursor: pointer; color: var(--color-muted, var(--muted)); }
+.agent-signals li { margin: 4px 0; color: var(--color-ink, var(--ink)); font-size: 14px; line-height: 20px; }
+.agent-label-field { display: grid; gap: 6px; margin: 0 0 12px; color: var(--color-ink, var(--ink)); }
+.agent-label {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border, var(--rule));
+  border-radius: 4px;
+  background: var(--color-surface, var(--surface));
+  color: var(--color-ink, var(--ink));
+  font: inherit;
+}
 details:not([open]) > :not(summary) { display: none; }
