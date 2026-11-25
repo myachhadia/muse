@@ -1,4 +1,5 @@
 import type { Brand, ClosetItem, Dismissal, FeedbackEvent, PurchaseRecordRow, Style, UserItem } from "../../supabase/types.ts";
+import { storedAgent, type AgentStamp } from "./agent-identity.ts";
 import {
   NotFoundError,
   type ItemPatch,
@@ -22,6 +23,7 @@ interface MemoryData {
   purchases: (PurchaseRecordRow & { userId: string })[];
   closet: (ClosetItem & { userId: string })[];
   feedback: (FeedbackEvent & { userId: string; agent_read_at?: string | null })[];
+  agentReads: { userId: string; eventId: string; clientId: string; learnedAt: string }[];
   batches: { userId: string; learned_at: string; event_count: number; event_ids: string[]; item_ids: string[] }[];
 }
 
@@ -36,7 +38,7 @@ interface MemoryScan extends PendingScanRow {
   fulfilled_at: string | null;
 }
 
-export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
+export function createMemoryDatabase(): { forUser(userId: string, agent?: { clientId: string; name?: string | null }): UserDb } {
   const data: MemoryData = {
     profiles: new Map(),
     brands: [],
@@ -47,12 +49,16 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
     purchases: [],
     closet: [],
     feedback: [],
+    agentReads: [],
     batches: [],
   };
   const usage = new Map<string, UsageRow>();
   const scans = new Map<string, MemoryScan>();
 
-  function forUser(userId: string): UserDb {
+  function forUser(userId: string, agentInput?: { clientId: string; name?: string | null }): UserDb {
+    const agent: AgentStamp | null = storedAgent(agentInput);
+    const learnedByThisAgent = (eventId: string) =>
+      Boolean(agent && data.agentReads.some((row) => row.userId === userId && row.eventId === eventId && row.clientId === agent.clientId));
     return {
       async getProfile() {
         return data.profiles.get(userId) ?? null;
@@ -154,20 +160,22 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
           why_picked: null,
           recommendation_source: null,
           expires_at: null,
+          agent_client_id: null,
+          agent_name: null,
           created_at: new Date().toISOString(),
         };
         data.items.push(row);
         return stripUser(row);
       },
       async insertRecommendation(input: RecommendationWrite) {
-        const row = recommendationRow(userId, crypto.randomUUID(), input);
+        const row = recommendationRow(userId, crypto.randomUUID(), input, agent);
         data.items.push(row);
         return stripUser(row);
       },
       async updateRecommendation(id, input: RecommendationWrite) {
         const row = data.items.find((item) => item.userId === userId && item.id === id);
         if (!row) throw new NotFoundError("Item");
-        const next = recommendationRow(userId, row.id, input);
+        const next = recommendationRow(userId, row.id, input, agent);
         next.created_at = row.created_at;
         Object.assign(row, next);
         return stripUser(row);
@@ -212,13 +220,18 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
         row.reasons = [];
         row.agent_read_at = null;
         row.updated_at = nextStamp();
+        data.agentReads = data.agentReads.filter((read) => !(read.userId === userId && read.eventId === id));
         return stripUser(row);
       },
       async listFeedbackEvents(since, unreadOnly = false) {
         const cutoff = since ? Date.parse(since) : null;
         return data.feedback
           .filter((row) => row.userId === userId)
-          .filter((row) => !unreadOnly || !row.agent_read_at)
+          .filter((row) => {
+            if (!unreadOnly) return true;
+            if (agent) return !learnedByThisAgent(row.id);
+            return !row.agent_read_at;
+          })
           .filter((row) => {
             if (cutoff === null || Number.isNaN(cutoff)) return true;
             const created = Date.parse(row.created_at);
@@ -231,13 +244,24 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
       async markFeedbackLearned(input) {
         const until = input.until ? Date.parse(input.until) : null;
         const chosen = data.feedback.filter((row) => {
-          if (row.userId !== userId || row.agent_read_at) return false;
+          if (row.userId !== userId) return false;
+          if (agent ? learnedByThisAgent(row.id) : row.agent_read_at) return false;
           if (input.ids?.length && !input.ids.includes(row.id)) return false;
           if (until !== null && !Number.isNaN(until) && Date.parse(row.created_at) > until) return false;
           return Boolean(input.ids?.length || input.until);
         });
         if (!chosen.length) return { marked: 0, event_ids: [], item_ids: [], learned_at: null };
-        for (const row of chosen) row.agent_read_at = input.learnedAt;
+        for (const row of chosen) {
+          if (!row.agent_read_at) row.agent_read_at = input.learnedAt;
+          if (agent) {
+            data.agentReads.push({
+              userId,
+              eventId: row.id,
+              clientId: agent.clientId,
+              learnedAt: input.learnedAt,
+            });
+          }
+        }
         const batch = {
           userId,
           learned_at: input.learnedAt,
@@ -424,7 +448,12 @@ export function createMemoryDatabase(): { forUser(userId: string): UserDb } {
   return { forUser };
 }
 
-function recommendationRow(userId: string, id: string, input: RecommendationWrite): UserItem & { userId: string } {
+function recommendationRow(
+  userId: string,
+  id: string,
+  input: RecommendationWrite,
+  agent: AgentStamp | null,
+): UserItem & { userId: string } {
   return {
     id,
     userId,
@@ -444,6 +473,8 @@ function recommendationRow(userId: string, id: string, input: RecommendationWrit
     available_size: input.available_size ?? null,
     available_color: input.available_color ?? null,
     availability_confirmed_at: input.availability_confirmed_at ?? null,
+    agent_client_id: agent?.clientId ?? null,
+    agent_name: agent?.name ?? null,
     created_at: new Date().toISOString(),
   };
 }

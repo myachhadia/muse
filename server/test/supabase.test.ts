@@ -485,6 +485,173 @@ describe("postgrest client", () => {
     assert.match(urls[0] ?? "", /limit=1000/);
     assert.match(urls[1] ?? "", /offset=1/);
   });
+
+  it("stamps agent_client_id from the grant and ignores a tool-supplied value", async () => {
+    const bodies: string[] = [];
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      agent: { clientId: "https://grok.example/oauth/client", name: "Grok Bot" },
+      fetchImpl: async (_input, init) => {
+        if (typeof init?.body === "string") bodies.push(init.body);
+        return new Response(JSON.stringify([{
+          id: "33333333-3333-4333-8333-333333333335",
+          source: "bot",
+          external_id: null,
+          url: "https://shop.example/tee",
+          title: "Tee",
+          price_amount: null,
+          price_currency: null,
+          image_url: "https://cdn.example/front.jpg",
+          image_urls: ["https://cdn.example/front.jpg"],
+          brand_name: "Vuori",
+          category: "Tops",
+          subcategory: null,
+          why_picked: "Color.",
+          recommendation_source: "nightly",
+          expires_at: null,
+          agent_client_id: "https://grok.example/oauth/client",
+          agent_name: "Grok Bot",
+          created_at: "2026-11-20T00:00:00.000Z",
+        }]), { status: 201 });
+      },
+    });
+    const write = {
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg"],
+      brand_name: "Vuori",
+      category: "Tops",
+      subcategory: null,
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+      agent_client_id: "https://evil.example/client",
+      agent_name: "Evil",
+    };
+    const item = await db.insertRecommendation(write);
+    const sent = JSON.parse(bodies[0] ?? "{}") as Record<string, unknown>;
+    assert.equal(sent.source, "bot");
+    assert.equal(sent.recommendation_source, "nightly");
+    assert.equal(sent.agent_client_id, "https://grok.example/oauth/client");
+    assert.equal(sent.agent_name, "Grok Bot");
+    assert.notEqual(sent.agent_client_id, "https://evil.example/client");
+    assert.equal(item.agent_client_id, "https://grok.example/oauth/client");
+    assert.equal(item.agent_name, "Grok Bot");
+  });
+
+  it("drops agent columns when they are not migrated yet", async () => {
+    const bodies: string[] = [];
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      agent: { clientId: "https://grok.example/oauth/client", name: "Grok Bot" },
+      fetchImpl: async (_input, init) => {
+        const body = typeof init?.body === "string" ? init.body : "";
+        bodies.push(body);
+        const parsed = body ? JSON.parse(body) as Record<string, unknown> : {};
+        if ("agent_client_id" in parsed || "agent_name" in parsed) {
+          return new Response(JSON.stringify({
+            code: "PGRST204",
+            message: "Could not find the 'agent_client_id' column of 'items' in the schema cache",
+          }), { status: 400 });
+        }
+        return new Response(JSON.stringify([{
+          id: "33333333-3333-4333-8333-333333333336",
+          source: "bot",
+          external_id: null,
+          url: "https://shop.example/tee",
+          title: "Tee",
+          price_amount: null,
+          price_currency: null,
+          image_url: "https://cdn.example/front.jpg",
+          image_urls: ["https://cdn.example/front.jpg"],
+          brand_name: "Vuori",
+          category: "Tops",
+          why_picked: "Color.",
+          recommendation_source: "nightly",
+          expires_at: null,
+          created_at: "2026-11-20T00:00:00.000Z",
+        }]), { status: 201 });
+      },
+    });
+    const item = await db.insertRecommendation({
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg"],
+      brand_name: "Vuori",
+      category: "Tops",
+      subcategory: null,
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+    });
+    const first = JSON.parse(bodies[0] ?? "{}") as Record<string, unknown>;
+    assert.equal(first.agent_client_id, "https://grok.example/oauth/client");
+    assert.equal(first.agent_name, "Grok Bot");
+    assert.equal(first.recommendation_source, "nightly");
+    const saved = JSON.parse(bodies.at(-1) ?? "{}") as Record<string, unknown>;
+    assert.equal(saved.agent_client_id, undefined);
+    assert.equal(saved.agent_name, undefined);
+    assert.equal(saved.recommendation_source, "nightly");
+    assert.equal(item.agent_name, null);
+    assert.equal(item.source, "bot");
+  });
+
+  it("falls back to the shared read flag when feedback_agent_reads is missing", async () => {
+    const event = {
+      id: "44444444-4444-4444-8444-444444444444",
+      item_id: null,
+      action: "context",
+      reason: "",
+      note: "No more crop tops",
+      reason_chips: [],
+      created_at: "2026-11-25T00:00:00.000Z",
+      updated_at: "2026-11-25T00:00:00.000Z",
+      agent_read_at: null as string | null,
+    };
+    const urls: string[] = [];
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      agent: { clientId: "https://grok.example/oauth/client", name: "Grok Bot" },
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        urls.push(`${init?.method ?? "GET"} ${url}`);
+        if (url.includes("feedback_agent_reads")) {
+          return new Response(JSON.stringify({
+            code: "PGRST205",
+            message: "Could not find the table 'public.feedback_agent_reads' in the schema cache",
+          }), { status: 404 });
+        }
+        if (url.includes("learning_batches")) return new Response(null, { status: 201 });
+        if (url.includes("feedback_events") && init?.method === "PATCH") {
+          return new Response(JSON.stringify([{ ...event, agent_read_at: "2026-11-25T01:00:00.000Z" }]), { status: 200 });
+        }
+        if (url.includes("feedback_events")) {
+          return new Response(JSON.stringify([event]), { status: 200 });
+        }
+        return new Response("[]", { status: 200 });
+      },
+    });
+    const unread = await db.listFeedbackEvents(null, true);
+    assert.equal(unread.length, 1);
+    assert.equal(unread[0]?.note, "No more crop tops");
+    const listUrl = urls.find((url) => url.startsWith("GET") && url.includes("feedback_events"));
+    assert.match(listUrl ?? "", /agent_read_at=is\.null/);
+    const marked = await db.markFeedbackLearned({ ids: [event.id], learnedAt: "2026-11-25T01:00:00.000Z" });
+    assert.equal(marked.marked, 1);
+    assert.equal(marked.event_ids[0], event.id);
+    assert.equal(urls.some((url) => url.includes("feedback_agent_reads")), true);
+    assert.equal(urls.some((url) => url.startsWith("PATCH") && url.includes("agent_read_at=is.null")), true);
+  });
 });
 
 async function signHs256(claims: { role: string; sub: string }): Promise<string> {

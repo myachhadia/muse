@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMemoryDatabase } from "../src/memory-db.ts";
-import { addRecommendations, listFeedback, markFeedbackLearned, saveItem } from "../src/tools.ts";
+import { addRecommendations, getStorefront, listFeedback, markFeedbackLearned, saveItem } from "../src/tools.ts";
+import type { AddRecommendationsInput } from "../src/schemas.ts";
 
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
@@ -117,5 +118,47 @@ describe("feedback reads", () => {
     assert.equal(learned.marked, 1);
     assert.deepEqual(learned.item_ids, []);
     assert.equal((await listFeedback(db, { unreadOnly: true })).events.length, 0);
+  });
+
+  it("keeps unread feedback separate per agent and stamps the grant, not the tool input", async () => {
+    const database = createMemoryDatabase();
+    const grokId = "https://grok.example/oauth/client";
+    const claudeId = "https://claude.example/oauth/client";
+    const grok = database.forUser(USER_A, { clientId: grokId, name: "Grok Bot" });
+    const claude = database.forUser(USER_A, { clientId: claudeId, name: "Claude" });
+    const payload = {
+      items: [{
+        ...recommendation("https://shop.example/agent", "Cobalt tee"),
+        agent_client_id: "https://evil.example/client",
+        agent_name: "Evil",
+      }],
+    };
+    const written = await addRecommendations(grok, payload as AddRecommendationsInput);
+    const item = written.items[0];
+    assert.ok(item);
+    assert.equal(item.source, "bot");
+    assert.equal(item.recommendation_source, "nightly");
+    assert.equal(item.agent_client_id, grokId);
+    assert.equal(item.agent_name, "Grok Bot");
+    assert.notEqual(item.agent_client_id, "https://evil.example/client");
+    const store = await getStorefront(grok);
+    assert.equal(store.items[0]?.agent_name, "Grok Bot");
+
+    await saveItem(grok, { url: "https://shop.example/agent", title: "Cobalt tee" });
+    assert.equal((await listFeedback(grok, { unreadOnly: true })).events.length, 1);
+    assert.equal((await listFeedback(claude, { unreadOnly: true })).events.length, 1);
+    const eventId = (await listFeedback(grok, { unreadOnly: true })).events[0]?.id;
+    assert.ok(eventId);
+    const learned = await markFeedbackLearned(grok, { ids: [eventId] });
+    assert.equal(learned.marked, 1);
+    assert.equal((await listFeedback(grok, { unreadOnly: true })).events.length, 0);
+    assert.equal((await listFeedback(claude, { unreadOnly: true })).events.length, 1);
+    const readAt = (await grok.listFeedbackEvents(null)).find((event) => event.id === eventId)?.agent_read_at;
+    assert.ok(readAt);
+
+    const edited = await grok.updateFeedbackReason(eventId, "The color is enough.");
+    assert.equal(edited.agent_read_at, null);
+    assert.equal((await listFeedback(grok, { unreadOnly: true })).events.length, 1);
+    assert.equal((await listFeedback(claude, { unreadOnly: true })).events.length, 1);
   });
 });
