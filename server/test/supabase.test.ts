@@ -238,6 +238,207 @@ describe("postgrest client", () => {
     assert.deepEqual(item.image_urls, []);
   });
 
+  it("writes and reads a confirmed availability snapshot", async () => {
+    const bodies: string[] = [];
+    const urls: string[] = [];
+    const row = {
+      id: "33333333-3333-4333-8333-333333333334",
+      source: "bot",
+      external_id: null,
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price_amount: null,
+      price_currency: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg"],
+      brand_name: "Vuori",
+      category: "Tops",
+      subcategory: null,
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+      available_size: "M",
+      available_color: "Cobalt",
+      availability_confirmed_at: "2026-11-25T01:30:00.000Z",
+      created_at: "2026-11-20T00:00:00.000Z",
+    };
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      fetchImpl: async (input, init) => {
+        urls.push(String(input));
+        if (typeof init?.body === "string") bodies.push(init.body);
+        return new Response(JSON.stringify([row]), { status: init?.body ? 201 : 200 });
+      },
+    });
+    const item = await db.insertRecommendation({
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg"],
+      brand_name: "Vuori",
+      category: "Tops",
+      subcategory: null,
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+      available_size: "M",
+      available_color: "Cobalt",
+      availability_confirmed_at: "2026-11-25T01:30:00.000Z",
+    });
+    const sent = JSON.parse(bodies[0] ?? "{}") as Record<string, unknown>;
+    assert.equal(sent.available_size, "M");
+    assert.equal(sent.available_color, "Cobalt");
+    assert.equal(sent.availability_confirmed_at, "2026-11-25T01:30:00.000Z");
+    assert.equal(item.available_size, "M");
+    assert.equal(item.available_color, "Cobalt");
+    assert.equal(item.availability_confirmed_at, "2026-11-25T01:30:00.000Z");
+    const read = await db.findItemById(row.id);
+    assert.equal(read?.available_size, "M");
+    assert.equal(read?.available_color, "Cobalt");
+    assert.equal(read?.availability_confirmed_at, "2026-11-25T01:30:00.000Z");
+    assert.match(urls.at(-1) ?? "", /available_size/);
+    assert.match(urls.at(-1) ?? "", /availability_confirmed_at/);
+  });
+
+  it("retries a recommendation without availability columns when those columns are missing", async () => {
+    const bodies: string[] = [];
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      fetchImpl: async (_input, init) => {
+        const body = typeof init?.body === "string" ? init.body : "";
+        bodies.push(body);
+        const parsed = body ? JSON.parse(body) as Record<string, unknown> : {};
+        const missing = ["available_size", "available_color", "availability_confirmed_at"].find((column) => column in parsed);
+        if (missing) {
+          return new Response(JSON.stringify({
+            code: "PGRST204",
+            message: `Could not find the '${missing}' column of 'items' in the schema cache`,
+          }), { status: 400 });
+        }
+        return new Response(JSON.stringify([{
+          id: "33333333-3333-4333-8333-333333333334",
+          source: "bot",
+          external_id: null,
+          url: "https://shop.example/tee",
+          title: "Tee",
+          price_amount: null,
+          price_currency: null,
+          image_url: "https://cdn.example/front.jpg",
+          image_urls: ["https://cdn.example/front.jpg"],
+          brand_name: "Vuori",
+          category: "Tops",
+          subcategory: "Tees",
+          why_picked: "Color.",
+          recommendation_source: "nightly",
+          expires_at: null,
+          created_at: "2026-11-20T00:00:00.000Z",
+        }]), { status: 201 });
+      },
+    });
+    const item = await db.insertRecommendation({
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg"],
+      brand_name: "Vuori",
+      category: "Tops",
+      subcategory: "Tees",
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+      available_size: "M",
+      available_color: "Cobalt",
+      availability_confirmed_at: "2026-11-25T01:30:00.000Z",
+    });
+    const first = JSON.parse(bodies[0] ?? "{}") as Record<string, unknown>;
+    assert.equal(first.available_size, "M");
+    assert.equal(first.available_color, "Cobalt");
+    assert.equal(first.availability_confirmed_at, "2026-11-25T01:30:00.000Z");
+    assert.deepEqual(first.image_urls, ["https://cdn.example/front.jpg"]);
+    const saved = JSON.parse(bodies.at(-1) ?? "{}") as Record<string, unknown>;
+    assert.equal(saved.available_size, undefined);
+    assert.equal(saved.available_color, undefined);
+    assert.equal(saved.availability_confirmed_at, undefined);
+    assert.deepEqual(saved.image_urls, ["https://cdn.example/front.jpg"]);
+    assert.equal(saved.subcategory, "Tees");
+    assert.equal(bodies.length, 2);
+    assert.equal(item.available_size, null);
+    assert.equal(item.available_color, null);
+    assert.equal(item.availability_confirmed_at, null);
+    assert.deepEqual(item.image_urls, ["https://cdn.example/front.jpg"]);
+    assert.equal(item.subcategory, "Tees");
+  });
+
+  it("retries an item read without availability columns when those columns are missing", async () => {
+    const urls: string[] = [];
+    const row = {
+      id: "33333333-3333-4333-8333-333333333334",
+      source: "bot",
+      external_id: null,
+      url: "https://shop.example/tee",
+      title: "Tee",
+      price_amount: null,
+      price_currency: null,
+      image_url: "https://cdn.example/front.jpg",
+      image_urls: ["https://cdn.example/front.jpg"],
+      brand_name: null,
+      category: "Tops",
+      subcategory: "Tees",
+      why_picked: "Color.",
+      recommendation_source: "nightly",
+      expires_at: null,
+      created_at: "2026-11-20T00:00:00.000Z",
+    };
+    const db = createSupabaseDb({
+      supabaseUrl: "https://example.supabase.co",
+      anonKey: "anon-key",
+      accessToken: "user-access-token",
+      fetchImpl: async (input) => {
+        const url = String(input);
+        urls.push(url);
+        if (url.includes("available_size")) {
+          return new Response(JSON.stringify({
+            code: "42703",
+            message: 'column "available_size" of relation "items" does not exist',
+          }), { status: 400 });
+        }
+        if (url.includes("/dismissals")) {
+          return new Response("[]", { status: 200, headers: { "content-range": "*/0" } });
+        }
+        return new Response(JSON.stringify(url.includes("/items?") ? [row] : []), {
+          status: 200,
+          headers: { "content-range": "0-0/1", "content-type": "application/json" },
+        });
+      },
+    });
+    const item = await db.findItemById(row.id);
+    assert.equal(item?.available_size, null);
+    assert.equal(item?.available_color, null);
+    assert.equal(item?.availability_confirmed_at, null);
+    assert.deepEqual(item?.image_urls, ["https://cdn.example/front.jpg"]);
+    assert.equal(item?.subcategory, "Tees");
+    assert.match(urls[0] ?? "", /available_size/);
+    assert.doesNotMatch(urls[1] ?? "", /available_size|available_color|availability_confirmed_at/);
+    assert.match(urls[1] ?? "", /image_urls/);
+    assert.match(urls[1] ?? "", /subcategory/);
+
+    const page = await db.listActiveItems(10);
+    const itemUrls = urls.filter((url) => url.includes("/items?"));
+    const active = itemUrls.filter((url) => url.includes("order=created_at.desc"));
+    assert.match(active[0] ?? "", /available_size/);
+    assert.doesNotMatch(active[1] ?? "", /available_size|available_color|availability_confirmed_at/);
+    assert.match(active[1] ?? "", /image_urls/);
+    assert.equal(page.items[0]?.available_size, null);
+    assert.deepEqual(page.items[0]?.image_urls, ["https://cdn.example/front.jpg"]);
+    assert.equal(page.items[0]?.subcategory, "Tees");
+  });
+
   it("pages the item list until every row is loaded", async () => {
     const urls: string[] = [];
     const db = createSupabaseDb({

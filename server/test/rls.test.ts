@@ -13,6 +13,7 @@ const feedbackReads = readFileSync(new URL("../../supabase/migrations/2026112220
 const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000_item_image_urls.sql", import.meta.url), "utf8");
 const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122230000_feedback_context.sql", import.meta.url), "utf8");
 const itemSubcategory = readFileSync(new URL("../../supabase/migrations/20261122240000_item_subcategory.sql", import.meta.url), "utf8");
+const itemAvailability = readFileSync(new URL("../../supabase/migrations/20261125020000_item_availability.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -83,6 +84,10 @@ describe("migration text", () => {
     assert.match(itemSubcategory, /items_subcategory_len/);
     assert.match(itemSubcategory, /char_length\(btrim\(subcategory\)\) between 1 and 80/);
     assert.doesNotMatch(itemSubcategory, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|create type/i);
+    assert.match(itemAvailability, /add column if not exists available_size text check \(available_size is null or char_length\(available_size\) <= 40\)/);
+    assert.match(itemAvailability, /add column if not exists available_color text check \(available_color is null or char_length\(available_color\) <= 80\)/);
+    assert.match(itemAvailability, /add column if not exists availability_confirmed_at timestamptz/);
+    assert.doesNotMatch(itemAvailability, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|create type/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }

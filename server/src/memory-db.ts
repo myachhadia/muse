@@ -441,6 +441,9 @@ function recommendationRow(userId: string, id: string, input: RecommendationWrit
     why_picked: input.why_picked,
     recommendation_source: input.recommendation_source,
     expires_at: input.expires_at,
+    available_size: input.available_size ?? null,
+    available_color: input.available_color ?? null,
+    availability_confirmed_at: input.availability_confirmed_at ?? null,
     created_at: new Date().toISOString(),
   };
 }

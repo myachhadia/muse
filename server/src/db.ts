@@ -59,6 +59,12 @@ export interface RecommendationWrite {
   why_picked: string;
   recommendation_source: string;
   expires_at: string | null;
+  /** Null when this pick did not confirm a size. Omit to store null. */
+  available_size?: string | null;
+  /** Null when this pick did not confirm a color. Omit to store null. */
+  available_color?: string | null;
+  /** ISO-8601 time the size and color were checked. Omit to store null. */
+  availability_confirmed_at?: string | null;
 }
 
 export interface NewFeedback {

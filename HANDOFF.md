@@ -206,7 +206,7 @@ Never accept a webhook sender key in chat. The rack stores it only by sending it
 
 ## 6. Decisions to respect
 
-Muse is fully free. Fixed cost is the Cloudflare Workers free tier plus the Supabase free tier. Per-account daily caps are the free-plan budgets split by `EXPECTED_ACCOUNTS`, with a 30% margin left unused (`PLAN_SAFETY` is 0.7 in `server/src/quota.ts`). At ten accounts that is 119 tool calls and 60 new recommendation items per account per UTC day, and at most 500 stored bot rows. There is also a site-wide ceiling: 70,000 Worker requests and 700 KV writes per UTC day. Over that ceiling the Worker says Muse is busy today and does not do the work. Review usage at 50% of a budget. Rescale at 70% by changing `EXPECTED_ACCOUNTS` and redeploying `muse-mcp`. The numbers and the seed size live in `docs/limits.md` and `server/src/quota.ts`.
+Muse is fully free. Fixed cost is the Cloudflare Workers free tier plus the Supabase free tier. Per-account daily caps are the free-plan budgets split by `EXPECTED_ACCOUNTS`, with a 30% margin left unused (`PLAN_SAFETY` is 0.7 in `server/src/quota.ts`). At ten accounts that is 105 tool calls and 60 new recommendation items per account per UTC day, and at most 500 stored bot rows. There is also a site-wide ceiling: 70,000 Worker requests and 700 KV writes per UTC day. Over that ceiling the Worker says Muse is busy today and does not do the work. Review usage at 50% of a budget. Rescale at 70% by changing `EXPECTED_ACCOUNTS` and redeploying `muse-mcp`. The numbers and the seed size live in `docs/limits.md` and `server/src/quota.ts`.
 
 Clothes are bought on retailer sites, never in the app. Store image URLs only. Do not store image files.
 

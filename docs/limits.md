@@ -26,7 +26,7 @@ These limits are hard. A larger account does not make the response larger.
 | `list_saved` and `list_closet_items` | 60 rows, plus a total |
 | Stored bot recommendations | 500. Oldest dismissed bot rows that are not saved and not in the closet are removed first. Saved rows and closet rows are never deleted |
 
-The call cap uses the largest of those seeded reads: **97,759 bytes**. One seeded item row is **808 bytes**. The seed is a realistic dress with a title, a price, one photo URL, and a short reason. It is the worst case under the limits above, measured in `server/src/quota.ts`.
+The call cap uses the largest of those seeded reads: **110,119 bytes**. One seeded item row is **911 bytes**. The seed is a realistic dress with a title, a price, one photo URL, a short reason, and a confirmed size and color. It is the worst case under the limits above, measured in `server/src/quota.ts`.
 
 ## Cap formula
 
@@ -34,13 +34,13 @@ The call cap uses the largest of those seeded reads: **97,759 bytes**. One seede
 
 ```
 calls per account per day = min(
-  floor(5 GB × 0.7 / 30 / EXPECTED_ACCOUNTS / 97759),
+  floor(5 GB × 0.7 / 30 / EXPECTED_ACCOUNTS / 110119),
   floor(100000 × 0.7 / EXPECTED_ACCOUNTS),
   2000
 )
 
 new items per account per day = min(
-  floor(500 MB × 0.7 / 30 / EXPECTED_ACCOUNTS / 808),
+  floor(500 MB × 0.7 / 30 / EXPECTED_ACCOUNTS / 911),
   60
 )
 ```
@@ -51,10 +51,10 @@ At the current seed:
 
 | Accounts | Calls per account per day | New items per account per day | Stored bot rows |
 | --- | --- | --- | --- |
-| 10 | 119 | 60 | 500 |
-| 20 | 59 | 60 | 500 |
-| 50 | 23 | 60 | 500 |
-| 100 | 11 | 60 | 500 |
+| 10 | 105 | 60 | 500 |
+| 20 | 52 | 60 | 500 |
+| 50 | 21 | 60 | 500 |
+| 100 | 10 | 60 | 500 |
 
 Tool calls do not write KV. KV writes are the OAuth code exchange and token refresh. Each MCP request adds one to `public.platform_daily.worker_requests`. Each of those KV writes adds one to `kv_writes`. At 70,000 requests or 700 KV writes, Muse answers `Muse is busy today. Try again tomorrow.` and does not do the work. The table is in `supabase/migrations/20261123080000_platform_daily.sql`. Authenticated users can increment today's row only. They cannot read it.
 
@@ -80,4 +80,4 @@ Check once a week, or after a jump in sign-ups.
 
 ## Muse's own counters
 
-Run `supabase/queries/usage_summary.sql` in the SQL editor. It is read-only. It uses `public.usage_daily` for calls and new items, `pg_database_size` for the database, and `calls × 97759` as a rough egress estimate. Worker requests and KV writes are not in that table. Read those in Cloudflare.
+Run `supabase/queries/usage_summary.sql` in the SQL editor. It is read-only. It uses `public.usage_daily` for calls and new items, `pg_database_size` for the database, and `calls × 110119` as a rough egress estimate. Worker requests and KV writes are not in that table. Read those in Cloudflare.

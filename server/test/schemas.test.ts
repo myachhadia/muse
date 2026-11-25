@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   addRecommendationsSchema,
@@ -222,5 +223,64 @@ describe("tool input schemas", () => {
     assert.match(toolDescriptions.list_feedback, /item is null/);
     assert.match(toolDescriptions.update_taste_summary, /what you consider when picking/);
     assert.match(toolDescriptions.clear_recommendations, /expired/);
+  });
+
+  it("accepts a confirmed availability snapshot and rejects an oversize one", () => {
+    const base = {
+      url: "https://shop.example/tee",
+      title: "Tee",
+      category: "Tops",
+      why_picked: "Because.",
+      source: "nightly",
+    };
+    const omitted = addRecommendationsSchema.safeParse({ items: [base] });
+    assert.equal(omitted.success, true);
+    assert.equal(omitted.success && omitted.data.items[0]?.available_size, undefined);
+    assert.equal(omitted.success && omitted.data.items[0]?.available_color, undefined);
+    assert.equal(omitted.success && omitted.data.items[0]?.availability_confirmed_at, undefined);
+
+    const accepted = addRecommendationsSchema.safeParse({
+      items: [{
+        ...base,
+        available_size: "  M  ",
+        available_color: " Cobalt ",
+        availability_confirmed_at: "2026-11-25T01:30:00Z",
+      }],
+    });
+    assert.equal(accepted.success, true);
+    assert.equal(accepted.success && accepted.data.items[0]?.available_size, "M");
+    assert.equal(accepted.success && accepted.data.items[0]?.available_color, "Cobalt");
+    assert.equal(accepted.success && accepted.data.items[0]?.availability_confirmed_at, "2026-11-25T01:30:00Z");
+
+    const exact = addRecommendationsSchema.safeParse({
+      items: [{
+        ...base,
+        available_size: "S".repeat(40),
+        available_color: "C".repeat(80),
+        availability_confirmed_at: null,
+      }],
+    });
+    assert.equal(exact.success, true);
+
+    const cleared = addRecommendationsSchema.safeParse({
+      items: [{ ...base, available_size: null, available_color: null, availability_confirmed_at: null }],
+    });
+    assert.equal(cleared.success, true);
+    assert.equal(cleared.success && cleared.data.items[0]?.available_size, null);
+    assert.equal(addRecommendationsSchema.safeParse({ items: [{ ...base, available_size: "S".repeat(41) }] }).success, false);
+    assert.equal(addRecommendationsSchema.safeParse({ items: [{ ...base, available_color: "C".repeat(81) }] }).success, false);
+    assert.equal(addRecommendationsSchema.safeParse({ items: [{ ...base, availability_confirmed_at: "yesterday" }] }).success, false);
+
+    assert.match(toolDescriptions.add_recommendations, /available_size/);
+    assert.match(toolDescriptions.add_recommendations, /available_color/);
+    assert.match(toolDescriptions.add_recommendations, /availability_confirmed_at/);
+    assert.match(toolDescriptions.add_recommendations, /Never guess/);
+    assert.match(toolDescriptions.add_recommendations, /at that moment/);
+    const skill = readFileSync(new URL("../../plugin/skills/curate-storefront/SKILL.md", import.meta.url), "utf8");
+    assert.match(skill, /available_size/);
+    assert.match(skill, /available_color/);
+    assert.match(skill, /availability_confirmed_at/);
+    assert.match(skill, /Never guess/);
+    assert.match(skill, /at that moment/);
   });
 });

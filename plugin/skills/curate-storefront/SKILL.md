@@ -11,7 +11,7 @@ The storefront is only what you write for this signed-in person with `add_recomm
 
 Call `list_feedback` before every `add_recommendations`. On the first run, omit `since`. After that, pass the `cursor` you received as `since` so you only fetch newer reactions. Also call `get_taste_summary` and use `learned`: recent reasons grouped by brand, category, and price.
 
-Do not invent a price, stock status, review, rating, or size. Unknown stays unknown. Do not download a retailer photo. An image URL is stored only when you already have an http or https URL.
+Do not invent a price, stock status, review, rating, size, or color. Unknown stays unknown. Do not download a retailer photo. An image URL is stored only when you already have an http or https URL.
 
 ## When to use
 
@@ -48,6 +48,7 @@ Send `add_recommendations` with `items`. Each item needs:
 - `price` only when you know it, as `{ "amount": "<decimal>", "currency": "<ISO code>" }`. Omit `price` when it is unknown.
 - `image_url` is the primary photo when you already have an http or https image URL. Do not download it.
 - `image_urls` is every other https angle from that retailer page, at most 8. Send all of them. Do not download the files.
+- `available_size`, `available_color`, and `availability_confirmed_at` only when you confirmed that size and color on the retailer page at that moment. `available_size` is at most 40 characters. `available_color` is at most 80 characters. Set `availability_confirmed_at` to the ISO-8601 time you checked. Never guess. Omit any field you did not confirm; an omitted field is stored as unknown.
 - `expires_at` only when the pick should leave the rack at a known ISO-8601 time
 
 Muse is free. Do not mention a paid tier. Do not place an order or take payment.

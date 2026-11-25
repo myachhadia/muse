@@ -96,6 +96,9 @@ export const recommendationItemSchema = z.object({
   why_picked: z.string().trim().min(1).max(500),
   source: z.string().trim().min(1).max(120),
   expires_at: isoTimestamp.nullable().optional(),
+  available_size: z.string().trim().min(1).max(40).nullable().optional(),
+  available_color: z.string().trim().min(1).max(80).nullable().optional(),
+  availability_confirmed_at: isoTimestamp.nullable().optional(),
 });
 
 export const addRecommendationsSchema = z.object({

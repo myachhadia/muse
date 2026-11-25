@@ -448,6 +448,9 @@ function recommendationWrite(input: RecommendationItemInput, existing: UserItem 
     why_picked: input.why_picked.trim(),
     recommendation_source: input.source.trim(),
     expires_at: input.expires_at === undefined ? null : input.expires_at,
+    available_size: input.available_size ?? null,
+    available_color: input.available_color ?? null,
+    availability_confirmed_at: input.availability_confirmed_at ?? null,
   };
 }
 

@@ -36,6 +36,9 @@ interface ItemRow {
   why_picked?: string | null;
   recommendation_source?: string | null;
   expires_at?: string | null;
+  available_size?: string | null;
+  available_color?: string | null;
+  availability_confirmed_at?: string | null;
   created_at: string;
 }
 
@@ -52,7 +55,52 @@ interface FeedbackRow {
 }
 
 const itemSelect =
-  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,subcategory,why_picked,recommendation_source,expires_at,created_at";
+  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,subcategory,why_picked,recommendation_source,expires_at,created_at,available_size,available_color,availability_confirmed_at";
+
+/** Columns added after the first deploy. A missing one is dropped so older databases still read and write. */
+const LEGACY_ITEM_COLUMNS = ["image_urls", "subcategory"] as const;
+const AVAILABILITY_COLUMNS = ["available_size", "available_color", "availability_confirmed_at"] as const;
+const OPTIONAL_ITEM_COLUMNS = [...LEGACY_ITEM_COLUMNS, ...AVAILABILITY_COLUMNS] as const;
+
+function columnPresent(path: string, body: unknown, column: string): boolean {
+  if (path.includes(`,${column}`)) return true;
+  return body != null && typeof body === "object" && column in body;
+}
+
+/** Drop the optional group named by a missing-column error. An unnamed error drops every optional column still present. */
+function columnsToDrop(path: string, body: unknown, detail: string): string[] {
+  const present = OPTIONAL_ITEM_COLUMNS.filter((column) => columnPresent(path, body, column));
+  if (!present.length) return [];
+  const named = present.filter((column) => detail.includes(column));
+  if (!named.length) return [...present];
+  const drop = new Set<string>(named);
+  for (const group of [LEGACY_ITEM_COLUMNS, AVAILABILITY_COLUMNS]) {
+    if (!named.some((column) => (group as readonly string[]).includes(column))) continue;
+    for (const column of group) {
+      if (present.includes(column)) drop.add(column);
+    }
+  }
+  return [...drop];
+}
+
+function withoutItemColumns(path: string, body: unknown, columns: readonly string[]): { path: string; body: unknown } {
+  const drop = new Set<string>(columns);
+  let nextPath = path;
+  for (const column of columns) nextPath = nextPath.replace(`,${column}`, "");
+  if (body == null || typeof body !== "object") return { path: nextPath, body };
+  return {
+    path: nextPath,
+    body: Object.fromEntries(Object.entries(body).filter(([key]) => !drop.has(key))),
+  };
+}
+
+function itemSelectVariants(): string[] {
+  return [
+    itemSelect,
+    withoutItemColumns(itemSelect, undefined, AVAILABILITY_COLUMNS).path,
+    withoutItemColumns(itemSelect, undefined, OPTIONAL_ITEM_COLUMNS).path,
+  ];
+}
 
 const feedbackSelect = "id,item_id,action,reason,note,reason_chips,created_at";
 
@@ -67,7 +115,7 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
   const base = options.supabaseUrl.replace(/\/$/, "");
   const fetchImpl = boundFetch(options.fetchImpl);
 
-  async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}, allowImageFallback = true): Promise<T> {
+  async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}, retries = 4): Promise<T> {
     const headers = new Headers();
     headers.set("apikey", options.anonKey);
     headers.set("authorization", `Bearer ${options.accessToken}`);
@@ -83,28 +131,25 @@ export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
     const text = await response.text();
     if (!response.ok) {
       let code = `http_${response.status}`;
+      let detail = "";
       if (text) {
         try {
           const payload = JSON.parse(text) as { message?: string; code?: string };
           if (payload.message === "item_not_found") throw new NotFoundError("Item");
           if (payload.message === "purchase_not_found") throw new NotFoundError("Purchase record");
+          if (typeof payload.message === "string") detail = payload.message.slice(0, 500);
           if (typeof payload.code === "string" && payload.code.length < 40) code = payload.code;
         } catch (error) {
           if (error instanceof NotFoundError) throw error;
         }
       }
       console.error(JSON.stringify({ message: "supabase query failed", status: response.status, code }));
-      if (
-        allowImageFallback &&
-        (code === "PGRST204" || code === "42703") &&
-        (path.includes(",image_urls") || path.includes(",subcategory") || (init.body && typeof init.body === "object" && init.body !== null && ("image_urls" in init.body || "subcategory" in init.body)))
-      ) {
-        const nextPath = path.replace(",image_urls", "").replace(",subcategory", "");
-        const nextBody =
-          init.body && typeof init.body === "object" && init.body !== null
-            ? Object.fromEntries(Object.entries(init.body as Record<string, unknown>).filter(([key]) => key !== "image_urls" && key !== "subcategory"))
-            : init.body;
-        return rest(nextPath, { ...init, body: nextBody }, false);
+      if (retries > 0 && (code === "PGRST204" || code === "42703")) {
+        const drop = columnsToDrop(path, init.body, detail);
+        if (drop.length) {
+          const next = withoutItemColumns(path, init.body, drop);
+          return rest(next.path, { ...init, body: next.body }, retries - 1);
+        }
       }
       throw new QueryError(response.status, code);
     }
@@ -210,23 +255,36 @@ function one<T>(rows: T[]): T {
       return rows.length > 0;
     },
     async listItems() {
-      try {
-        const rows = await listAll<ItemRow>(`items?select=${itemSelect}&order=created_at.desc`);
-        return rows.map(toItem);
-      } catch (error) {
-        if (!(error instanceof QueryError) || (error.code !== "PGRST204" && error.code !== "42703")) throw error;
-        const plain = itemSelect.replace(",image_urls", "").replace(",subcategory", "");
-        const rows = await listAll<ItemRow>(`items?select=${plain}&order=created_at.desc`);
-        return rows.map(toItem);
+      let lastError: QueryError | null = null;
+      for (const select of itemSelectVariants()) {
+        try {
+          const rows = await listAll<ItemRow>(`items?select=${select}&order=created_at.desc`);
+          return rows.map(toItem);
+        } catch (error) {
+          if (!(error instanceof QueryError) || (error.code !== "PGRST204" && error.code !== "42703")) throw error;
+          lastError = error;
+        }
       }
+      throw lastError ?? new QueryError(500, "missing_column");
     },
     async listActiveItems(limit) {
       const now = new Date().toISOString();
       const filter = `or=(source.eq.user,and(source.eq.bot,or(expires_at.is.null,expires_at.gt.${encodeURIComponent(now)})))`;
-      const page = await restPage<ItemRow>(
-        `items?select=${itemSelect}&${filter}&order=created_at.desc&limit=${limit}`,
-        { prefer: "count=exact" },
-      );
+      let page: { rows: ItemRow[]; range: string | null } | null = null;
+      let lastError: QueryError | null = null;
+      for (const select of itemSelectVariants()) {
+        try {
+          page = await restPage<ItemRow>(
+            `items?select=${select}&${filter}&order=created_at.desc&limit=${limit}`,
+            { prefer: "count=exact" },
+          );
+          break;
+        } catch (error) {
+          if (!(error instanceof QueryError) || (error.code !== "PGRST204" && error.code !== "42703")) throw error;
+          lastError = error;
+        }
+      }
+      if (!page) throw lastError ?? new QueryError(500, "missing_column");
       const ids = page.rows.map((row) => row.id);
       const dismissed = ids.length
         ? await rest<{ item_id: string }[]>(`dismissals?select=item_id&item_id=in.(${ids.join(",")})`)
@@ -622,6 +680,9 @@ function recommendationBody(input: RecommendationWrite): Record<string, unknown>
     why_picked: input.why_picked,
     recommendation_source: input.recommendation_source,
     expires_at: input.expires_at,
+    available_size: input.available_size ?? null,
+    available_color: input.available_color ?? null,
+    availability_confirmed_at: input.availability_confirmed_at ?? null,
     ...priceColumns(input.price),
   };
 }
@@ -673,6 +734,9 @@ function toItem(row: ItemRow): UserItem {
     why_picked: row.why_picked ?? null,
     recommendation_source: row.recommendation_source ?? null,
     expires_at: row.expires_at ?? null,
+    available_size: row.available_size ?? null,
+    available_color: row.available_color ?? null,
+    availability_confirmed_at: row.availability_confirmed_at ?? null,
     created_at: row.created_at,
   };
 }

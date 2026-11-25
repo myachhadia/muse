@@ -31,6 +31,15 @@ export interface UserItem {
   recommendation_source: string | null;
   /** When this is in the past, the recommendation is off the storefront. */
   expires_at: string | null;
+  /**
+   * Size confirmed on the retailer page for this pick. Null when not confirmed.
+   * This is not a guess and it does not make the piece buyable.
+   */
+  available_size?: string | null;
+  /** Color confirmed on the retailer page for this pick. Null when not confirmed. */
+  available_color?: string | null;
+  /** ISO-8601 time the size and color were checked. Null when not confirmed. */
+  availability_confirmed_at?: string | null;
   created_at: string;
 }
 

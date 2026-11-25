@@ -181,6 +181,39 @@ describe("items, storefront, purchases, and closet", () => {
 });
 
 describe("recommendations and feedback", () => {
+  it("stores a confirmed availability snapshot and clears it when the next pick omits it", async () => {
+    const db = createMemoryDatabase().forUser(USER_A);
+    const confirmedAt = "2026-11-25T01:30:00.000Z";
+    const written = await addRecommendations(db, {
+      items: [{
+        ...recommendation({ url: "https://shop.example/tee", title: "Cobalt tee" }),
+        available_size: "M",
+        available_color: "Cobalt",
+        availability_confirmed_at: confirmedAt,
+      }],
+    });
+    assert.equal(written.items[0]?.available_size, "M");
+    assert.equal(written.items[0]?.available_color, "Cobalt");
+    assert.equal(written.items[0]?.availability_confirmed_at, confirmedAt);
+    const shown = (await getStorefront(db)).items.find((item) => item.url === "https://shop.example/tee");
+    assert.equal(shown?.available_size, "M");
+    assert.equal(shown?.available_color, "Cobalt");
+    assert.equal(shown?.availability_confirmed_at, confirmedAt);
+    assert.equal(shown?.buyable.ok, false);
+
+    const again = await addRecommendations(db, {
+      items: [recommendation({ url: "https://shop.example/tee", title: "Cobalt tee" })],
+    });
+    assert.equal(again.items[0]?.id, written.items[0]?.id);
+    assert.equal(again.items[0]?.available_size, null);
+    assert.equal(again.items[0]?.available_color, null);
+    assert.equal(again.items[0]?.availability_confirmed_at, null);
+    const cleared = (await db.findItemByUrl("https://shop.example/tee"));
+    assert.equal(cleared?.available_size, null);
+    assert.equal(cleared?.available_color, null);
+    assert.equal(cleared?.availability_confirmed_at, null);
+  });
+
   it("stores Accessories and a subcategory on recommendations and saved items", async () => {
     const db = createMemoryDatabase().forUser(USER_A);
     const written = await addRecommendations(db, {
