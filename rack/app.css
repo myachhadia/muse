@@ -1023,6 +1023,12 @@ textarea#dismiss-note { resize: none; }
 .photo-btn { display: block; width: 100%; }
 .card .frame { position: relative; }
 .card .frame .passed { z-index: 1; }
+.coach-lead { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.coach .label { font-weight: 600; }
+.coach .small { color: var(--muted); }
+@media (max-width: 899px) {
+  .coach .btn-secondary { width: 100%; }
+}
 .photo-btn img { opacity: 1; }
 .gallery .shot { transition: opacity 80ms ease-out; }
 .pdp-zoom { cursor: zoom-in; }
