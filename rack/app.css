@@ -2425,3 +2425,13 @@ fieldset.settings-field { border: 0; margin: 0; padding: 0; }
   font: inherit;
 }
 details:not([open]) > :not(summary) { display: none; }
+.profile-account, .usage-card, .profile-redo { margin-top: 32px; }
+.usage-row { margin: 0 0 16px; }
+.usage-row:last-child { margin-bottom: 0; }
+.usage-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.usage-head .usage-label, .usage-head .usage-count { margin: 0; }
+.usage-count { color: var(--muted); font-size: 13px; line-height: 18px; }
+.usage-track { height: 12px; margin-top: 6px; background: #E3E1DB; border-radius: 999px; overflow: hidden; }
+.usage-fill { display: block; height: 12px; background: #2448C8; }
+.usage-fill.is-high { background: #B42318; }
+.profile-page > .profile-reset { margin: 24px 0 0; }
