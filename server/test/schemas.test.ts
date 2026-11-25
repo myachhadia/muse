@@ -283,4 +283,33 @@ describe("tool input schemas", () => {
     assert.match(skill, /Never guess/);
     assert.match(skill, /at that moment/);
   });
+
+  it("tells an agent to add picks itself and drops a forged agent identity", () => {
+    assert.match(toolDescriptions.add_recommendations, /the way an agent adds picks/);
+    assert.match(toolDescriptions.add_recommendations, /og:image/);
+    assert.match(toolDescriptions.add_recommendations, /https image_url/);
+    assert.match(toolDescriptions.add_recommendations, /Never invent a price, stock, reviews, a size, or a color/);
+    assert.match(toolDescriptions.add_recommendations, /Image fields are URLs only/);
+    assert.match(toolDescriptions.save_item, /explicitly says they are adding or saving/);
+    assert.match(toolDescriptions.save_item, /Never use this for a pick you chose/);
+    assert.match(toolDescriptions.add_closet_item, /explicitly says they own or are adding/);
+    assert.match(toolDescriptions.add_closet_item, /Never use this for a pick you chose/);
+    assert.match(toolDescriptions.get_storefront, /agent_name/);
+    assert.match(toolDescriptions.list_feedback, /per connected agent/);
+    const parsed = addRecommendationsSchema.safeParse({
+      items: [{
+        url: "https://shop.example/tee",
+        title: "Tee",
+        category: "Tops",
+        why_picked: "The color.",
+        source: "nightly",
+        agent_client_id: "https://evil.example/client",
+        agent_name: "Evil",
+      }],
+    });
+    assert.equal(parsed.success, true);
+    if (!parsed.success) return;
+    assert.equal("agent_client_id" in parsed.data.items[0], false);
+    assert.equal("agent_name" in parsed.data.items[0], false);
+  });
 });

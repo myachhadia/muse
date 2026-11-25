@@ -14,6 +14,7 @@ const imageUrls = readFileSync(new URL("../../supabase/migrations/20261122210000
 const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122230000_feedback_context.sql", import.meta.url), "utf8");
 const itemSubcategory = readFileSync(new URL("../../supabase/migrations/20261122240000_item_subcategory.sql", import.meta.url), "utf8");
 const itemAvailability = readFileSync(new URL("../../supabase/migrations/20261125020000_item_availability.sql", import.meta.url), "utf8");
+const multiAgent = readFileSync(new URL("../../supabase/migrations/20261125040000_multi_agent.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -88,6 +89,25 @@ describe("migration text", () => {
     assert.match(itemAvailability, /add column if not exists available_color text check \(available_color is null or char_length\(available_color\) <= 80\)/);
     assert.match(itemAvailability, /add column if not exists availability_confirmed_at timestamptz/);
     assert.doesNotMatch(itemAvailability, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|create type/i);
+    assert.match(multiAgent, /add column if not exists agent_client_id text/);
+    assert.match(multiAgent, /add column if not exists agent_name text/);
+    assert.match(multiAgent, /items_agent_client_id_len/);
+    assert.match(multiAgent, /char_length\(agent_client_id\) between 1 and 200/);
+    assert.match(multiAgent, /items_agent_name_len/);
+    assert.match(multiAgent, /char_length\(agent_name\) between 1 and 120/);
+    assert.match(multiAgent, /create table if not exists public\.feedback_agent_reads/);
+    assert.match(multiAgent, /primary key \(user_id, event_id, client_id\)/);
+    assert.match(multiAgent, /char_length\(client_id\) between 1 and 200/);
+    assert.match(multiAgent, /create index if not exists feedback_agent_reads_user_client_idx/);
+    assert.match(multiAgent, /execute function public\.assign_user_id\(\)/);
+    assert.match(multiAgent, /execute function public\.lock_user_id\(\)/);
+    assert.match(multiAgent, /alter table public\.feedback_agent_reads enable row level security/);
+    assert.match(multiAgent, /alter table public\.feedback_agent_reads force row level security/);
+    assert.match(multiAgent, /create policy feedback_agent_reads_owner on public\.feedback_agent_reads[\s\S]*for all to authenticated[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(multiAgent, /revoke all on public\.feedback_agent_reads from anon, public/);
+    assert.match(multiAgent, /grant select, insert, delete on public\.feedback_agent_reads to authenticated/);
+    assert.doesNotMatch(multiAgent, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
+    assert.doesNotMatch(multiAgent, /grant [^;]* to anon/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }
@@ -237,6 +257,79 @@ describe("row level security in postgres", () => {
     ]);
     assert.deepEqual(await asUser(db, USER_B, "select webhook_url, key_ciphertext from public.scan_webhooks"), []);
     await assert.rejects(() => db.exec("set role anon; select * from public.scan_webhooks"));
+    await db.exec("reset role");
+  });
+});
+
+describe("multi-agent reads", () => {
+  it("is idempotent, owner-only, and rejects a client id that is too long", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      create schema if not exists auth;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid
+      language sql stable
+      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create role anon nologin;
+      create role authenticated nologin;
+    `);
+    await db.exec(migration);
+    await db.exec(recommendations);
+    await db.exec(`
+      grant authenticated to current_user;
+      grant anon to current_user;
+      grant usage on schema auth to authenticated, anon;
+      grant execute on function auth.uid() to authenticated, anon;
+      insert into auth.users (id) values ('${USER_A}'), ('${USER_B}');
+    `);
+    await db.exec(multiAgent);
+    await db.exec(multiAgent);
+
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.items (url, title, source, category, why_picked, recommendation_source, agent_client_id, agent_name)
+       values ('https://shop.example/rec', 'Cobalt tee', 'bot', 'Tops', 'The color', 'nightly', 'https://grok.example/oauth/client', 'Grok Bot')`,
+    );
+    const stamped = await asUser(db, USER_A, "select agent_client_id, agent_name from public.items");
+    assert.deepEqual(stamped, [{ agent_client_id: "https://grok.example/oauth/client", agent_name: "Grok Bot" }]);
+    await assert.rejects(() => asUser(
+      db,
+      USER_A,
+      `insert into public.items (url, title, source, agent_client_id)
+       values ('https://shop.example/long', 'Long', 'bot', '${"a".repeat(201)}')`,
+    ));
+    await assert.rejects(() => asUser(
+      db,
+      USER_A,
+      `insert into public.items (url, title, source, agent_name)
+       values ('https://shop.example/name', 'Name', 'bot', '${"n".repeat(121)}')`,
+    ));
+
+    const item = await asUser(db, USER_A, "select id::text as id from public.items");
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.feedback_events (item_id, action, reason, note, reason_chips)
+       values ('${String(item[0]?.id)}', 'save', '', '', array[]::text[])`,
+    );
+    const event = await asUser(db, USER_A, "select id::text as id from public.feedback_events");
+    const eventId = String(event[0]?.id);
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.feedback_agent_reads (user_id, event_id, client_id)
+       values ('${USER_B}', '${eventId}', 'https://grok.example/oauth/client')`,
+    );
+    const ownRead = await asUser(db, USER_A, "select user_id::text, client_id from public.feedback_agent_reads");
+    assert.deepEqual(ownRead, [{ user_id: USER_A, client_id: "https://grok.example/oauth/client" }]);
+    assert.deepEqual(await asUser(db, USER_B, "select client_id from public.feedback_agent_reads"), []);
+    await assert.rejects(() => asUser(
+      db,
+      USER_B,
+      `insert into public.feedback_agent_reads (event_id, client_id) values ('${eventId}', 'https://claude.example/oauth/client')`,
+    ));
+    await assert.rejects(() => db.exec("set role anon; select * from public.feedback_agent_reads"));
     await db.exec("reset role");
   });
 });

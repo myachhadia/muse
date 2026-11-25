@@ -6,6 +6,8 @@ import {
   OAuthResourceServer,
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
+import { runWithAgentRequest } from "./agent-identity.ts";
+import { handleAgentsRequest } from "./agents-api.ts";
 import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
 import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformAuthError, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "./platform.ts";
 import { dailyCapsEnabled } from "./quota.ts";
@@ -69,7 +71,16 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
             return insufficientScope(ctx.auth, ["muse:read", "muse:write"]);
           }
         }
-        return runWithEnv(workerEnv, () => mcpHandler(request, workerEnv, ctx));
+        const clientId = ctx.auth.clientId;
+        return runWithEnv(workerEnv, () =>
+          runWithAgentRequest(
+            {
+              clientId,
+              lookupClient: (id) => auth.getOAuthApi(workerEnv).lookupClient(id),
+            },
+            () => mcpHandler(request, workerEnv, ctx),
+          ),
+        );
       },
     },
   });
@@ -96,6 +107,13 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const { auth, resource } = getServers(env);
   if (path === "/scan" || path === "/scan-webhook") {
     return handleScanRequest(request, env);
+  }
+  if (path === "/agents" || path.startsWith("/agents/")) {
+    return handleAgentsRequest(request, env, {
+      listUserGrants: (userId, options) => auth.getOAuthApi(guarded).listUserGrants(userId, options),
+      revokeGrant: (grantId, userId) => auth.getOAuthApi(guarded).revokeGrant(grantId, userId),
+      lookupClient: (clientId) => auth.getOAuthApi(guarded).lookupClient(clientId),
+    });
   }
   if (path === "/mcp" || path.startsWith("/.well-known/oauth-protected-resource")) {
     return resource.fetch(request, guarded, ctx);

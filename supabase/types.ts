@@ -40,6 +40,10 @@ export interface UserItem {
   available_color?: string | null;
   /** ISO-8601 time the size and color were checked. Null when not confirmed. */
   availability_confirmed_at?: string | null;
+  /** OAuth client that wrote this pick. Null when unknown or the person added it. */
+  agent_client_id?: string | null;
+  /** Registered agent name, or the client id host. Null when unknown or the person added it. */
+  agent_name?: string | null;
   created_at: string;
 }
 

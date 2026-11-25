@@ -481,7 +481,7 @@ function cooldownSeconds(env: ScanEnv): number {
   return parsed;
 }
 
-function allowedOrigin(origin: string, env: ScanEnv): boolean {
+export function allowedOrigin(origin: string, env: ScanEnv): boolean {
   return listSetting(env.SCAN_ALLOWED_ORIGINS, DEFAULT_ORIGINS).includes(origin.toLowerCase());
 }
 
@@ -494,7 +494,7 @@ function listSetting(value: string | undefined, fallback: string[]): string[] {
   return items.length ? items : fallback;
 }
 
-function corsHeaders(request: Request, env: ScanEnv): Headers {
+export function corsHeaders(request: Request, env: ScanEnv): Headers {
   const headers = new Headers();
   headers.set("cache-control", "no-store");
   const origin = request.headers.get("origin");
@@ -507,7 +507,7 @@ function corsHeaders(request: Request, env: ScanEnv): Headers {
   return headers;
 }
 
-function bearer(request: Request): string | null {
+export function bearer(request: Request): string | null {
   const header = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   return match ? match[1] : null;
