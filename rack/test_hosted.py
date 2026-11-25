@@ -23,6 +23,7 @@ PUBLISHED = {
     "local-config.js",
     "account-config.json",
     "_headers",
+    "fonts",
 }
 
 
@@ -49,9 +50,22 @@ class HostedPublishTest(unittest.TestCase):
             out = pathlib.Path(build_hosted.build_publish(tmp))
             names = {path.name for path in out.iterdir()}
             self.assertEqual(names, PUBLISHED)
-            self.assertFalse(any(path.is_dir() for path in out.iterdir()))
-            self.assertFalse(any(path.suffix.lower() in PHOTO_SUFFIXES for path in out.iterdir()))
-            joined = "\n".join(path.read_text(encoding="utf-8") for path in out.iterdir())
+            self.assertEqual([path.name for path in out.iterdir() if path.is_dir()], ["fonts"])
+            font_names = sorted(path.name for path in (out / "fonts").iterdir())
+            self.assertIn("OFL-Inter.txt", font_names)
+            self.assertIn("OFL-SourceSerif4.txt", font_names)
+            self.assertIn("OFL-GeistMono.txt", font_names)
+            self.assertIn("inter-latin-700-normal.woff2", font_names)
+            self.assertIn("source-serif-4-latin-700-normal.woff2", font_names)
+            self.assertIn("source-serif-4-latin-500-italic.woff2", font_names)
+            self.assertIn("geist-mono-latin-400-normal.woff2", font_names)
+            self.assertTrue(all(name.endswith(".woff2") or name.startswith("OFL-") for name in font_names))
+            for license_name in ("OFL-Inter.txt", "OFL-SourceSerif4.txt", "OFL-GeistMono.txt"):
+                self.assertIn("SIL Open Font License", (out / "fonts" / license_name).read_text(encoding="utf-8"))
+            files = [path for path in out.rglob("*") if path.is_file()]
+            self.assertFalse(any(path.suffix.lower() in PHOTO_SUFFIXES for path in files))
+            text_files = [path for path in files if path.suffix.lower() != ".woff2"]
+            joined = "\n".join(path.read_text(encoding="utf-8") for path in text_files)
             self.assertNotIn("service_role", joined.lower())
             self.assertNotIn("catalog.js", names)
             self.assertNotIn("serve.py", names)
@@ -85,6 +99,16 @@ class HostedPublishTest(unittest.TestCase):
             self.assertIn("img-src https: data:", headers)
             self.assertIn("script-src 'self'", headers)
             self.assertIn("style-src 'self' 'unsafe-inline'", headers)
+            self.assertIn("font-src 'self'", headers)
+            self.assertNotIn("fonts.googleapis.com", headers)
+            self.assertNotIn("fonts.gstatic.com", headers)
+            css = (out / "muse-facelift.css").read_text(encoding="utf-8")
+            self.assertNotIn("@import", css)
+            self.assertNotIn("fonts.googleapis.com", css)
+            self.assertIn("font-display: swap", css)
+            self.assertIn('font-family: "Source Serif 4"', css)
+            self.assertIn('font-family: "Inter"', css)
+            self.assertIn('font-family: "Geist Mono"', css)
             self.assertIn("base-uri 'none'", headers)
             self.assertIn("frame-ancestors 'none'", headers)
             self.assertIn("Referrer-Policy: no-referrer", headers)

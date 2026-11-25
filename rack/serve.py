@@ -38,6 +38,7 @@ TYPES = {
     ".webp": "image/webp",
     ".gif": "image/gif",
     ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
 }
 
 
