@@ -24,6 +24,7 @@ HEADERS_TEMPLATE = RACK_DIR / "_headers"
 PUBLISHED = (
     "index.html",
     "app.css",
+    "muse-facelift.css",
     "app.js",
     "account-client.js",
     "taxonomy.js",
@@ -31,7 +32,7 @@ PUBLISHED = (
     "account-config.json",
     "_headers",
 )
-COPIED = ("app.css", "app.js", "account-client.js", "taxonomy.js")
+COPIED = ("app.css", "muse-facelift.css", "app.js", "account-client.js", "taxonomy.js")
 PRIVACY = (
     "Muse stores only what your own bot sends it: your brands and styles, "
     "a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. "
