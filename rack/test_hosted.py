@@ -20,6 +20,7 @@ PUBLISHED = {
     "app.js",
     "account-client.js",
     "taxonomy.js",
+    "write-errors.js",
     "local-config.js",
     "account-config.json",
     "_headers",
@@ -50,6 +51,9 @@ class HostedPublishTest(unittest.TestCase):
             out = pathlib.Path(build_hosted.build_publish(tmp))
             names = {path.name for path in out.iterdir()}
             self.assertEqual(names, PUBLISHED)
+            sentences = (out / "write-errors.js").read_text(encoding="utf-8")
+            self.assertIn("That pick had no photo, so Muse skipped it.", sentences)
+            self.assertIn("This week's shared pick budget is used up.", sentences)
             self.assertEqual([path.name for path in out.iterdir() if path.is_dir()], ["fonts"])
             font_names = sorted(path.name for path in (out / "fonts").iterdir())
             self.assertIn("OFL-Inter.txt", font_names)
@@ -70,6 +74,7 @@ class HostedPublishTest(unittest.TestCase):
             self.assertNotIn("catalog.js", names)
             self.assertNotIn("serve.py", names)
             index = (out / "index.html").read_text(encoding="utf-8")
+            build_hosted.require_published(index, out)
             self.assertNotIn("Local rack", index)
             self.assertNotIn("fuzzy vest", index)
             self.assertNotIn("Connect your bot", index)
@@ -130,6 +135,16 @@ class HostedPublishTest(unittest.TestCase):
             self.assertNotIn("Narrow leather belt", joined)
             self.assertNotIn("Ivory knit", joined)
             self.assertFalse((out / "preview-fixtures.js").exists())
+
+    def test_missing_index_file_fails_the_build_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            (out / "app.js").write_text("ok", encoding="utf-8")
+            html = '<link rel="stylesheet" href="app.css"><script src="app.js"></script><a href="#outlet"></a>'
+            with self.assertRaises(build_hosted.HostedBuildError) as caught:
+                build_hosted.require_published(html, out)
+            self.assertIn("app.css", str(caught.exception))
+            self.assertNotIn("app.js", str(caught.exception))
 
     def test_account_config_rejects_service_role(self):
         os.environ["SUPABASE_URL"] = "https://abc-project.supabase.co"

@@ -28,13 +28,14 @@ PUBLISHED = (
     "app.js",
     "account-client.js",
     "taxonomy.js",
+    "write-errors.js",
     "local-config.js",
     "account-config.json",
     "_headers",
     "fonts",
 )
 FONT_SUFFIXES = {".woff2", ".txt"}
-COPIED = ("app.css", "muse-facelift.css", "app.js", "account-client.js", "taxonomy.js")
+COPIED = ("app.css", "muse-facelift.css", "app.js", "account-client.js", "taxonomy.js", "write-errors.js")
 PRIVACY = (
     "Muse stores only what your own bot sends it: your brands and styles, "
     "a short taste summary, items, saves, dismissals and reasons, closet, and purchase notes. "
@@ -98,6 +99,69 @@ def _script_attrs(html):
         attrs.append(html[start:end])
         cursor = end + 1
     return attrs
+
+
+def local_page_refs(html):
+    """Files index.html loads. Fragments and remote URLs are not publish files."""
+    refs = []
+    for tag, attr in (("script", "src"), ("link", "href")):
+        for raw in _attr_values(html, tag, attr):
+            ref = raw.strip()
+            if not ref or ref.startswith("#") or "://" in ref or ref.startswith("//"):
+                continue
+            path = urllib.parse.urlparse(ref).path
+            if not path or path.endswith("/"):
+                continue
+            refs.append(path[2:] if path.startswith("./") else path.lstrip("/"))
+    return refs
+
+
+def _attr_values(html, tag, attr):
+    values = []
+    lower = html.lower()
+    needle = "<" + tag
+    cursor = 0
+    while True:
+        start = lower.find(needle, cursor)
+        if start < 0:
+            break
+        end = html.find(">", start)
+        if end < 0:
+            break
+        attrs = html[start:end]
+        values.extend(_quoted_attr(attrs, attr))
+        cursor = end + 1
+    return values
+
+
+def _quoted_attr(attrs, name):
+    lower = attrs.lower()
+    needle = name.lower() + "="
+    values = []
+    cursor = 0
+    while True:
+        found = lower.find(needle, cursor)
+        if found < 0:
+            break
+        quote_at = found + len(needle)
+        if quote_at >= len(attrs) or attrs[quote_at] not in "\"'":
+            cursor = quote_at
+            continue
+        quote = attrs[quote_at]
+        close = attrs.find(quote, quote_at + 1)
+        if close < 0:
+            break
+        values.append(attrs[quote_at + 1 : close])
+        cursor = close + 1
+    return values
+
+
+def require_published(html, out):
+    """Fail when index.html names a local file the publish directory does not contain."""
+    root = pathlib.Path(out)
+    missing = [ref for ref in local_page_refs(html) if not (root / ref).is_file()]
+    if missing:
+        raise HostedBuildError("unpublished " + " ".join(missing))
 
 
 def supabase_origin(config):
@@ -176,6 +240,7 @@ def build_publish(out_dir):
     (out / "local-config.js").write_text(HOSTED_LOCAL, encoding="utf-8")
     (out / "account-config.json").write_text(json.dumps(config) + "\n", encoding="utf-8")
     (out / "_headers").write_text(headers, encoding="utf-8")
+    require_published(index, out)
     extra = sorted(path.name for path in out.iterdir())
     if extra != sorted(PUBLISHED):
         raise HostedBuildError("publish set")
