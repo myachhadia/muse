@@ -1348,6 +1348,9 @@
           return rows && rows[0] ? rows[0] : patch;
         });
       },
+      readUsage: function () {
+        return workerJson("/usage", { method: "GET" });
+      },
       listAgents: function () {
         function cleanSignals(value) {
           if (!Array.isArray(value)) return [];

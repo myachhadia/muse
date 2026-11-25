@@ -2425,3 +2425,6 @@ fieldset.settings-field { border: 0; margin: 0; padding: 0; }
   font: inherit;
 }
 details:not([open]) > :not(summary) { display: none; }
+.usage-track { height: 8px; background: #F2F0EB; border-radius: 999px; overflow: hidden; }
+.usage-fill { display: block; height: 8px; background: #2448C8; }
+.usage-label { margin: 12px 0 4px; }

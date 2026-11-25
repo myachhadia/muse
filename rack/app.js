@@ -2718,6 +2718,7 @@
   function shopOutlet() {
     if (currentView === "home") return homeView();
     if (currentView === "about") return aboutView();
+    if (currentView === "profile") return profileView();
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       return gridView(visibleProducts(), emptyCopy());
     }
@@ -5263,6 +5264,11 @@
       closeConfirm();
     } else if (action === "confirm-yes") {
       runConfirm();
+    } else if (action === "reload-usage") {
+      profileLoad = 0;
+      window.__museUsage = null;
+      window.__museUsageStatus = "";
+      render();
     } else if (action === "open-agents") {
       openAgents(t);
     } else if (action === "close-agents") {
@@ -6159,6 +6165,40 @@
       render();
       var landing = document.getElementById("landing");
       check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent.indexOf("picked by your agent") !== -1 && landing.textContent.indexOf("never in Muse") !== -1 && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && !landing.querySelector("img") && !!document.getElementById("how-it-works") && document.querySelectorAll("#landing .home-card").length === 4 && document.querySelectorAll("#landing .home-step").length === 3);
+      go("#profile");
+      check("profile-signed-out", !!document.getElementById("profile-empty"));
+      var savedUsageApi = window.__museSessionApi;
+      window.__museSessionApi = {
+        mode: "fixture",
+        session: function () { return { email: "ada@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
+      };
+      window.__museUsage = {
+        plan: "free",
+        upgrade: null,
+        agents: { cap: 3, used: 1, remaining: 2 },
+        classes: {
+          read: { cap: 400, used: 10, remaining: 390 },
+          write: { cap: 40, used: 0, remaining: 40 },
+          learn: { cap: 80, used: 1, remaining: 79 },
+          user_edit: { cap: 40, used: 0, remaining: 40 }
+        },
+        picks: { today: { cap: 60, used: 2, remaining: 58 }, stored: { cap: 12, used: 4, remaining: 8 } },
+        resets_at: "2026-11-26T00:00:00.000Z"
+      };
+      window.__museUsageStatus = "ready";
+      profileLoad = 1;
+      go("#profile");
+      var usageText = text("#usage-card");
+      check("profile-usage", document.getElementById("profile-email").textContent === "ada@example.com" && document.getElementById("profile-plan").textContent.indexOf("free") !== -1 && document.getElementById("profile-agents").textContent === "Agents · 1 of 3" && usageText.indexOf("read · 10 of 400") !== -1 && usageText.indexOf("stored picks · 4 of 12") !== -1 && !!document.getElementById("profile-reset") && !document.getElementById("profile-upgrade"));
+      window.__museUsageStatus = "error";
+      render();
+      check("profile-error", document.getElementById("profile-error") && document.getElementById("profile-error").getAttribute("role") === "alert");
+      window.__museSessionApi = savedUsageApi;
+      window.__museUsage = null;
+      window.__museUsageStatus = "";
+      profileLoad = 0;
+      location.hash = "";
+      render();
       var support = document.getElementById("agent-support");
       var supportSummary = support && support.querySelector("summary");
       var supportCard = support && support.closest(".home-card");
@@ -8191,6 +8231,7 @@
     copy.appendChild(h("p", { class: "account-menu-email", text: email }));
     head.appendChild(copy);
     menu.appendChild(head);
+    menu.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "profile", role: "menuitem", text: "Profile" }));
     menu.appendChild(h("button", { type: "button", class: "texty account-menu-agents", "data-action": "open-agents", role: "menuitem", text: "Connected agents" }));
     menu.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "sign-out", role: "menuitem", text: "Sign out" }));
   }
@@ -9536,6 +9577,79 @@
       box.appendChild(h("p", { text: writeErrorSentence(code) }));
     });
     return box;
+  }
+
+  var profileLoad = 0;
+
+  function usageBar(label, used, cap) {
+    var row = h("div", { class: "usage-row" });
+    var safeUsed = typeof used === "number" ? used : 0;
+    var safeCap = typeof cap === "number" ? cap : 0;
+    row.appendChild(h("p", { class: "usage-label", text: label + " · " + safeUsed + " of " + safeCap }));
+    var track = h("div", { class: "usage-track" });
+    var fill = h("span", { class: "usage-fill" });
+    var pct = safeCap > 0 ? Math.max(0, Math.min(100, Math.round((safeUsed / safeCap) * 100))) : 0;
+    fill.style.width = pct + "%";
+    track.appendChild(fill);
+    row.appendChild(track);
+    return row;
+  }
+
+  function localReset(iso) {
+    var date = new Date(iso || "");
+    if (isNaN(date.getTime())) return "";
+    return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  }
+
+  function profileView() {
+    var page = h("article", { id: "profile", class: "about" });
+    page.appendChild(h("h1", { text: "Profile" }));
+    var session = accountSession();
+    if (!session) {
+      page.appendChild(h("p", { id: "profile-empty", text: "Sign in to see your plan and usage." }));
+      return page;
+    }
+    page.appendChild(h("p", { id: "profile-email", text: session.email || "" }));
+    var body = window.__museUsage;
+    var status = window.__museUsageStatus || "";
+    if (!profileLoad && status !== "ready") {
+      profileLoad = 1;
+      window.__museUsageStatus = "loading";
+      var api = accountApi();
+      var pending = api && api.readUsage ? api.readUsage() : Promise.reject(new Error("usage"));
+      pending.then(function (payload) {
+        window.__museUsage = payload;
+        window.__museUsageStatus = "ready";
+        if (currentView === "profile") render();
+      }, function () {
+        window.__museUsageStatus = "error";
+        if (currentView === "profile") render();
+      });
+    }
+    if (status === "error") {
+      page.appendChild(h("p", { id: "profile-error", role: "alert", text: "Usage didn't load." }));
+      page.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "reload-usage", text: "Retry" }));
+      return page;
+    }
+    if (!body || status !== "ready") {
+      page.appendChild(h("p", { id: "profile-loading", text: "Loading usage." }));
+      return page;
+    }
+    page.appendChild(h("p", { id: "profile-plan", text: "Plan · " + (body.plan || "") }));
+    if (body.agents) page.appendChild(h("p", { id: "profile-agents", text: "Agents · " + body.agents.used + " of " + body.agents.cap }));
+    var card = h("section", { id: "usage-card", class: "usage-card" });
+    card.appendChild(h("h2", { text: "Usage" }));
+    ["read", "write", "learn", "user_edit"].forEach(function (name) {
+      var row = body.classes && body.classes[name];
+      if (row) card.appendChild(usageBar(name, row.used, row.cap));
+    });
+    if (body.picks && body.picks.today) card.appendChild(usageBar("picks today", body.picks.today.used, body.picks.today.cap));
+    if (body.picks && body.picks.stored) card.appendChild(usageBar("stored picks", body.picks.stored.used, body.picks.stored.cap));
+    var reset = localReset(body.resets_at);
+    if (reset) card.appendChild(h("p", { id: "profile-reset", text: "Resets " + reset }));
+    if (body.upgrade) card.appendChild(h("p", { id: "profile-upgrade", text: "Upgrade · " + body.upgrade }));
+    page.appendChild(card);
+    return page;
   }
 
   function aboutView() {
