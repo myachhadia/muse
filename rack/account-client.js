@@ -139,6 +139,7 @@
   var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
   var ITEM_SELECT_IMAGES = ITEM_SELECT.replace("image_url,", "image_url,image_urls,").replace("category,", "category,subcategory,");
   var ITEM_SELECT_AVAILABILITY = ITEM_SELECT_IMAGES + ",available_size,available_color,availability_confirmed_at";
+  var ITEM_SELECT_AGENT = ITEM_SELECT_AVAILABILITY + ",agent_client_id,agent_name";
   var EVENT_SELECT = "id,item_id,action,reason,note,reason_chips,created_at";
   var EVENT_SELECT_READS = EVENT_SELECT.replace("created_at", "created_at,agent_read_at");
 
@@ -253,7 +254,9 @@
       created_at: row.created_at,
       available_size: plainText(row.available_size),
       available_color: plainText(row.available_color),
-      availability_confirmed_at: plainText(row.availability_confirmed_at)
+      availability_confirmed_at: plainText(row.availability_confirmed_at),
+      agent_client_id: plainText(row.agent_client_id),
+      agent_name: plainText(row.agent_name)
     };
   }
 
@@ -356,7 +359,9 @@
       added_at: item.created_at || "",
       available_size: plainText(item.available_size),
       available_color: plainText(item.available_color),
-      availability_confirmed_at: plainText(item.availability_confirmed_at)
+      availability_confirmed_at: plainText(item.availability_confirmed_at),
+      agent_client_id: plainText(item.agent_client_id),
+      agent_name: plainText(item.agent_name)
     };
   }
 
@@ -689,7 +694,10 @@
       function page(select) {
         return bounded("items?select=" + select + "&order=created_at.desc", PAGE, offset);
       }
-      return page(ITEM_SELECT_AVAILABILITY).catch(function (error) {
+      return page(ITEM_SELECT_AGENT).catch(function (error) {
+        if (!missingColumn(error)) throw error;
+        return page(ITEM_SELECT_AVAILABILITY);
+      }).catch(function (error) {
         if (!missingColumn(error)) throw error;
         return page(ITEM_SELECT_IMAGES);
       }).catch(function (error) {
@@ -705,7 +713,10 @@
           return rows || [];
         });
       }
-      return load(ITEM_SELECT_AVAILABILITY).catch(function (error) {
+      return load(ITEM_SELECT_AGENT).catch(function (error) {
+        if (!missingColumn(error)) return [];
+        return load(ITEM_SELECT_AVAILABILITY);
+      }).catch(function (error) {
         if (!missingColumn(error)) return [];
         return load(ITEM_SELECT_IMAGES);
       }).catch(function (error) {
@@ -1323,6 +1334,30 @@
       },
       removeScanWebhook: function () {
         return workerJson("/scan-webhook", { method: "DELETE" }).then(publicWebhook);
+      },
+      listAgents: function () {
+        return workerJson("/agents", { method: "GET" }).then(function (payload) {
+          var agents = payload && Array.isArray(payload.agents) ? payload.agents : [];
+          return {
+            agents: agents.map(function (row) {
+              row = row || {};
+              return {
+                grant_id: typeof row.grant_id === "string" ? row.grant_id : "",
+                client_id: typeof row.client_id === "string" ? row.client_id : "",
+                name: typeof row.name === "string" ? row.name : "",
+                created_at: typeof row.created_at === "string" ? row.created_at : "",
+                scopes: Array.isArray(row.scopes) ? row.scopes.filter(function (scope) { return typeof scope === "string"; }) : []
+              };
+            }).filter(function (row) { return row.grant_id && row.name; })
+          };
+        });
+      },
+      revokeAgent: function (grantId) {
+        var id = typeof grantId === "string" ? grantId : "";
+        if (!id || id.length > 200 || /[\s/\\]/.test(id)) return Promise.reject(new Error("grant"));
+        return workerJson("/agents/" + encodeURIComponent(id), { method: "DELETE" }).then(function (payload) {
+          return { revoked: !!(payload && payload.revoked) };
+        });
       },
       requestScan: function (input) {
         input = input || {};
