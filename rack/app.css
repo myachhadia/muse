@@ -6,6 +6,7 @@
   --muted: #595954;
   --rule: #DDDCD6;
   --accent: #2448C8;
+  --danger: #B42318;
   --sans: Arial, Helvetica, sans-serif;
   --serif: Georgia, "Times New Roman", serif;
   --page-inset: 48px;
@@ -1096,7 +1097,7 @@ textarea#dismiss-note { resize: none; }
 }
 .memory-note { color: var(--muted); margin: 0 0 12px; }
 
-.btn-primary, .btn-secondary, .texty {
+.btn-primary, .btn-secondary, .btn-danger, .texty {
   min-height: 44px;
   padding: 0 16px;
   border-radius: 4px;
@@ -1104,6 +1105,7 @@ textarea#dismiss-note { resize: none; }
   line-height: 20px;
 }
 .btn-primary { background: var(--accent); color: #fff; }
+.btn-danger { background: var(--danger); color: #fff; }
 .btn-primary:disabled { background: var(--rule); color: var(--ink); }
 .btn-secondary { border: 1px solid var(--ink); background: transparent; color: var(--ink); }
 a.btn-secondary { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
@@ -1364,7 +1366,7 @@ dialog::backdrop { background: rgba(25, 25, 25, .36); }
   color: var(--ink);
 }
 .checkline { display: flex; gap: 12px; align-items: center; min-height: 44px; }
-#modal, #mark, #account, #add-piece { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 24px; }
+#modal, #mark, #account, #add-piece, #sure { width: min(440px, calc(100vw - 32px)); margin: auto; padding: 24px; }
 #account { position: relative; text-align: left; }
 #agents {
   position: relative;

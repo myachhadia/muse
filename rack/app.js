@@ -219,7 +219,8 @@
       closetBrand: "All",
       closetColor: "All",
       closetSort: "newest",
-      addedAfter: ""
+      addedAfter: "",
+      confirm: null
     };
   }
 
@@ -5160,9 +5161,9 @@
       if (catFilterPointerNode && !inCatFilter(catFilterPointerNode) && !inCatFilter(node)) closeCatFilterMenu();
     }
     if (!node.closest(".cat-item")) closeCatMenus();
-    if (ui.menuOpen && !node.closest("#app-menu") && !node.closest("[data-action='toggle-menu']")) closeAppMenu(false);
+    if (ui.menuOpen && !node.closest("#app-menu") && !node.closest("[data-action='toggle-menu']") && !node.closest("dialog")) closeAppMenu(false);
     var accountMenu = document.getElementById("account-menu");
-    if (accountMenu && !accountMenu.hidden && !node.closest("#account-menu") && !node.closest("[data-action='open-account']")) closeAccountMenu(false);
+    if (accountMenu && !accountMenu.hidden && !node.closest("#account-menu") && !node.closest("[data-action='open-account']") && !node.closest("dialog")) closeAccountMenu(false);
     var t = node.closest("[data-action]");
     if (!t) return;
     var action = t.getAttribute("data-action");
@@ -5300,7 +5301,11 @@
     } else if (action === "close-account") {
       document.getElementById("account").close();
     } else if (action === "sign-out") {
-      signOutAccount();
+      askConfirm({ kind: "sign-out" });
+    } else if (action === "confirm-no") {
+      closeConfirm();
+    } else if (action === "confirm-yes") {
+      runConfirm();
     } else if (action === "open-agents") {
       openAgents(t);
     } else if (action === "close-agents") {
@@ -5403,7 +5408,7 @@
     } else if (action === "add-owned") {
       openFeedbackSheet("own", id, t);
     } else if (action === "remove-closet") {
-      removeFromCloset(id);
+      askConfirm({ kind: "closet", productId: id });
     } else if (action === "new-tonight") {
       ui.newTonight = !ui.newTonight;
       say(ui.newTonight ? "New tonight selected." : "New tonight cleared.");
@@ -5731,6 +5736,8 @@
       }
     }
     if (e.key === "Escape") {
+      var sureOpen = document.getElementById("sure");
+      if (sureOpen && sureOpen.open) return;
       var openAccountMenu = document.getElementById("account-menu");
       if (openAccountMenu && !openAccountMenu.hidden) {
         e.preventDefault();
@@ -5761,6 +5768,8 @@
         closeAppMenu(true);
       }
     } else if (e.key === "Tab") {
+      var sureTab = document.getElementById("sure");
+      if (sureTab && sureTab.open) return;
       var box = ["zoom", "scan", "mark", "modal", "filters", "drawer"].map(function (id) { return document.getElementById(id); }).filter(function (d) { return d && d.open; })[0];
       if (!box) return;
       var nodes = focusables(box);
@@ -5859,14 +5868,18 @@
     function roster() {
       return [
         { grant_id: "grant-chatgpt", client_id: "https://chatgpt.example/client", name: "ChatGPT", created_at: "2026-11-20T00:00:00.000Z", scopes: ["mcp"] },
-        { grant_id: "grant-claude", client_id: "https://claude.example/client", name: "Claude", created_at: "2026-11-22T00:00:00.000Z", scopes: ["mcp"] }
+        { grant_id: "grant-claude", client_id: "https://claude.example/client", name: "Claude", created_at: "2026-11-22T00:00:00.000Z", scopes: ["mcp"] },
+        { grant_id: "grant-bare", client_id: "https://bare.example/client", name: "Grok Bot", created_at: "2026-11-18T00:00:00.000Z", scopes: ["mcp"] },
+        { grant_id: "grant-named", client_id: "https://named.example/client", name: "Named", created_at: "2026-11-18T00:00:00.000Z", scopes: ["mcp"] }
       ].filter(function (grant) { return revoked.indexOf(grant.grant_id) === -1; });
     }
     function itemsForMode() {
       var items = [
         { id: "pick-chatgpt", source: "bot", recommendation_source: "nightly", url: "https://shop.example/cobalt", title: "Cobalt Tee", brand_name: "Vuori", price: null, image_url: "https://cdn.example/cobalt.jpg", why_picked: "The blue.", created_at: "2026-11-20T00:00:00.000Z", agent_client_id: "https://chatgpt.example/client", agent_name: "ChatGPT" },
         { id: "pick-mine", source: "user", url: "https://shop.example/mine", title: "My Tee", image_url: "https://cdn.example/mine.jpg", created_at: "2026-11-21T00:00:00.000Z", agent_name: "ChatGPT", agent_client_id: "https://chatgpt.example/client" },
-        { id: "pick-old", source: "bot", recommendation_source: "nightly", url: "https://shop.example/old", title: "Old Tee", image_url: null, why_picked: "Older.", created_at: "2026-11-19T00:00:00.000Z" }
+        { id: "pick-old", source: "bot", recommendation_source: "nightly", url: "https://shop.example/old", title: "Old Tee", image_url: null, why_picked: "Older.", created_at: "2026-11-19T00:00:00.000Z" },
+        { id: "pick-bare", source: "bot", url: "https://shop.example/bare", title: "Bare Tee", image_url: null, agent_client_id: "https://bare.example/client", agent_name: "Grok Bot", created_at: "2026-11-18T00:00:00.000Z" },
+        { id: "pick-named", source: "bot", url: "https://shop.example/named", title: "Named Tee", image_url: "https://cdn.example/named.jpg", agent_client_id: null, agent_name: "Named", created_at: "2026-11-18T00:00:00.000Z" }
       ];
       if (mode === "nophoto" || mode === "ready") {
         items.push({
@@ -5916,13 +5929,13 @@
       addedPieces = previousAdded;
       ORDER = previousOrder;
       personName = previousName;
-      ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark", "agents"].forEach(function (id) {
+      ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark", "agents", "sure"].forEach(function (id) {
         var dialog = document.getElementById(id);
         if (dialog && dialog.open) dialog.close();
       });
     }
     try {
-      ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark", "agents"].forEach(function (id) {
+      ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark", "agents", "sure"].forEach(function (id) {
         var dialog = document.getElementById(id);
         if (dialog && dialog.open) dialog.close();
       });
@@ -5945,7 +5958,9 @@
         var text = body ? body.textContent : "";
         var chatgpt = body && body.querySelector("[data-grant='grant-chatgpt']");
         var claude = body && body.querySelector("[data-grant='grant-claude']");
-        check("agents-list", !!chatgpt && !!claude && text.indexOf("ChatGPT") !== -1 && text.indexOf("Claude") !== -1 && chatgpt.textContent.indexOf("Configured") !== -1 && chatgpt.textContent.indexOf("Connected Nov 20, 2026") !== -1 && claude.textContent.indexOf("Needs setup") !== -1 && !!claude.querySelector("[data-action='agent-finish']") && body.querySelectorAll("[data-action='agent-disconnect']").length === 2);
+        var bare = body && body.querySelector("[data-grant='grant-bare']");
+        var named = body && body.querySelector("[data-grant='grant-named']");
+        check("agents-list", !!chatgpt && !!claude && !!bare && !!named && text.indexOf("ChatGPT") !== -1 && text.indexOf("Claude") !== -1 && chatgpt.textContent.indexOf("Configured") !== -1 && chatgpt.textContent.indexOf("Connected Nov 20, 2026") !== -1 && claude.textContent.indexOf("Needs setup") !== -1 && !!claude.querySelector("[data-action='agent-finish']") && bare.textContent.indexOf("Configured") !== -1 && bare.textContent.indexOf("Needs setup") === -1 && !bare.querySelector("[data-action='agent-finish']") && named.textContent.indexOf("Needs setup") !== -1 && !!named.querySelector("[data-action='agent-finish']") && body.querySelectorAll("[data-action='agent-disconnect']").length === 4);
         click("[data-grant='grant-claude'] [data-action='agent-finish']");
         var finish = stepNode();
         check("agents-finish", !!finish && finish.getAttribute("data-step") === "3" && finish.textContent.indexOf("Claude") !== -1 && finish.textContent.indexOf("add_recommendations") !== -1 && finish.textContent.indexOf("is Configured") === -1);
@@ -6032,9 +6047,20 @@
         var menu = document.getElementById("account-menu");
         check("agents-menu-open", !!menu && menu.hidden === false);
         click("#account-menu [data-action='sign-out']");
+        var sure = document.getElementById("sure");
+        var sureYes = document.getElementById("sure-yes");
         menu = document.getElementById("account-menu");
         var accountBtn = document.querySelector("[data-action='open-account']");
-        check("signout-closes-panel", (!menu || menu.hidden === true) && !document.getElementById("account").open && !document.getElementById("agents").open && !!accountBtn && accountBtn.textContent === "Sign in");
+        check("signout-confirm", !!sure && sure.open && sure.textContent.indexOf("Are you sure?") !== -1 && !!sureYes && sureYes.textContent === "Sign out" && getComputedStyle(sureYes).backgroundColor === "rgb(180, 35, 24)" && !!menu && menu.hidden === false && !!accountBtn && accountBtn.textContent !== "Sign in");
+        click("#sure [data-action='confirm-no']");
+        menu = document.getElementById("account-menu");
+        accountBtn = document.querySelector("[data-action='open-account']");
+        check("signout-cancel", !document.getElementById("sure").open && !!menu && menu.hidden === false && !!accountBtn && accountBtn.textContent !== "Sign in");
+        click("#account-menu [data-action='sign-out']");
+        click("#sure [data-action='confirm-yes']");
+        menu = document.getElementById("account-menu");
+        accountBtn = document.querySelector("[data-action='open-account']");
+        check("signout-closes-panel", (!menu || menu.hidden === true) && !document.getElementById("account").open && !document.getElementById("agents").open && !document.getElementById("sure").open && !!accountBtn && accountBtn.textContent === "Sign in");
         click("[data-action='open-account']");
         var email = document.getElementById("account-email");
         email.value = "muse@example.com";
@@ -7317,6 +7343,13 @@
       document.querySelector("#closet-grid [data-product='real-cottonon-bomber'] [data-action='open']").click();
       check("closet-detail", text("#drawer").indexOf("You bought this because") !== -1 && text("#drawer").indexOf("Trusted brand") !== -1 && !!document.querySelector("#drawer [data-action='remove-closet']") && !!document.querySelector("#drawer [data-action='edit-purchase']") && !!document.querySelector("#drawer a[href^='http']") && !!document.querySelector("#drawer img"));
       document.querySelector("#drawer [data-action='remove-closet']").click();
+      var sureRemove = document.getElementById("sure");
+      var sureRemoveYes = document.getElementById("sure-yes");
+      check("closet-remove-ask", !!sureRemove && sureRemove.open && sureRemove.textContent.indexOf("Are you sure?") !== -1 && !!sureRemoveYes && sureRemoveYes.textContent === "Remove" && getComputedStyle(sureRemoveYes).backgroundColor === "rgb(180, 35, 24)" && inCloset("real-cottonon-bomber"));
+      document.querySelector("#sure [data-action='confirm-no']").click();
+      check("closet-remove-cancel", !document.getElementById("sure").open && inCloset("real-cottonon-bomber"));
+      document.querySelector("#drawer [data-action='remove-closet']").click();
+      document.querySelector("#sure [data-action='confirm-yes']").click();
       check("closet-remove", !inCloset("real-cottonon-bomber") && isPurchased("real-cottonon-bomber") && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-cottonon-bomber"; }).length === bomberPurchases && state.feedbackEvents.some(function (ev) { return ev.type === "closet_remove" && ev.product_id === "real-cottonon-bomber"; }) && !document.querySelector("#closet-grid [data-product='real-cottonon-bomber']"));
       go("#store/discover");
       check("purchased-stays-off-rack", !document.querySelector("#grid [data-product='real-cottonon-bomber']") && !state.dismissed["real-cottonon-bomber"]);
@@ -7510,6 +7543,7 @@
       haloCard.querySelector("[data-action='open']").click();
       var haloPurchases = state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }).length;
       document.querySelector("#drawer [data-action='remove-closet']").click();
+      document.querySelector("#sure [data-action='confirm-yes']").click();
       var removedDoc = feedbackDocument();
       check("remove-keeps-purchase", !inCloset("real-halo-tee") && isPurchased("real-halo-tee") && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }).length === haloPurchases && state.manualPurchases.length === 0 && state.purchaseApprovals.length === 0 && state.placements.length === 0 && state.closet.length === 0 && !document.querySelector("#closet-grid [data-product='real-halo-tee']") && removedDoc.events.some(function (ev) { return ev.type === "purchase" && ev.product_id === "real-halo-tee"; }) && removedDoc.events.some(function (ev) { return ev.type === "closet_remove" && ev.product_id === "real-halo-tee" && timeOk.test(ev.timestamp); }));
       go("#store/discover");
@@ -8192,13 +8226,6 @@
     if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
-  var AGENT_APPS = [
-    { id: "grok", name: "Grok Bot", blurb: "Supported. Add Muse as a custom connector.", how: "In Grok, open connector settings and choose add a custom connector." },
-    { id: "claude", name: "Claude", blurb: "Supported on Free and paid plans. Free allows one custom connector.", how: "In Claude, open Settings, then Connectors, and add a custom connector. A free account can add one." },
-    { id: "gemini", name: "Gemini CLI", blurb: "Supported, including the free CLI.", how: "In Gemini CLI, add a custom MCP connector." },
-    { id: "copilot", name: "GitHub Copilot", blurb: "Supported in VS Code, including Copilot Free.", how: "In VS Code, add a custom MCP connector for GitHub Copilot. Copilot Free can add one." },
-    { id: "chatgpt", name: "ChatGPT", blurb: "Supported, including Free. Add Muse as a custom connector.", how: "In ChatGPT, open Settings, then Apps or Connectors, and add a custom connector. Free can add one." }
-  ];
   var AGENT_TEST_PROMPT = "Add one test pick to my Muse rack with add_recommendations. Use one real product page, a title, one https image URL, and a short why. Do not buy anything.";
 
   function pickedByLabel(p) {
@@ -8257,12 +8284,8 @@
   function itemStampedBy(item, grant) {
     if (!item || !grant || item.source === "user") return false;
     var client = oneLine(item.agent_client_id);
-    var name = oneLine(item.agent_name);
     var grantClient = oneLine(grant.client_id);
-    var grantName = oneLine(grant.name);
-    if (client && grantClient) return client === grantClient;
-    if (client) return false;
-    return !!(name && grantName && name === grantName);
+    return !!(client && grantClient && client === grantClient);
   }
 
   function stampedItems(grant, items) {
@@ -8270,7 +8293,7 @@
   }
 
   function grantIsConfigured(grant) {
-    return stampedItems(grant, agentItems).some(itemHasImage);
+    return stampedItems(grant, agentItems).length > 0;
   }
 
   function agentCloseButton() {
@@ -8975,12 +8998,13 @@
 
   var AGENT_SUPPORT_LABEL = "Check if my AI subscription is supported";
   var AGENT_SUPPORT = [
-    "Grok Bot: Supported. Add Muse as a custom connector.",
-    "Claude (claude.ai): Supported on Free and paid plans (Free allows one custom connector).",
-    "Gemini CLI: Supported (free).",
-    "GitHub Copilot in VS Code: Supported, including Copilot Free.",
-    "ChatGPT: Supported, including Free (add Muse as a custom connector)."
+    { id: "grok", name: "Grok Bot", line: "Grok Bot: Supported. Add Muse as a custom connector.", blurb: "Supported. Add Muse as a custom connector.", how: "In Grok, open connector settings and choose add a custom connector." },
+    { id: "claude", name: "Claude", line: "Claude (claude.ai): Supported on Free and paid plans (Free allows one custom connector).", blurb: "Supported on Free and paid plans. Free allows one custom connector.", how: "In Claude, open Settings, then Connectors, and add a custom connector. A free account can add one." },
+    { id: "gemini", name: "Gemini CLI", line: "Gemini CLI: Supported (free).", blurb: "Supported, including the free CLI.", how: "In Gemini CLI, add a custom MCP connector." },
+    { id: "copilot", name: "GitHub Copilot", line: "GitHub Copilot in VS Code: Supported, including Copilot Free.", blurb: "Supported in VS Code, including Copilot Free.", how: "In VS Code, add a custom MCP connector for GitHub Copilot. Copilot Free can add one." },
+    { id: "chatgpt", name: "ChatGPT", line: "ChatGPT: Supported, including Free (add Muse as a custom connector).", blurb: "Supported, including Free. Add Muse as a custom connector.", how: "In ChatGPT, open Settings, then Apps or Connectors, and add a custom connector. Free can add one." }
   ];
+  var AGENT_APPS = AGENT_SUPPORT;
   var AGENT_SUPPORT_NOTE = "Any app that can add a custom MCP connector with sign-in can connect. Checked Nov 2026.";
 
   function homeCard(title, body, kicker) {
@@ -9031,8 +9055,8 @@
     var details = h("details", { id: "agent-support", class: "home-support" });
     details.appendChild(h("summary", { text: AGENT_SUPPORT_LABEL }));
     var list = h("ul", { class: "home-support-list" });
-    AGENT_SUPPORT.forEach(function (line) {
-      list.appendChild(h("li", { text: line }));
+    AGENT_SUPPORT.forEach(function (entry) {
+      list.appendChild(h("li", { text: entry.line }));
     });
     details.appendChild(list);
     details.appendChild(h("p", { class: "home-support-note", text: AGENT_SUPPORT_NOTE }));
@@ -10308,6 +10332,36 @@
     return found ? found[0] : label;
   }
 
+  function askConfirm(next) {
+    ui.confirm = next;
+    var dialog = document.getElementById("sure");
+    var copy = document.getElementById("sure-copy");
+    var yes = document.getElementById("sure-yes");
+    if (!dialog || !copy || !yes || !next) return;
+    if (next.kind === "sign-out") {
+      copy.textContent = "Sign out of Muse on this device?";
+      yes.textContent = "Sign out";
+    } else {
+      copy.textContent = "Remove this piece from your closet?";
+      yes.textContent = "Remove";
+    }
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function closeConfirm() {
+    ui.confirm = null;
+    var dialog = document.getElementById("sure");
+    if (dialog && dialog.open) dialog.close();
+  }
+
+  function runConfirm() {
+    var pending = ui.confirm;
+    closeConfirm();
+    if (!pending) return;
+    if (pending.kind === "sign-out") signOutAccount();
+    else if (pending.kind === "closet" && pending.productId) removeFromCloset(pending.productId);
+  }
+
   function signOutAccount() {
     var api = accountApi();
     if (api) api.signOut();
@@ -10353,7 +10407,7 @@
     if (email) email.value = "";
     if (password) password.value = "";
     clearCode();
-    ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark", "agents"].forEach(function (id) {
+    ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark", "agents", "sure"].forEach(function (id) {
       var dialog = document.getElementById(id);
       if (dialog && dialog.open) dialog.close();
     });
@@ -10362,6 +10416,11 @@
     fillAccount();
     say("Signed out.");
     render();
+    var menuAfter = document.getElementById("account-menu");
+    if (menuAfter) {
+      menuAfter.hidden = true;
+      menuAfter.replaceChildren();
+    }
   }
 
   function submitAddPiece() {
@@ -10549,6 +10608,11 @@
     document.body.addEventListener("change", onChange);
     document.body.addEventListener("submit", onSubmit);
     document.addEventListener("keydown", onKey);
+    var sureDialog = document.getElementById("sure");
+    if (sureDialog) sureDialog.addEventListener("cancel", function (e) {
+      e.preventDefault();
+      closeConfirm();
+    });
     bindDialog(document.getElementById("drawer"), "drawerOpener");
     bindDialog(document.getElementById("zoom"), "zoomOpener");
     bindDialog(document.getElementById("filters"), "filterOpener");
