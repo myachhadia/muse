@@ -136,6 +136,16 @@ class HostedPublishTest(unittest.TestCase):
             self.assertNotIn("Ivory knit", joined)
             self.assertFalse((out / "preview-fixtures.js").exists())
 
+    def test_missing_index_file_fails_the_build_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = pathlib.Path(tmp)
+            (out / "app.js").write_text("ok", encoding="utf-8")
+            html = '<link rel="stylesheet" href="app.css"><script src="app.js"></script><a href="#outlet"></a>'
+            with self.assertRaises(build_hosted.HostedBuildError) as caught:
+                build_hosted.require_published(html, out)
+            self.assertIn("app.css", str(caught.exception))
+            self.assertNotIn("app.js", str(caught.exception))
+
     def test_account_config_rejects_service_role(self):
         os.environ["SUPABASE_URL"] = "https://abc-project.supabase.co"
         os.environ["SUPABASE_ANON_KEY"] = "service_role-secret"
