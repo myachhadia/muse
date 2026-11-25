@@ -1,8 +1,9 @@
 """In-memory stand-in for Supabase Auth and the user-state tables.
 
 The local rack uses this only when SUPABASE_URL and SUPABASE_ANON_KEY are
-unset or still the placeholders. It accepts a non-empty password and then
-discards it. Nothing here stores a password, places an order, or takes payment.
+unset or still the placeholders. It accepts a non-empty password or a 6-digit
+code and then discards both. Nothing here stores a password, a code, places an
+order, or takes payment.
 """
 
 import json
@@ -65,6 +66,8 @@ class FixtureBackend:
     def __init__(self):
         self._lock = threading.Lock()
         self._email_user = {}
+        self._user_email = {}
+        self._meta = {}
         self._tokens = {}
         self._rows = {name: [] for name in TABLES}
 
@@ -73,14 +76,113 @@ class FixtureBackend:
         headers = {str(key).lower(): value for key, value in (headers or {}).items()}
         if path == "/auth/v1/token":
             return self._token(method, query, raw)
+        if path == "/auth/v1/otp":
+            return self._otp(method, raw)
+        if path == "/auth/v1/verify":
+            return self._verify(method, raw)
+        if path == "/auth/v1/user":
+            return self._user_route(method, headers, raw)
         if path.startswith("/rest/v1/"):
             return self._rest(method, path[len("/rest/v1/"):], query, headers, raw)
         return 404, {"message": "not_found"}
+
+    def _otp(self, method, raw):
+        if method != "POST":
+            return 405, {"message": "method"}
+        try:
+            data = _json_object(raw)
+        except ValueError:
+            return 400, {"error_code": "bad_json", "msg": "Could not parse request body as JSON"}
+        email = data.get("email") if isinstance(data.get("email"), str) else ""
+        email = email.strip().lower()
+        if not email:
+            return 400, {"error_code": "empty_email", "msg": "empty"}
+        if "@" not in email or "." not in email.split("@", 1)[1]:
+            return 400, {"error_code": "email_address_invalid", "msg": "invalid"}
+        if email == "limited@example.com":
+            return 429, {"error_code": "over_email_send_rate_limit", "msg": "email rate limit exceeded"}
+        self._pending_email = email
+        return 200, {}
+
+    def _verify(self, method, raw):
+        if method != "POST":
+            return 405, {"message": "method"}
+        try:
+            data = _json_object(raw)
+        except ValueError:
+            return 400, {"error_code": "bad_json", "msg": "Could not parse request body as JSON"}
+        link_type = data.get("type") if isinstance(data.get("type"), str) else ""
+        token_hash = data.get("token_hash") if isinstance(data.get("token_hash"), str) else ""
+        if token_hash:
+            if link_type not in ("email", "signup", "magiclink", "recovery", "invite", "email_change"):
+                return 400, {"error_code": "validation_failed", "msg": "type"}
+            return self._issue("confirmed@example.com")
+        if link_type != "email":
+            return 400, {"error_code": "validation_failed", "msg": "type"}
+        email = data.get("email") if isinstance(data.get("email"), str) else ""
+        email = email.strip().lower()
+        token = data.get("token") if isinstance(data.get("token"), str) else ""
+        if "@" not in email or token == "000000" or len(token) != 6 or not token.isdigit():
+            return 403, {"error_code": "otp_expired", "msg": "Token has expired or is invalid"}
+        return self._issue(email)
+
+    def _user_route(self, method, headers, raw):
+        user = self._user(headers)
+        if not user:
+            return 401, {"message": "not_authenticated", "code": "42501"}
+        email = self._user_email.get(user, "")
+        if method == "GET":
+            return 200, {"id": user, "email": email, "user_metadata": dict(self._meta.get(user, {}))}
+        if method != "PUT":
+            return 405, {"message": "method"}
+        try:
+            data = _json_object(raw).get("data") or {}
+        except ValueError:
+            return 400, {"error_code": "bad_json", "msg": "Could not parse request body as JSON"}
+        if not isinstance(data, dict):
+            return 400, {"message": "body"}
+        with self._lock:
+            meta = self._meta.setdefault(user, {})
+            if isinstance(data.get("first_name"), str):
+                meta["first_name"] = data["first_name"]
+            if isinstance(data.get("last_name"), str):
+                meta["last_name"] = data["last_name"]
+            saved = dict(meta)
+        return 200, {"id": user, "email": email, "user_metadata": saved}
+
+    def _issue(self, email):
+        email = email.strip().lower()
+        with self._lock:
+            user_id = self._email_user.get(email)
+            if not user_id:
+                user_id = str(uuid.uuid4())
+                self._email_user[email] = user_id
+            self._user_email[user_id] = email
+            meta = dict(self._meta.get(user_id, {}))
+            token = "fixture." + user_id
+            self._tokens[token] = user_id
+        return 200, {
+            "access_token": token,
+            "refresh_token": "fixture-refresh." + user_id,
+            "expires_in": 3600,
+            "token_type": "bearer",
+            "user": {"id": user_id, "email": email, "user_metadata": meta},
+        }
 
     def _token(self, method, query, raw):
         if method != "POST":
             return 405, {"message": "method"}
         grant = (parse_qs(query).get("grant_type") or [""])[0]
+        if grant == "pkce":
+            try:
+                data = _json_object(raw)
+            except ValueError:
+                return 400, {"error_code": "bad_json", "msg": "Could not parse request body as JSON"}
+            auth_code = data.get("auth_code") if isinstance(data.get("auth_code"), str) else ""
+            verifier = data.get("code_verifier") if isinstance(data.get("code_verifier"), str) else ""
+            if not auth_code or not verifier:
+                return 400, {"error_code": "link_expired", "msg": "expired"}
+            return self._issue(getattr(self, "_pending_email", "") or "confirmed@example.com")
         if grant != "password":
             return 400, {"message": "unsupported_grant"}
         try:
@@ -89,20 +191,7 @@ class FixtureBackend:
             return 400, {"message": "body"}
         if "@" not in email or not password:
             return 400, {"message": "invalid_grant"}
-        with self._lock:
-            user_id = self._email_user.get(email)
-            if not user_id:
-                user_id = str(uuid.uuid4())
-                self._email_user[email] = user_id
-            token = "fixture." + user_id
-            self._tokens[token] = user_id
-        return 200, {
-            "access_token": token,
-            "refresh_token": "fixture-refresh." + user_id,
-            "expires_in": 3600,
-            "token_type": "bearer",
-            "user": {"id": user_id, "email": email},
-        }
+        return self._issue(email)
 
     def _user(self, headers):
         apikey = headers.get("apikey", "")
@@ -158,6 +247,16 @@ class FixtureBackend:
                 self._rows[table] = [row for row in self._rows[table] if row not in removed]
                 return 200, [_public(row) for row in removed]
         return 405, {"message": "method"}
+
+
+def _json_object(raw):
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("body") from exc
+    if not isinstance(data, dict):
+        raise ValueError("body")
+    return data
 
 
 def _query(query):

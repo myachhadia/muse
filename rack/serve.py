@@ -258,11 +258,18 @@ def make_handler(config_path, rack_dir, assets_dir):
         def do_PATCH(self):
             self._fixture_http()
 
+        def do_PUT(self):
+            path = self.path.split("?", 1)[0]
+            if self._is_account_route(path):
+                self._fixture_http()
+                return
+            self._json(404, {"status": 404})
+
         def do_DELETE(self):
             self._fixture_http()
 
         def _is_account_route(self, path):
-            return path == "/auth/v1/token" or path.startswith("/rest/v1/")
+            return path in ("/auth/v1/token", "/auth/v1/otp", "/auth/v1/verify", "/auth/v1/user") or path.startswith("/rest/v1/")
 
         def _catalog(self):
             public = parse_qs(urlparse(self.path).query).get("public", [""])[0] == "1"

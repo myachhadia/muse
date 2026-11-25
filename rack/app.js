@@ -85,7 +85,59 @@
     "Never buy anything."
   ].join("\n");
   var SCAN_WEBHOOK_HOSTS = ["api2.cursor.sh"];
-  var accountMode = "sign-in";
+  var accountStep = "email";
+  var accountEmail = "";
+  var accountBusy = false;
+  var resendReadyAt = 0;
+  var resendTimer = 0;
+
+  function emailAuthMode() {
+    return window.MUSE_EMAIL_AUTH_MODE === "code" ? "code" : "link";
+  }
+
+  function mailShortcut(email) {
+    var domain = String(email || "").split("@")[1] || "";
+    domain = domain.toLowerCase();
+    if (domain === "gmail.com" || domain === "googlemail.com") return { href: "https://mail.google.com/", label: "Open Gmail" };
+    if (domain === "outlook.com" || domain === "hotmail.com" || domain === "live.com" || domain === "msn.com") return { href: "https://outlook.live.com/mail/0/", label: "Open Outlook" };
+    return null;
+  }
+
+  function paintResend() {
+    var btn = document.getElementById("account-resend");
+    if (!btn || accountStep !== "link") return;
+    var left = Math.ceil((resendReadyAt - Date.now()) / 1000);
+    if (left > 0) {
+      btn.disabled = true;
+      btn.textContent = "Resend in " + left + "s";
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = "Resend";
+    if (resendTimer) {
+      clearInterval(resendTimer);
+      resendTimer = 0;
+    }
+  }
+
+  function startResendCooldown() {
+    resendReadyAt = Date.now() + 60000;
+    paintResend();
+    if (INSTANT || resendTimer) return;
+    resendTimer = setInterval(paintResend, 1000);
+  }
+
+  function rememberPendingEmail(email) {
+    var key = window.MuseAccount && window.MuseAccount.pendingEmailKey;
+    if (!key) return;
+    try { sessionStorage.setItem(key, email || ""); } catch (err) {}
+  }
+
+  function storedPendingEmail() {
+    var key = window.MuseAccount && window.MuseAccount.pendingEmailKey;
+    if (!key) return "";
+    try { return sessionStorage.getItem(key) || ""; } catch (err) { return ""; }
+  }
   var rackLoading = false;
   var peekedSession = null;
   var REASONS = [
@@ -5107,6 +5159,8 @@
     }
     if (!node.closest(".cat-item")) closeCatMenus();
     if (ui.menuOpen && !node.closest("#app-menu") && !node.closest("[data-action='toggle-menu']")) closeAppMenu(false);
+    var accountMenu = document.getElementById("account-menu");
+    if (accountMenu && !accountMenu.hidden && !node.closest("#account-menu") && !node.closest("[data-action='open-account']")) closeAccountMenu(false);
     var t = node.closest("[data-action]");
     if (!t) return;
     var action = t.getAttribute("data-action");
@@ -5217,11 +5271,30 @@
     } else if (action === "export-feedback") {
       exportFeedback();
     } else if (action === "open-account") {
-      closeAppMenu(false);
+      if (!accountSignedIn()) closeAppMenu(false);
       openAccount(t);
-    } else if (action === "create-account") {
-      accountMode = accountMode === "sign-up" ? "sign-in" : "sign-up";
+    } else if (action === "account-change-email") {
+      accountStep = "email";
       fillAccount();
+      var changeEmail = document.getElementById("account-email");
+      if (changeEmail) {
+        changeEmail.value = accountEmail;
+        changeEmail.focus();
+      }
+    } else if (action === "account-resend") {
+      resendEmailCode();
+    } else if (action === "account-use-password") {
+      accountStep = "password";
+      fillAccount();
+      var passwordEmail = document.getElementById("account-email");
+      if (passwordEmail) passwordEmail.value = accountEmail;
+      var passwordInput = document.getElementById("account-password");
+      if (passwordInput) passwordInput.focus();
+    } else if (action === "account-use-code") {
+      accountStep = emailAuthMode() === "code" ? "code" : "link";
+      fillAccount();
+      var firstCode = document.getElementById("account-code-0");
+      if (firstCode && accountStep === "code") firstCode.focus();
     } else if (action === "close-account") {
       document.getElementById("account").close();
     } else if (action === "sign-out") {
@@ -5616,6 +5689,12 @@
       }
     }
     if (e.key === "Escape") {
+      var openAccountMenu = document.getElementById("account-menu");
+      if (openAccountMenu && !openAccountMenu.hidden) {
+        e.preventDefault();
+        closeAccountMenu(true);
+        return;
+      }
       var zoom = document.getElementById("zoom");
       if (zoom && zoom.open) {
         e.preventDefault();
@@ -5789,12 +5868,12 @@
       var landing = document.getElementById("landing");
       check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent.indexOf("picked by your agent") !== -1 && landing.textContent.indexOf("never in Muse") !== -1 && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && !landing.querySelector("img") && !!document.getElementById("how-it-works") && document.querySelectorAll("#landing .home-card").length === 4 && document.querySelectorAll("#landing .home-step").length === 3);
       document.querySelector("#landing [data-action='get-started']").click();
-      check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Create account");
+      check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account" && document.getElementById("account-password-row").hidden && document.getElementById("account-name-row").hidden && !document.getElementById("account-create"));
       document.getElementById("account").close();
       document.querySelector(".home-bar [data-action='open-account']").click();
-      check("landing-sign-in", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in");
+      check("landing-sign-in", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account");
       document.getElementById("account").close();
-      accountMode = "sign-in";
+      accountStep = "email";
       window.__museSessionApi = {
         mode: "fixture",
         session: function () { return { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
@@ -6042,45 +6121,94 @@
       state.styleReadsAvailable = false;
       state.learningBatch = null;
       var previousApi = window.__museSessionApi;
-      var signedUp = null;
+      var requestedCode = "";
+      var savedName = null;
+      window.MUSE_EMAIL_AUTH_MODE = "code";
       window.__museSessionApi = {
         mode: "supabase",
         session: function () { return null; },
-        signUp: function (email, password, firstName) {
-          signedUp = { email: email, firstName: firstName };
-          return Promise.resolve({ confirmationRequired: true, message: "Check your email to confirm, then sign in here" });
+        requestEmailCode: function (email) {
+          requestedCode = email;
+          return { then: function (ok) { if (ok) ok({ email: email }); } };
+        },
+        verifyEmailCode: function () {
+          var err = new Error("otp_expired");
+          err.code = "otp_expired";
+          err.msg = "Token has expired or is invalid";
+          err.status = 403;
+          return { then: function (_ok, fail) { fail(err); } };
         },
         updateFirstName: function (firstName) {
           personName = firstName;
+          savedName = { first: firstName, last: "" };
           return Promise.resolve({ firstName: firstName });
+        },
+        updateAccountName: function (firstName, lastName) {
+          personName = firstName;
+          savedName = { first: firstName, last: lastName || "" };
+          return { then: function () {} };
         }
       };
-      accountMode = "sign-up";
+      accountStep = "email";
       fillAccount();
       var accountDialog = document.getElementById("account");
       if (!accountDialog.open) accountDialog.showModal();
       var guestForm = document.getElementById("account-form").getBoundingClientRect();
       var guestSubmit = document.getElementById("account-submit").getBoundingClientRect();
-      var guestCreate = document.getElementById("account-create").getBoundingClientRect();
       var guestInput = getComputedStyle(document.getElementById("account-email"));
-      check("account-guest-layout", accountDialog.classList.contains("account-guest") && document.getElementById("account-title").textContent === "Create account" && document.getElementById("account-fixture").hidden && !document.querySelector("#account .account-close").hidden && document.querySelector("#account .account-text-close").hidden && guestInput.borderTopWidth === "1px" && guestInput.width !== "auto" && Math.abs(guestSubmit.width - guestForm.width) <= 2 && Math.abs(guestCreate.width - guestForm.width) <= 2 && document.getElementById("account-name-row").hidden === false);
-      accountMode = "sign-in";
-      fillAccount();
-      check("account-guest-signin", document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-name-row").hidden && document.getElementById("account-submit").textContent === "Continue" && document.getElementById("account-create").textContent === "Create account" && document.getElementById("account").classList.contains("account-guest"));
-      accountMode = "sign-up";
-      fillAccount();
-      document.getElementById("account-name").value = "<b>Mya</b>";
-      document.getElementById("account-email").value = "muse@example.com";
-      document.getElementById("account-password").value = "long-enough-password";
+      check("account-guest-layout", accountDialog.classList.contains("account-guest") && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account" && document.getElementById("account-fixture").hidden && !document.querySelector("#account .account-close").hidden && document.querySelector("#account .account-text-close").hidden && guestInput.borderTopWidth === "1px" && guestInput.width !== "auto" && Math.abs(guestSubmit.width - guestForm.width) <= 2 && document.getElementById("account-name-row").hidden && document.getElementById("account-password-row").hidden && !document.getElementById("account-create"));
+      check("account-guest-signin", document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account" && document.getElementById("account-name-row").hidden && document.getElementById("account-submit").textContent === "Continue" && document.getElementById("account-password-row").hidden && document.getElementById("account-code-row").hidden && document.getElementById("account").classList.contains("account-guest"));
+      document.getElementById("account-email").value = "not-an-email";
       submitAccount();
-      check("signup-name-safe", document.getElementById("account-name-row").hidden === false && document.getElementById("account-error").textContent.indexOf("no HTML") !== -1 && !signedUp);
+      check("account-email-invalid", document.getElementById("account-error").textContent === "Enter a valid email address." && !requestedCode);
+      document.getElementById("account-email").value = "   ";
+      submitAccount();
+      check("account-email-empty", document.getElementById("account-error").textContent === "Enter an email address.");
+      document.getElementById("account-email").value = "muse@example.com";
+      submitAccount();
+      check("account-code-requested", requestedCode === "muse@example.com");
+      accountEmail = "muse@example.com";
+      accountStep = "code";
+      fillAccount();
+      check("account-code-step", document.getElementById("account-title").textContent === "Enter code" && document.getElementById("account-sent").hidden === false && document.getElementById("account-sent").textContent.indexOf("Sent to") !== -1 && document.getElementById("account-sent-email").textContent === "muse@example.com" && document.querySelectorAll(".code-box").length === 6 && document.getElementById("account-change").textContent === "Change" && document.getElementById("account-resend").textContent === "Resend" && document.getElementById("account-resend").hidden === false && document.getElementById("account-password-link").textContent === "Use a password instead" && document.getElementById("account-password-link").hidden === false && document.getElementById("account-name-row").hidden && document.getElementById("account-password-row").hidden);
+      "000000".split("").forEach(function (digit, index) { document.getElementById("account-code-" + index).value = digit; });
+      submitAccount();
+      check("account-wrong-code", document.getElementById("account-error").textContent === "That code is wrong or expired." && document.getElementById("account-error").textContent.indexOf("Token has expired") === -1);
       var authError = document.getElementById("account-error");
       var authStyle = getComputedStyle(authError);
       check("account-error-centered", authError.getAttribute("role") === "alert" && authStyle.textAlign === "center" && Math.abs(parseFloat(authStyle.marginTop) - 16) <= 1 && Math.abs(parseFloat(authStyle.marginBottom) - 16) <= 1 && getComputedStyle(document.getElementById("account-fixture")).textAlign === "center" && getComputedStyle(document.getElementById("account-signed-in")).textAlign === "left" && !document.getElementById("account-subscription") && document.getElementById("account-signout").classList.contains("btn-secondary") && document.querySelector("#account .account-close").getAttribute("aria-label") === "Close");
-      document.getElementById("account-name").value = "Mya";
-      document.getElementById("account-password").value = "long-enough-password";
+      check("account-auth-copy", window.MuseAccount.authMessage({ code: "otp_expired", msg: "Token has expired or is invalid", status: 403 }) === "That code is wrong or expired." && window.MuseAccount.authMessage({ code: "over_email_send_rate_limit", msg: "email rate limit exceeded", status: 429 }) === "Too many emails just now, try again in a few minutes." && window.MuseAccount.authMessage({ code: "link_expired" }) === "That link expired, send a new one." && window.MuseAccount.authMessage({ code: "invalid_credentials", msg: "Invalid login credentials" }) === "Wrong email or password." && window.MuseAccount.authMessage({ code: "empty_email" }) === "Enter an email address." && window.MuseAccount.authMessage({ code: "invalid_email" }) === "Enter a valid email address.");
+      accountStep = "password";
+      fillAccount();
+      check("account-password-step", document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-password-row").hidden === false && document.getElementById("account-code-link").textContent === "Use a code instead" && document.getElementById("account-password-link").hidden && document.getElementById("account-name-row").hidden);
+      window.MUSE_EMAIL_AUTH_MODE = "link";
+      var linkedEmail = "";
+      window.__museSessionApi.requestEmailLink = function (email) {
+        linkedEmail = email;
+        return { then: function (ok) { if (ok) ok({ email: email }); } };
+      };
+      accountStep = "email";
+      accountBusy = false;
+      fillAccount();
+      document.getElementById("account-email").value = "ada@gmail.com";
       submitAccount();
-      check("signup-name", !!signedUp && signedUp.firstName === "Mya" && signedUp.email === "muse@example.com");
+      check("account-link-sent", linkedEmail === "ada@gmail.com" && document.getElementById("account-title").textContent === "Check your email" && document.getElementById("account-sent").textContent.indexOf("sign-in link") !== -1 && document.getElementById("account-sent").textContent.indexOf("ada@gmail.com") !== -1 && document.getElementById("account-code-row").hidden && document.getElementById("account-mail").hidden === false && document.getElementById("account-mail").textContent === "Open Gmail" && document.getElementById("account-resend").textContent.indexOf("Resend") === 0 && document.getElementById("account-password-link").hidden === false);
+      var hashCallback = window.MuseAccount.parseAuthCallback({ pathname: "/", search: "?token_hash=fixture-hash&type=email", hash: "#style" });
+      var accessCallback = window.MuseAccount.parseAuthCallback({ pathname: "/", search: "", hash: "#access_token=fixture-access&refresh_token=fixture-refresh&expires_in=3600&type=magiclink" });
+      var viewCallback = window.MuseAccount.parseAuthCallback({ pathname: "/", search: "", hash: "#discover" });
+      check("auth-callback-strip", !!hashCallback && hashCallback.kind === "token_hash" && hashCallback.href === "/#style" && !!accessCallback && accessCallback.kind === "hash" && accessCallback.href === "/" && accessCallback.accessToken === "fixture-access" && viewCallback == null);
+      accountStep = "setup";
+      window.__museSessionApi.session = function () {
+        return { userId: "11111111-1111-4111-8111-111111111111", email: "muse@example.com", firstName: "" };
+      };
+      fillAccount();
+      document.getElementById("account-name").value = "<b>Mya</b>";
+      submitAccount();
+      check("signup-name-safe", document.getElementById("account-name-row").hidden === false && document.getElementById("account-error").textContent.indexOf("no HTML") !== -1 && !savedName && document.getElementById("account-title").textContent === "You're in!" && document.getElementById("account-lede").textContent === "Finish setting up your account" && document.getElementById("account-setup-email").readOnly && document.getElementById("account-setup-email").value === "muse@example.com");
+      document.getElementById("account-name").value = "Mya";
+      document.getElementById("account-last").value = "";
+      submitAccount();
+      check("signup-name", !!savedName && savedName.first === "Mya" && savedName.last === "");
       window.__museSessionApi.session = function () {
         return { userId: "11111111-1111-4111-8111-111111111111", email: "muse@example.com", firstName: "" };
       };
@@ -6092,7 +6220,8 @@
       check("style-name-saved", text("#style-heading") === "Mya's style" && !document.getElementById("style-name-form"));
       personName = "";
       window.__museSessionApi = previousApi;
-      accountMode = "sign-in";
+      delete window.MUSE_EMAIL_AUTH_MODE;
+      accountStep = "email";
       if (document.getElementById("account").open) document.getElementById("account").close();
       state.styleSummary = styleBefore.summary;
       state.styleReadsAvailable = false;
@@ -7461,7 +7590,9 @@
             signIn: function () { return new Promise(function () {}); },
             listState: function () { return new Promise(function () {}); }
           };
-          accountMode = "sign-in";
+          accountStep = "password";
+          accountEmail = "you@example.com";
+          fillAccount();
           document.getElementById("account").showModal();
           document.getElementById("account-email").value = "you@example.com";
           document.getElementById("account-password").value = "long-enough-password";
@@ -7482,6 +7613,10 @@
           render();
           accountNav = document.querySelector("[data-action='open-account']");
           check("account-initial", accountNav.textContent === "M" && accountNav.getAttribute("aria-label") === "Account" && accountNav.classList.contains("account-nav"));
+          accountNav.click();
+          var accountMenu = document.getElementById("account-menu");
+          check("account-menu", !!accountMenu && !accountMenu.hidden && accountMenu.textContent.indexOf("Mya") !== -1 && accountMenu.textContent.indexOf("you@example.com") !== -1 && !!accountMenu.querySelector("[data-action='sign-out']") && accountMenu.querySelector("[data-action='sign-out']").textContent === "Sign out" && !document.getElementById("account").open);
+          closeAccountMenu(false);
           personName = "";
           render();
           sessionStorage.setItem("muse.account.session.v1", JSON.stringify({ accessToken: "t", refreshToken: "r", userId: "11111111-1111-4111-8111-111111111111", email: "you@example.com", expiresAt: Date.now() + 3600000 }));
@@ -7590,22 +7725,38 @@
     return accountSignedIn() ? "Account" : "Sign in";
   }
 
-  function accountInitial() {
+  function displayFirst() {
     var name = shownFirstName();
+    if (name) return name;
     var session = accountSession();
-    if (!name && session && session.firstName) {
-      var clean = window.MuseAccount && window.MuseAccount.cleanFirstName;
-      name = clean ? clean(session.firstName) : String(session.firstName).replace(/\s+/g, " ").trim();
-    }
+    if (!session || !session.firstName) return "";
+    var clean = window.MuseAccount && window.MuseAccount.cleanFirstName;
+    return clean ? clean(session.firstName) : "";
+  }
+
+  function accountInitial() {
+    var name = displayFirst();
     if (name) return name.slice(0, 1).toUpperCase();
+    var session = accountSession();
     var email = session && session.email ? String(session.email).trim() : "";
     return email ? email.slice(0, 1).toUpperCase() : "";
   }
 
+  function menuName() {
+    var first = displayFirst();
+    var session = accountSession();
+    var last = "";
+    if (session && session.lastName && window.MuseAccount && window.MuseAccount.cleanLastName) last = window.MuseAccount.cleanLastName(session.lastName);
+    if (first && last) return first + " " + last;
+    return first;
+  }
+
   function accountNavButton() {
+    var wrap = h("div", { class: "account-anchor" });
     var btn = h("button", { type: "button", "data-action": "open-account" });
     paintAccountButton(btn);
-    return btn;
+    wrap.append(btn, h("div", { id: "account-menu", class: "account-menu", hidden: true, role: "menu" }));
+    return wrap;
   }
 
   function paintAccountButton(btn) {
@@ -7614,11 +7765,52 @@
       btn.className = "texty";
       btn.textContent = "Sign in";
       btn.removeAttribute("aria-label");
+      btn.removeAttribute("aria-haspopup");
+      btn.removeAttribute("aria-controls");
+      btn.removeAttribute("aria-expanded");
       return;
     }
     btn.className = "account-nav";
     btn.textContent = accountInitial();
     btn.setAttribute("aria-label", "Account");
+    btn.setAttribute("aria-haspopup", "menu");
+    btn.setAttribute("aria-controls", "account-menu");
+    if (!btn.hasAttribute("aria-expanded")) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function closeAccountMenu(focusButton) {
+    var menu = document.getElementById("account-menu");
+    if (menu) menu.hidden = true;
+    var btn = document.querySelector("[data-action='open-account']");
+    if (btn && accountSignedIn()) btn.setAttribute("aria-expanded", "false");
+    if (focusButton && btn) btn.focus();
+  }
+
+  function fillAccountMenu() {
+    var menu = document.getElementById("account-menu");
+    if (!menu) return;
+    var session = accountSession();
+    var email = session && session.email ? String(session.email) : "";
+    var name = menuName();
+    menu.replaceChildren();
+    var head = h("div", { class: "account-menu-person" });
+    head.appendChild(h("span", { class: "account-initial", text: accountInitial() }));
+    var copy = h("div", {});
+    if (name) copy.appendChild(h("p", { class: "account-menu-name", text: name }));
+    copy.appendChild(h("p", { class: "account-menu-email", text: email }));
+    head.appendChild(copy);
+    menu.appendChild(head);
+    menu.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "sign-out", role: "menuitem", text: "Sign out" }));
+  }
+
+  function toggleAccountMenu() {
+    var menu = document.getElementById("account-menu");
+    if (!menu) return;
+    var open = menu.hidden;
+    if (open) fillAccountMenu();
+    menu.hidden = !open;
+    var btn = document.querySelector("[data-action='open-account']");
+    if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
   }
 
   function readStoredSession() {
@@ -7883,7 +8075,7 @@
     if (signedIn() || peekedSession) {
       utils.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "discover", text: "Your rack" }));
     }
-    utils.appendChild(h("button", { type: "button", class: "texty", "data-action": "open-account", text: "Sign in" }));
+    utils.appendChild(accountNavButton());
     bar.appendChild(utils);
     sticky.appendChild(bar);
     var shell = h("div", { class: "retail" });
@@ -8551,76 +8743,196 @@
     render();
   }
 
+  function codeBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll("#account .code-box"));
+  }
+
+  function readCode() {
+    return codeBoxes().map(function (box) { return (box.value || "").replace(/\D/g, ""); }).join("");
+  }
+
+  function clearCode() {
+    codeBoxes().forEach(function (box) { box.value = ""; });
+  }
+
+  function fillCodeDigits(text, start) {
+    var boxes = codeBoxes();
+    var digits = String(text || "").replace(/\D/g, "");
+    var index = start || 0;
+    boxes.forEach(function (box, boxIndex) {
+      if (boxIndex < index) return;
+      box.value = digits.charAt(boxIndex - index) || "";
+    });
+    var next = boxes[Math.min(boxes.length - 1, index + digits.length)] || boxes[boxes.length - 1];
+    if (next) next.focus();
+  }
+
+  function bindCodeBoxes() {
+    var boxes = codeBoxes();
+    if (!boxes.length || boxes[0].dataset.bound) return;
+    boxes.forEach(function (box, index) {
+      box.dataset.bound = "1";
+      box.addEventListener("input", function () {
+        if (box.dataset.filling === "1") return;
+        var digits = box.value.replace(/\D/g, "");
+        if (digits.length > 1) {
+          box.dataset.filling = "1";
+          fillCodeDigits(digits, index);
+          box.dataset.filling = "";
+        } else {
+          box.value = digits.slice(0, 1);
+          if (box.value && boxes[index + 1]) boxes[index + 1].focus();
+        }
+        if (readCode().length === 6) submitEmailCode();
+      });
+      box.addEventListener("keydown", function (event) {
+        if (event.key === "Backspace" && !box.value && boxes[index - 1]) {
+          boxes[index - 1].value = "";
+          boxes[index - 1].focus();
+        } else if (event.key === "ArrowLeft" && boxes[index - 1]) {
+          boxes[index - 1].focus();
+        } else if (event.key === "ArrowRight" && boxes[index + 1]) {
+          boxes[index + 1].focus();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          submitEmailCode();
+        }
+      });
+      box.addEventListener("paste", function (event) {
+        var text = event.clipboardData && event.clipboardData.getData("text");
+        if (!text) return;
+        event.preventDefault();
+        box.dataset.filling = "1";
+        fillCodeDigits(text, index);
+        box.dataset.filling = "";
+        if (readCode().length === 6) submitEmailCode();
+      });
+    });
+  }
+
+  function setAccountError(message) {
+    var error = document.getElementById("account-error");
+    if (error) error.textContent = message || "";
+  }
+
   function fillAccount() {
     var api = accountApi();
-    var signed = api && api.session();
+    var step = accountStep || "email";
+    if (step !== "email" && step !== "code" && step !== "link" && step !== "password" && step !== "setup") step = "email";
     var fields = document.getElementById("account-fields");
     var submit = document.getElementById("account-submit");
     var signOut = document.getElementById("account-signout");
-    var signedIn = document.getElementById("account-signed-in");
     var person = document.getElementById("account-person");
     var fixture = document.getElementById("account-fixture");
-    var create = document.getElementById("account-create");
     if (!fields) return;
-    fields.hidden = !!signed;
-    submit.hidden = !!signed;
-    signOut.hidden = !signed;
-    if (person) person.hidden = !signed;
+    var setup = step === "setup";
+    var showCode = step === "code";
+    var linkStep = step === "link";
+    var showPassword = step === "password";
+    var showEmail = step === "email";
+    var showSent = showCode || linkStep || showPassword;
+    fields.hidden = false;
+    if (person) person.hidden = true;
+    if (signOut) signOut.hidden = true;
     var accountClose = document.querySelector("#account .account-close");
     var textClose = document.querySelector("#account .account-text-close");
     if (accountClose) accountClose.hidden = false;
     if (textClose) textClose.hidden = true;
     if (fixture) fixture.hidden = true;
     var accountDialog = document.getElementById("account");
-    if (accountDialog) accountDialog.classList.toggle("account-guest", !signed);
-    if (create) {
-      create.hidden = !!signed || !api || api.mode === "fixture";
-      create.textContent = accountMode === "sign-up" ? "Sign in" : "Create account";
+    if (accountDialog) {
+      accountDialog.classList.toggle("account-guest", !setup);
+      accountDialog.classList.toggle("account-setup", setup);
     }
-    document.getElementById("account-error").textContent = "";
+    setAccountError("");
+    var emailRow = document.getElementById("account-email-row");
+    var emailInput = document.getElementById("account-email");
+    var sent = document.getElementById("account-sent");
+    var sentEmail = document.getElementById("account-sent-email");
+    var codeRow = document.getElementById("account-code-row");
+    var passwordRow = document.getElementById("account-password-row");
+    var setupFields = document.getElementById("account-setup-fields");
     var nameRow = document.getElementById("account-name-row");
-    var nameInput = document.getElementById("account-name");
-    var showName = !signed && accountMode === "sign-up" && api && api.mode !== "fixture";
-    if (nameRow) nameRow.hidden = !showName;
-    if (nameInput) nameInput.required = !!showName;
-    document.getElementById("account-email").required = !signed;
-    var password = document.getElementById("account-password");
-    password.required = !signed;
-    password.autocomplete = !signed && accountMode === "sign-up" ? "new-password" : "current-password";
-    if (!password.dataset.capsBound) {
-      password.dataset.capsBound = "1";
-      function paintCaps(event) {
-        var mark = document.getElementById("caps-lock");
-        if (!mark) return;
-        var on = !!(event && event.getModifierState && event.getModifierState("CapsLock"));
-        mark.hidden = !(on && document.activeElement === password);
+    var lastRow = document.getElementById("account-last-row");
+    var lede = document.getElementById("account-lede");
+    var resend = document.getElementById("account-resend");
+    var passwordLink = document.getElementById("account-password-link");
+    var codeLink = document.getElementById("account-code-link");
+    if (emailRow) emailRow.hidden = !showEmail;
+    if (emailInput) {
+      emailInput.required = false;
+      if (accountEmail && showSent) emailInput.value = accountEmail;
+    }
+    if (sent) sent.hidden = !showSent;
+    if (sentEmail) sentEmail.textContent = accountEmail;
+    var sentLead = document.getElementById("account-sent-lead");
+    if (sentLead) sentLead.textContent = linkStep ? "We sent a sign-in link to" : "Sent to";
+    if (codeRow) codeRow.hidden = !showCode;
+    if (passwordRow) passwordRow.hidden = !showPassword;
+    if (setupFields) setupFields.hidden = !setup;
+    if (nameRow) nameRow.hidden = !setup;
+    if (lastRow) lastRow.hidden = !setup;
+    if (lede) {
+      lede.hidden = showCode || linkStep || showPassword;
+      lede.textContent = setup ? "Finish setting up your account" : "Sign in or create an account";
+    }
+    if (resend) {
+      resend.hidden = !(showCode || linkStep);
+      if (showCode) {
+        resend.disabled = false;
+        resend.textContent = "Resend";
       }
-      password.addEventListener("keydown", paintCaps);
-      password.addEventListener("keyup", paintCaps);
-      password.addEventListener("focus", paintCaps);
-      password.addEventListener("blur", function () {
-        var mark = document.getElementById("caps-lock");
-        if (mark) mark.hidden = true;
-      });
     }
-    if (signed) {
-      document.getElementById("account-title").textContent = "Account";
-      if (submit) submit.textContent = "Continue";
-      var emailText = signed.email || "";
-      signedIn.textContent = emailText;
-      var initial = document.getElementById("account-initial");
-      if (initial) initial.textContent = emailText ? emailText.slice(0, 1).toUpperCase() : "";
-    } else if (api && api.mode === "fixture") {
-      accountMode = "sign-in";
-      document.getElementById("account-title").textContent = "Sign in";
-      if (submit) submit.textContent = "Continue";
-    } else if (accountMode === "sign-up") {
-      document.getElementById("account-title").textContent = "Create account";
-      if (submit) submit.textContent = "Create account";
-    } else {
-      document.getElementById("account-title").textContent = "Sign in";
-      if (submit) submit.textContent = "Continue";
+    if (passwordLink) passwordLink.hidden = !(showCode || linkStep);
+    if (codeLink) {
+      codeLink.hidden = !showPassword;
+      codeLink.textContent = emailAuthMode() === "code" ? "Use a code instead" : "Use a link instead";
     }
+    var mail = document.getElementById("account-mail");
+    if (mail) {
+      var shortcut = linkStep ? mailShortcut(accountEmail) : null;
+      mail.hidden = !shortcut;
+      if (shortcut) {
+        mail.href = shortcut.href;
+        mail.textContent = shortcut.label;
+      }
+    }
+    if (submit) {
+      submit.hidden = showCode || linkStep;
+      submit.textContent = setup ? "Save" : (showPassword ? "Sign in" : "Continue");
+    }
+    var password = document.getElementById("account-password");
+    if (password) {
+      password.required = false;
+      password.autocomplete = "current-password";
+      if (!password.dataset.capsBound) {
+        password.dataset.capsBound = "1";
+        function paintCaps(event) {
+          var mark = document.getElementById("caps-lock");
+          if (!mark) return;
+          var on = !!(event && event.getModifierState && event.getModifierState("CapsLock"));
+          mark.hidden = !(on && document.activeElement === password);
+        }
+        password.addEventListener("keydown", paintCaps);
+        password.addEventListener("keyup", paintCaps);
+        password.addEventListener("focus", paintCaps);
+        password.addEventListener("blur", function () {
+          var mark = document.getElementById("caps-lock");
+          if (mark) mark.hidden = true;
+        });
+      }
+    }
+    var title = document.getElementById("account-title");
+    if (title) title.textContent = showCode ? "Enter code" : (linkStep ? "Check your email" : (setup ? "You're in!" : "Sign in"));
+    var setupEmail = document.getElementById("account-setup-email");
+    if (setupEmail) {
+      var session = api && api.session ? api.session() : null;
+      setupEmail.value = (session && session.email) || accountEmail || "";
+    }
+    var signedIn = document.getElementById("account-signed-in");
+    if (signedIn && api && api.session && api.session()) signedIn.textContent = api.session().email || "";
+    if (linkStep) paintResend();
+    bindCodeBoxes();
     fillScanLink();
   }
 
@@ -8747,21 +9059,32 @@
   }
 
   function openAccount(opener) {
-    if (rackLoading && !signedIn()) return;
+    if (accountSignedIn()) {
+      toggleAccountMenu();
+      return;
+    }
+    if (rackLoading) return;
     ui.accountOpener = opener || null;
-    accountMode = "sign-in";
+    accountStep = "email";
+    accountBusy = false;
     fillAccount();
     var dialog = document.getElementById("account");
     if (!dialog.open) dialog.showModal();
+    var email = document.getElementById("account-email");
+    if (email) email.focus();
   }
 
   function openSignUp(opener) {
-    if (rackLoading && !signedIn()) return;
-    ui.accountOpener = opener || null;
-    accountMode = "sign-up";
+    openAccount(opener);
+  }
+
+  function openSetup() {
+    accountStep = "setup";
     fillAccount();
     var dialog = document.getElementById("account");
-    if (!dialog.open) dialog.showModal();
+    if (dialog && !dialog.open) dialog.showModal();
+    var name = document.getElementById("account-name");
+    if (name) name.focus();
   }
 
   function fillPieceCategories() {
@@ -8799,64 +9122,208 @@
   }
 
   function submitAccount() {
+    if (accountStep === "setup") return saveAccountSetup();
+    if (accountStep === "code") return submitEmailCode();
+    if (accountStep === "password") return submitPassword();
+    return submitEmail();
+  }
+
+  function submitEmail() {
     var api = accountApi();
-    var error = document.getElementById("account-error");
-    if (!api) {
-      error.textContent = "Sign-in is not available on this page.";
+    var linkMode = emailAuthMode() !== "code";
+    var send = linkMode ? (api && api.requestEmailLink) : (api && api.requestEmailCode);
+    if (!api || !send) {
+      setAccountError("Sign-in is not available on this page.");
       return;
     }
-    var email = document.getElementById("account-email").value;
-    var password = document.getElementById("account-password").value;
-    var creating = accountMode === "sign-up";
-    var name = document.getElementById("account-name") ? document.getElementById("account-name").value : "";
-    if (creating) {
-      var cleaned = window.MuseAccount && window.MuseAccount.cleanFirstName ? window.MuseAccount.cleanFirstName(name) : "";
-      if (!cleaned) {
-        error.textContent = "Enter a first name, up to 40 characters, with no HTML.";
-        return;
-      }
-      name = cleaned;
+    if (accountBusy) return;
+    var raw = document.getElementById("account-email").value;
+    if (!String(raw || "").trim()) {
+      setAccountError("Enter an email address.");
+      return;
     }
-    document.getElementById("account-password").value = "";
-    var accountDialog = document.getElementById("account");
-    if (!creating) {
-      if (accountDialog && accountDialog.open) accountDialog.close();
-      rackLoading = true;
-      render();
+    var address = window.MuseAccount && window.MuseAccount.cleanEmail ? window.MuseAccount.cleanEmail(raw) : "";
+    if (!address) {
+      setAccountError("Enter a valid email address.");
+      return;
     }
-    var pending = creating ? api.signUp(email, password, name) : api.signIn(email, password);
-    pending.then(function (result) {
-      if (creating && result && result.confirmationRequired) {
-        rackLoading = false;
-        accountMode = "sign-in";
+    accountEmail = address;
+    rememberPendingEmail(address);
+    accountBusy = true;
+    setAccountError("");
+    send.call(api, address).then(function () {
+      accountBusy = false;
+      if (linkMode) {
+        accountStep = "link";
+        startResendCooldown();
         fillAccount();
-        if (accountDialog && !accountDialog.open) accountDialog.showModal();
-        error.textContent = result.message;
-        render();
+        say("Sign-in link sent.");
         return;
       }
-      accountMode = "sign-in";
-      personName = (api.session() && api.session().firstName) || "";
-      peekedSession = null;
+      accountStep = "code";
+      clearCode();
       fillAccount();
-      if (accountDialog && accountDialog.open) accountDialog.close();
-      rackLoading = true;
-      render();
-      say("Signed in.");
-      return api.listState().then(function (snapshot) {
-        applyAccountSnapshot(snapshot);
-      }, function () {
-        rackLoading = false;
-        render();
-        if (accountDialog && !accountDialog.open) accountDialog.showModal();
-        error.textContent = "Signed in, but couldn't load your rack.";
-      });
-    }).catch(function (err) {
+      var first = document.getElementById("account-code-0");
+      if (first) first.focus();
+      say("Code sent.");
+    }, function (err) {
+      accountBusy = false;
+      setAccountError(accountFailureText(err, false));
+    });
+  }
+
+  function resendEmailCode() {
+    var api = accountApi();
+    var linkMode = emailAuthMode() !== "code";
+    if (linkMode && resendReadyAt > Date.now()) return;
+    var send = linkMode ? (api && api.requestEmailLink) : (api && api.requestEmailCode);
+    if (!api || !send || !accountEmail || accountBusy) return;
+    accountBusy = true;
+    setAccountError("");
+    send.call(api, accountEmail).then(function () {
+      accountBusy = false;
+      if (linkMode) {
+        startResendCooldown();
+        say("Sent again.");
+        return;
+      }
+      clearCode();
+      say("Sent again.");
+      var first = document.getElementById("account-code-0");
+      if (first) first.focus();
+    }, function (err) {
+      accountBusy = false;
+      setAccountError(accountFailureText(err, false));
+    });
+  }
+
+  function submitEmailCode() {
+    var api = accountApi();
+    if (!api || !api.verifyEmailCode) {
+      setAccountError("Sign-in is not available on this page.");
+      return;
+    }
+    if (accountBusy) return;
+    var digits = readCode();
+    if (digits.length !== 6) {
+      setAccountError("Enter the 6-digit code.");
+      return;
+    }
+    accountBusy = true;
+    setAccountError("");
+    api.verifyEmailCode(accountEmail, digits).then(function () {
+      accountBusy = false;
+      clearCode();
+      return afterSignIn();
+    }, function (err) {
+      accountBusy = false;
+      clearCode();
+      setAccountError(accountFailureText(err, false));
+      var first = document.getElementById("account-code-0");
+      if (first) first.focus();
+    });
+  }
+
+  function submitPassword() {
+    var api = accountApi();
+    var error = document.getElementById("account-error");
+    if (!api || !api.signIn) {
+      if (error) error.textContent = "Sign-in is not available on this page.";
+      return;
+    }
+    if (accountBusy) return;
+    var email = (document.getElementById("account-email") && document.getElementById("account-email").value) || accountEmail;
+    var password = document.getElementById("account-password") ? document.getElementById("account-password").value : "";
+    if (document.getElementById("account-password")) document.getElementById("account-password").value = "";
+    if (!String(password || "").length) {
+      if (error) error.textContent = "Enter your password.";
+      return;
+    }
+    accountEmail = String(email || "").trim();
+    accountBusy = true;
+    var accountDialog = document.getElementById("account");
+    if (accountDialog && accountDialog.open) accountDialog.close();
+    rackLoading = true;
+    render();
+    api.signIn(accountEmail, password).then(function () {
+      accountBusy = false;
+      return afterSignIn();
+    }, function (err) {
+      accountBusy = false;
       rackLoading = false;
+      accountStep = "password";
       fillAccount();
-      if (!creating && accountDialog && !accountDialog.open) accountDialog.showModal();
-      error.textContent = accountFailureText(err, creating);
+      var emailInput = document.getElementById("account-email");
+      if (emailInput) emailInput.value = accountEmail;
+      if (accountDialog && !accountDialog.open) accountDialog.showModal();
+      setAccountError(accountFailureText(err, false));
       render();
+    });
+  }
+
+  function saveAccountSetup() {
+    var api = accountApi();
+    var raw = document.getElementById("account-name") ? document.getElementById("account-name").value : "";
+    var rawLast = document.getElementById("account-last") ? document.getElementById("account-last").value : "";
+    var name = window.MuseAccount && window.MuseAccount.cleanFirstName ? window.MuseAccount.cleanFirstName(raw) : "";
+    var last = window.MuseAccount && window.MuseAccount.cleanLastName ? window.MuseAccount.cleanLastName(rawLast) : "";
+    if (!name) {
+      setAccountError("Enter a first name, up to 40 characters, with no HTML.");
+      return;
+    }
+    if (String(rawLast || "").trim() && !last) {
+      setAccountError("Use a last name, up to 40 characters, with no HTML.");
+      return;
+    }
+    if (!api || (!api.updateAccountName && !api.updateFirstName)) {
+      setAccountError("Sign in to save your name.");
+      return;
+    }
+    var pending = api.updateAccountName ? api.updateAccountName(name, last) : api.updateFirstName(name);
+    pending.then(function (saved) {
+      personName = (saved && saved.firstName) || name;
+      accountStep = "email";
+      var dialog = document.getElementById("account");
+      if (dialog && dialog.open) dialog.close();
+      render();
+      say("Saved.");
+    }, function () {
+      setAccountError("That name did not save.");
+    });
+  }
+
+  function afterSignIn() {
+    var api = accountApi();
+    var session = api && api.session ? api.session() : null;
+    personName = (session && session.firstName) || "";
+    peekedSession = null;
+    var needsName = !personName;
+    accountStep = needsName ? "setup" : "email";
+    clearCode();
+    var password = document.getElementById("account-password");
+    if (password) password.value = "";
+    var dialog = document.getElementById("account");
+    if (dialog && dialog.open) dialog.close();
+    rackLoading = true;
+    render();
+    say("Signed in.");
+    if (!api || !api.listState) {
+      rackLoading = false;
+      render();
+      if (needsName) openSetup();
+      return Promise.resolve();
+    }
+    return api.listState().then(function (snapshot) {
+      applyAccountSnapshot(snapshot);
+      if (needsName) openSetup();
+    }, function () {
+      rackLoading = false;
+      render();
+      if (needsName) openSetup();
+      else {
+        if (dialog && !dialog.open) dialog.showModal();
+        setAccountError("Signed in, but couldn't load your rack.");
+      }
     });
   }
 
@@ -8865,7 +9332,15 @@
     var known = err && (
       err.code === "invalid_credentials" ||
       err.code === "email_not_confirmed" ||
+      err.code === "empty_email" ||
+      err.code === "invalid_email" ||
+      err.code === "email_address_invalid" ||
+      err.code === "otp_expired" ||
+      err.code === "otp_disabled" ||
+      err.code === "link_expired" ||
+      err.code === "access_denied" ||
       err.code === "over_email_send_rate_limit" ||
+      err.code === "over_request_rate_limit" ||
       err.code === "user_already_exists" ||
       err.code === "email_exists" ||
       err.code === "weak_password" ||
@@ -8906,12 +9381,15 @@
     feedbackDir = null;
     feedbackWritable = false;
     feedbackAsked = false;
-    accountMode = "sign-in";
+    accountStep = "email";
+    accountEmail = "";
+    accountBusy = false;
     scanLink = { loaded: false, loading: false, connected: false, url: "", editing: false };
     var email = document.getElementById("account-email");
     var password = document.getElementById("account-password");
     if (email) email.value = "";
     if (password) password.value = "";
+    clearCode();
     ["drawer", "zoom", "filters", "modal", "scan", "account", "add-piece", "mark"].forEach(function (id) {
       var dialog = document.getElementById(id);
       if (dialog && dialog.open) dialog.close();
@@ -8980,22 +9458,51 @@
       var api = window.MuseAccount.create(config);
       window.__museSessionApi = api;
       if (document.getElementById("account") && document.getElementById("account").open) fillAccount();
-      if (api.restore()) {
+      var pending = window.__musePendingAuth || null;
+      window.__musePendingAuth = null;
+      var incoming = pending && api.consumeAuthCallback ? api.consumeAuthCallback(pending) : Promise.resolve(api.restore());
+      incoming.then(function (restored) {
+        if (!restored && !(api.session && api.session())) {
+          peekedSession = null;
+          rackLoading = false;
+          render();
+          replayShot();
+          applyLoadedPreview();
+          return;
+        }
         personName = (api.session() && api.session().firstName) || "";
         peekedSession = null;
         rackLoading = true;
         render();
-        return api.listState().then(applyAccountSnapshot, function () {
+        return api.listState().then(function (snapshot) {
+          applyAccountSnapshot(snapshot);
+          if (!personName) openSetup();
+        }, function () {
           rackLoading = false;
           if (!api.session()) signOutAccount();
-          else render();
+          else {
+            render();
+            if (!personName) openSetup();
+          }
         });
-      }
-      peekedSession = null;
-      rackLoading = false;
-      render();
-      replayShot();
-      applyLoadedPreview();
+      }, function (err) {
+        peekedSession = null;
+        rackLoading = false;
+        render();
+        if (pending) {
+          accountStep = "email";
+          var pendingEmail = storedPendingEmail();
+          if (pendingEmail) accountEmail = pendingEmail;
+          fillAccount();
+          var emailInput = document.getElementById("account-email");
+          if (emailInput && pendingEmail) emailInput.value = pendingEmail;
+          var dialog = document.getElementById("account");
+          if (dialog && !dialog.open) dialog.showModal();
+          setAccountError(accountFailureText(err, false));
+        }
+        replayShot();
+        applyLoadedPreview();
+      });
     }).catch(function () {
       replayShot();
       applyLoadedPreview();
@@ -9212,9 +9719,8 @@
         go("#discover");
         render();
         if (kind === "account" || kind === "account-saved") {
-          fillAccount();
-          var dialog = document.getElementById("account");
-          if (dialog && !dialog.open) dialog.showModal();
+          var accountBtn = document.querySelector("[data-action='open-account']");
+          if (accountBtn) accountBtn.click();
         }
       };
       var shot = new URLSearchParams(location.search).get("shot");
@@ -9223,7 +9729,17 @@
     if (INSTANT) runSelfTest();
   }
 
+  function captureAuthCallback() {
+    if (!window.MuseAccount || !window.MuseAccount.parseAuthCallback) return;
+    var pending = window.MuseAccount.parseAuthCallback(window.location);
+    if (!pending) return;
+    window.__musePendingAuth = pending;
+    if (!pending.href) return;
+    try { history.replaceState(history.state, "", pending.href); } catch (err) {}
+  }
+
   function boot() {
+    captureAuthCallback();
     if (isHosted()) {
       try { wipeMuseStore(window.localStorage); } catch (err) {}
     }

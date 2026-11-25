@@ -272,6 +272,50 @@ class AccountRouteTest(unittest.TestCase):
             self.assertEqual(json_signed, 200)
             self.assertTrue(json.loads(json_body.decode("utf-8"))["access_token"].startswith("fixture."))
             self.assertNotIn(secret.encode(), json_body)
+            otp, otp_body, _otp_headers = request(
+                port,
+                "POST",
+                "/auth/v1/otp",
+                body=json.dumps({"email": "otp@example.com", "create_user": True}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "apikey": "fixture-anon"},
+            )
+            self.assertEqual(otp, 200)
+            self.assertNotIn(secret.encode(), otp_body)
+            wrong_code, wrong_body, _wrong_headers = request(
+                port,
+                "POST",
+                "/auth/v1/verify",
+                body=json.dumps({"email": "otp@example.com", "token": "000000", "type": "email"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "apikey": "fixture-anon"},
+            )
+            self.assertEqual(wrong_code, 403)
+            self.assertEqual(json.loads(wrong_body.decode("utf-8"))["error_code"], "otp_expired")
+            self.assertNotIn(b"000000", wrong_body)
+            verified, verified_body, _verified_headers = request(
+                port,
+                "POST",
+                "/auth/v1/verify",
+                body=json.dumps({"email": "otp@example.com", "token": "123456", "type": "email"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "apikey": "fixture-anon"},
+            )
+            self.assertEqual(verified, 200)
+            verified_session = json.loads(verified_body.decode("utf-8"))
+            self.assertTrue(verified_session["access_token"].startswith("fixture."))
+            self.assertNotIn("password", verified_session)
+            self.assertNotIn(b"123456", verified_body)
+            named, named_body, _named_headers = request(
+                port,
+                "PUT",
+                "/auth/v1/user",
+                body=json.dumps({"data": {"first_name": "Mya"}}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "apikey": "fixture-anon",
+                    "authorization": "Bearer " + verified_session["access_token"],
+                },
+            )
+            self.assertEqual(named, 200)
+            self.assertEqual(json.loads(named_body.decode("utf-8"))["user_metadata"]["first_name"], "Mya")
             token = session["access_token"]
             user_headers = {
                 "Content-Type": "application/json",

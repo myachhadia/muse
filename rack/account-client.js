@@ -6,7 +6,7 @@
   var STORAGE_KEY = "muse.account.session.v1";
   var CONFIRM_EMAIL = "Check your email to confirm, then sign in here";
 
-  function cleanFirstName(value) {
+  function cleanName(value) {
     if (typeof value !== "string") return "";
     var text = value.replace(/\s+/g, " ").trim();
     if (!text || text.length > 40) return "";
@@ -14,9 +14,126 @@
     return text;
   }
 
+  function cleanFirstName(value) {
+    return cleanName(value);
+  }
+
+  function cleanLastName(value) {
+    return cleanName(value);
+  }
+
+  function cleanEmail(value) {
+    if (typeof value !== "string") return "";
+    var text = value.trim();
+    if (!text || text.length > 320) return "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return "";
+    return text;
+  }
+
   function firstNameFromUser(user) {
     var meta = user && user.user_metadata;
     return cleanFirstName(meta && meta.first_name);
+  }
+
+  function lastNameFromUser(user) {
+    var meta = user && user.user_metadata;
+    return cleanLastName(meta && meta.last_name);
+  }
+
+  var AUTH_LINK_TYPES = { email: 1, signup: 1, magiclink: 1, recovery: 1, invite: 1, email_change: 1 };
+
+  function authLinkType(value) {
+    var text = String(value || "").toLowerCase();
+    return AUTH_LINK_TYPES[text] ? text : "";
+  }
+
+  var PENDING_EMAIL_KEY = "muse.account.pending-email.v1";
+  var PKCE_KEY = "muse.account.pkce.v1";
+
+  function cleanAuthHref(loc, flags) {
+    var path = (loc && loc.pathname) || "/";
+    var params = new URLSearchParams(String((loc && loc.search) || "").replace(/^\?/, ""));
+    if (flags && flags.dropToken) {
+      params.delete("token_hash");
+      params.delete("type");
+    }
+    if (flags && flags.dropCode) params.delete("code");
+    if (flags && flags.dropError) {
+      params.delete("error");
+      params.delete("error_code");
+      params.delete("error_description");
+    }
+    var hash = flags && flags.dropHash ? "" : String((loc && loc.hash) || "");
+    var search = params.toString();
+    return path + (search ? "?" + search : "") + hash;
+  }
+
+  function parseAuthCallback(loc) {
+    if (!loc) return null;
+    var hashBody = String(loc.hash || "").replace(/^#/, "");
+    var searchBody = String(loc.search || "").replace(/^\?/, "");
+    var hashParams = new URLSearchParams(hashBody);
+    var searchParams = new URLSearchParams(searchBody);
+    var access = hashParams.get("access_token") || "";
+    var tokenHash = searchParams.get("token_hash") || "";
+    var searchType = authLinkType(searchParams.get("type"));
+    var authCode = searchParams.get("code") || "";
+    var hashError = hashParams.get("error_code") || hashParams.get("error") || "";
+    var queryError = searchParams.get("error_code") || searchParams.get("error") || "";
+    var dropToken = !!(tokenHash && searchType);
+    if (!access && !dropToken && !authCode && !hashError && !queryError) return null;
+    var href = cleanAuthHref(loc, {
+      dropHash: !!access || (!!hashError && !access),
+      dropToken: dropToken,
+      dropCode: !!authCode,
+      dropError: !!(hashError || queryError)
+    });
+    if (access) {
+      return {
+        kind: "hash",
+        accessToken: access,
+        refreshToken: hashParams.get("refresh_token") || "",
+        expiresIn: hashParams.get("expires_in") || "",
+        type: authLinkType(hashParams.get("type")),
+        href: href
+      };
+    }
+    if (dropToken) {
+      return { kind: "token_hash", tokenHash: tokenHash, type: searchType, href: href };
+    }
+    if (authCode && !queryError) return { kind: "code", code: authCode, href: href };
+    return { kind: "error", code: "link_expired", href: href };
+  }
+
+  function base64UrlEncode(bytes) {
+    var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    var out = "";
+    for (var i = 0; i < bytes.length; i += 3) {
+      var b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+      var c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+      var triple = (bytes[i] << 16) | (b << 8) | c;
+      out += alphabet[(triple >> 18) & 63];
+      out += alphabet[(triple >> 12) & 63];
+      out += i + 1 < bytes.length ? alphabet[(triple >> 6) & 63] : "=";
+      out += i + 2 < bytes.length ? alphabet[triple & 63] : "=";
+    }
+    return out.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function randomVerifier() {
+    var bytes = new Uint8Array(32);
+    if (root.crypto && root.crypto.getRandomValues) root.crypto.getRandomValues(bytes);
+    else {
+      for (var i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return base64UrlEncode(bytes);
+  }
+
+  function codeChallenge(verifier) {
+    if (!root.crypto || !root.crypto.subtle || typeof TextEncoder === "undefined") return Promise.resolve("");
+    return root.crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)).then(function (buf) {
+      return base64UrlEncode(new Uint8Array(buf));
+    }, function () { return ""; });
   }
   var REFRESH_SKEW_MS = 60000;
   var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
@@ -253,9 +370,15 @@
     var status = error && error.status;
     if (code === "invalid_credentials") return "Wrong email or password.";
     if (code === "email_not_confirmed") return "Confirm your email first, then sign in.";
-    if (code === "over_email_send_rate_limit" || status === 429) return "Too many sign-up emails right now; try again in an hour.";
+    if (code === "empty_email") return "Enter an email address.";
+    if (code === "invalid_email" || code === "email_address_invalid") return "Enter a valid email address.";
+    if (code === "otp_expired" || code === "otp_disabled") return "That code is wrong or expired.";
+    if (code === "link_expired") return "That link expired, send a new one.";
+    if (code === "access_denied") return "That link expired, send a new one.";
+    if (code === "over_email_send_rate_limit" || code === "over_request_rate_limit" || status === 429 || /email rate limit exceeded/i.test(msg)) return "Too many emails just now, try again in a few minutes.";
     if (code === "user_already_exists" || code === "email_exists") return "That email already has an account; sign in instead.";
     if (code === "weak_password") return msg || "That password is too weak.";
+    if (msg && /token has expired|invalid otp|\botp\b/i.test(msg)) return "That code is wrong or expired.";
     if (msg) return "Supabase refused that. " + msg;
     return "Supabase refused that.";
   }
@@ -390,6 +513,7 @@
       var userId = session.userId;
       var email = session.email;
       var knownName = session.firstName || "";
+      var knownLast = session.lastName || "";
       var started = epoch;
       return fetchImpl(new URL("/auth/v1/token?grant_type=refresh_token", origin()), {
         method: "POST",
@@ -406,7 +530,8 @@
             expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
             userId: userId,
             email: (payload.user && payload.user.email) || email,
-            firstName: firstNameFromUser(payload.user) || knownName
+            firstName: firstNameFromUser(payload.user) || knownName,
+            lastName: lastNameFromUser(payload.user) || knownLast
           });
         });
       });
@@ -625,6 +750,79 @@
       });
     }
 
+    function emailRedirect() {
+      var loc = root.location;
+      if (!loc || (loc.protocol !== "http:" && loc.protocol !== "https:")) return "";
+      if (!loc.origin || loc.origin === "null") return "";
+      return loc.origin + "/";
+    }
+
+    function postEmailOtp(email, extra) {
+      var raw = email == null ? "" : String(email);
+      if (!raw.trim()) return Promise.reject(authFailure({ error_code: "empty_email" }, 0));
+      var address = cleanEmail(raw);
+      if (!address) return Promise.reject(authFailure({ error_code: "invalid_email" }, 0));
+      var url = new URL("/auth/v1/otp", origin());
+      var redirect = emailRedirect();
+      if (redirect) url.searchParams.set("redirect_to", redirect);
+      var body = { email: address, create_user: true };
+      if (extra) Object.keys(extra).forEach(function (key) { body[key] = extra[key]; });
+      return fetchImpl(url, {
+        method: "POST",
+        headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify(body)
+      }).then(function (response) {
+        return readPayload(response).then(function (payload) {
+          if (!response.ok) throw authFailure(payload, response.status);
+          return { email: address };
+        });
+      });
+    }
+
+    function sessionFromPayload(payload, fallbackEmail) {
+      var user = payload && payload.user && payload.user.id ? payload.user : null;
+      if (!payload || !payload.access_token || !user) return null;
+      return {
+        accessToken: payload.access_token,
+        refreshToken: payload.refresh_token || "",
+        expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
+        userId: user.id,
+        email: user.email || fallbackEmail || "",
+        firstName: firstNameFromUser(user),
+        lastName: lastNameFromUser(user)
+      };
+    }
+
+    function publicSession(next) {
+      return { userId: next.userId, email: next.email, expiresAt: next.expiresAt };
+    }
+
+    function storeSession(next) {
+      remember(next);
+      return publicSession(next);
+    }
+
+    function putUser(data) {
+      return ensureSession().then(function () {
+        if (!session || !session.accessToken) return Promise.reject(new Error("signed_out"));
+        return fetchImpl(new URL("/auth/v1/user", origin()), {
+          method: "PUT",
+          headers: {
+            apikey: anonKey,
+            authorization: "Bearer " + session.accessToken,
+            accept: "application/json",
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({ data: data })
+        }).then(function (response) {
+          return readPayload(response).then(function (payload) {
+            if (!response.ok) throw authFailure(payload, response.status);
+            return payload;
+          });
+        });
+      });
+    }
+
     function resolveItem(input) {
       if (input.item_id) return Promise.resolve({ id: input.item_id });
       var fields = itemInput({ url: input.url, title: input.title || "Saved piece", price: null, image_url: null, brand_name: null });
@@ -649,20 +847,115 @@
           body: JSON.stringify({ email: address, password: secret })
         }).then(function (response) {
           return readPayload(response).then(function (payload) {
-            if (!response.ok || !payload || !payload.access_token || !payload.user || !payload.user.id) {
+            var next = sessionFromPayload(payload, address);
+            if (!response.ok || !next) {
               remember(null);
               throw authFailure(payload, response.status);
             }
-            var next = {
-              accessToken: payload.access_token,
-              refreshToken: payload.refresh_token || "",
-              expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
-              userId: payload.user.id,
-              email: payload.user.email || address,
-              firstName: firstNameFromUser(payload.user)
-            };
-            remember(next);
-            return { userId: next.userId, email: next.email, expiresAt: next.expiresAt };
+            return storeSession(next);
+          });
+        });
+      },
+      requestEmailCode: function (email) {
+        return postEmailOtp(email, null);
+      },
+      requestEmailLink: function (email) {
+        var raw = email == null ? "" : String(email);
+        if (!raw.trim()) return Promise.reject(authFailure({ error_code: "empty_email" }, 0));
+        var address = cleanEmail(raw);
+        if (!address) return Promise.reject(authFailure({ error_code: "invalid_email" }, 0));
+        var verifier = randomVerifier();
+        if (storage && storage.setItem) {
+          storage.setItem(PKCE_KEY, verifier);
+          storage.setItem(PENDING_EMAIL_KEY, address);
+        }
+        return codeChallenge(verifier).then(function (challenge) {
+          var extra = challenge ? { code_challenge: challenge, code_challenge_method: "s256" } : null;
+          return postEmailOtp(address, extra);
+        });
+      },
+      verifyEmailCode: function (email, token) {
+        var address = cleanEmail(email == null ? "" : String(email));
+        var code = String(token == null ? "" : token).replace(/\D/g, "");
+        if (!address) return Promise.reject(authFailure({ error_code: "invalid_email" }, 0));
+        if (!/^\d{6}$/.test(code)) return Promise.reject(authFailure({ error_code: "otp_expired" }, 0));
+        return fetchImpl(new URL("/auth/v1/verify", origin()), {
+          method: "POST",
+          headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+          body: JSON.stringify({ email: address, token: code, type: "email" })
+        }).then(function (response) {
+          return readPayload(response).then(function (payload) {
+            var next = sessionFromPayload(payload, address);
+            if (!response.ok || !next) {
+              remember(null);
+              throw authFailure(payload, response.status);
+            }
+            return storeSession(next);
+          });
+        });
+      },
+      consumeAuthCallback: function (pending) {
+        if (!pending) return Promise.resolve(null);
+        if (pending.kind === "error") return Promise.reject(authFailure({ error_code: "link_expired" }, 400));
+        if (pending.kind === "code") {
+          var verifier = storage && storage.getItem ? storage.getItem(PKCE_KEY) : "";
+          if (!verifier) return Promise.reject(authFailure({ error_code: "link_expired" }, 400));
+          return fetchImpl(new URL("/auth/v1/token?grant_type=pkce", origin()), {
+            method: "POST",
+            headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+            body: JSON.stringify({ auth_code: pending.code, code_verifier: verifier })
+          }).then(function (response) {
+            return readPayload(response).then(function (payload) {
+              if (storage && storage.removeItem) storage.removeItem(PKCE_KEY);
+              var next = sessionFromPayload(payload, "");
+              if (!response.ok || !next) {
+                remember(null);
+                throw authFailure(payload, response.status);
+              }
+              return storeSession(next);
+            });
+          });
+        }
+        if (pending.kind === "token_hash") {
+          return fetchImpl(new URL("/auth/v1/verify", origin()), {
+            method: "POST",
+            headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
+            body: JSON.stringify({ type: pending.type || "email", token_hash: pending.tokenHash })
+          }).then(function (response) {
+            return readPayload(response).then(function (payload) {
+              var next = sessionFromPayload(payload, "");
+              if (!response.ok || !next) {
+                remember(null);
+                throw authFailure(payload, response.status);
+              }
+              return storeSession(next);
+            });
+          });
+        }
+        if (pending.kind !== "hash" || !pending.accessToken) return Promise.resolve(null);
+        return fetchImpl(new URL("/auth/v1/user", origin()), {
+          method: "GET",
+          headers: {
+            apikey: anonKey,
+            authorization: "Bearer " + pending.accessToken,
+            accept: "application/json"
+          }
+        }).then(function (response) {
+          return readPayload(response).then(function (payload) {
+            var user = payload && payload.id ? payload : (payload && payload.user);
+            if (!response.ok || !user || !user.id) {
+              remember(null);
+              throw authFailure(payload, response.status);
+            }
+            return storeSession({
+              accessToken: pending.accessToken,
+              refreshToken: pending.refreshToken || "",
+              expiresAt: Date.now() + (Number(pending.expiresIn) || 3600) * 1000,
+              userId: user.id,
+              email: user.email || "",
+              firstName: firstNameFromUser(user),
+              lastName: lastNameFromUser(user)
+            });
           });
         });
       },
@@ -673,10 +966,8 @@
         if (!address || !secret) return Promise.reject(new Error("sign_up"));
         if (!name) return Promise.reject(new Error("first_name"));
         var url = new URL("/auth/v1/signup", origin());
-        var loc = root.location;
-        if (loc && (loc.protocol === "http:" || loc.protocol === "https:") && loc.origin && loc.origin !== "null") {
-          url.searchParams.set("redirect_to", loc.origin + "/");
-        }
+        var redirect = emailRedirect();
+        if (redirect) url.searchParams.set("redirect_to", redirect);
         return fetchImpl(url, {
           method: "POST",
           headers: { apikey: anonKey, accept: "application/json", "content-type": "application/json" },
@@ -686,14 +977,16 @@
             if (!response.ok || !payload || typeof payload !== "object") throw authFailure(payload, response.status);
             var user = payload.user && payload.user.id ? payload.user : null;
             if (payload.access_token && user) {
-              var next = {
+              var next = sessionFromPayload(payload, address) || {
                 accessToken: payload.access_token,
                 refreshToken: payload.refresh_token || "",
                 expiresAt: Date.now() + (Number(payload.expires_in) || 3600) * 1000,
                 userId: user.id,
                 email: user.email || address,
-                firstName: firstNameFromUser(user) || name
+                firstName: firstNameFromUser(user) || name,
+                lastName: lastNameFromUser(user)
               };
+              if (!next.firstName) next.firstName = name;
               remember(next);
               return { confirmationRequired: false, userId: next.userId, email: next.email, expiresAt: next.expiresAt };
             }
@@ -710,37 +1003,53 @@
       },
       session: function () {
         if (!session) return null;
-        return { userId: session.userId, email: session.email, expiresAt: session.expiresAt, firstName: cleanFirstName(session.firstName) };
+        return {
+          userId: session.userId,
+          email: session.email,
+          expiresAt: session.expiresAt,
+          firstName: cleanFirstName(session.firstName),
+          lastName: cleanLastName(session.lastName)
+        };
       },
       updateFirstName: function (firstName) {
         var name = cleanFirstName(firstName);
         if (!name) return Promise.reject(new Error("first_name"));
-        return ensureSession().then(function () {
-          if (!session || !session.accessToken) return Promise.reject(new Error("signed_out"));
-          return fetchImpl(new URL("/auth/v1/user", origin()), {
-            method: "PUT",
-            headers: {
-              apikey: anonKey,
-              authorization: "Bearer " + session.accessToken,
-              accept: "application/json",
-              "content-type": "application/json"
-            },
-            body: JSON.stringify({ data: { first_name: name } })
-          }).then(function (response) {
-            return readPayload(response).then(function (payload) {
-              if (!response.ok) throw authFailure(payload, response.status);
-              var saved = firstNameFromUser(payload && payload.user ? payload.user : payload) || name;
-              remember({
-                accessToken: session.accessToken,
-                refreshToken: session.refreshToken,
-                expiresAt: session.expiresAt,
-                userId: session.userId,
-                email: session.email,
-                firstName: saved
-              });
-              return { firstName: saved };
-            });
+        return putUser({ first_name: name }).then(function (payload) {
+          var saved = firstNameFromUser(payload && payload.user ? payload.user : payload) || name;
+          remember({
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            expiresAt: session.expiresAt,
+            userId: session.userId,
+            email: session.email,
+            firstName: saved,
+            lastName: cleanLastName(session.lastName)
           });
+          return { firstName: saved };
+        });
+      },
+      updateAccountName: function (firstName, lastName) {
+        var name = cleanFirstName(firstName);
+        if (!name) return Promise.reject(new Error("first_name"));
+        var rawLast = lastName == null ? "" : String(lastName);
+        var last = cleanLastName(rawLast);
+        if (rawLast.trim() && !last) return Promise.reject(new Error("last_name"));
+        var data = { first_name: name };
+        if (last) data.last_name = last;
+        return putUser(data).then(function (payload) {
+          var user = payload && payload.user ? payload.user : payload;
+          var saved = firstNameFromUser(user) || name;
+          var savedLast = lastNameFromUser(user) || last;
+          remember({
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken,
+            expiresAt: session.expiresAt,
+            userId: session.userId,
+            email: session.email,
+            firstName: saved,
+            lastName: savedLast
+          });
+          return { firstName: saved, lastName: savedLast };
         });
       },
       updateFeedbackReason: function (id, reason) {
@@ -1119,6 +1428,10 @@
     storageKey: STORAGE_KEY,
     confirmEmailMessage: CONFIRM_EMAIL,
     cleanFirstName: cleanFirstName,
+    cleanLastName: cleanLastName,
+    cleanEmail: cleanEmail,
+    parseAuthCallback: parseAuthCallback,
+    pendingEmailKey: PENDING_EMAIL_KEY,
     authMessage: authMessage
   };
 });

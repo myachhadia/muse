@@ -49,28 +49,50 @@
 </dialog>
 <dialog id="scan" aria-labelledby="scan-title"><div id="scan-body"></div></dialog>
 <dialog id="account" aria-labelledby="account-title">
-  <form id="account-form">
+  <form id="account-form" novalidate>
     <button type="button" class="icon-btn account-close" data-action="close-account" aria-label="Close" hidden>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"></path></svg>
     </button>
     <h2 id="account-title">Sign in</h2>
-    <p id="account-fixture" class="meta account-status" hidden>Local fixture on this machine. The password is discarded and nothing is stored. This is not Supabase.</p>
+    <p id="account-lede" class="account-lede">Sign in or create an account</p>
+    <p id="account-fixture" class="meta account-status" hidden>Local fixture on this machine. The code and password are discarded and nothing is stored. This is not Supabase.</p>
     <div id="account-fields">
-      <div class="form-row" id="account-name-row" hidden>
-        <label for="account-name">First name</label>
-        <input id="account-name" type="text" autocomplete="given-name" maxlength="40">
-      </div>
-      <div class="form-row">
+      <div class="form-row" id="account-email-row">
         <label for="account-email">Email</label>
-        <input id="account-email" type="email" autocomplete="username" required>
+        <input id="account-email" type="email" autocomplete="email" inputmode="email">
       </div>
-      <div class="form-row">
+      <p id="account-sent" class="account-sent" hidden><span class="account-sent-copy"><span id="account-sent-lead">Sent to</span> <span id="account-sent-email"></span></span><button type="button" class="account-change" id="account-change" data-action="account-change-email">Change</button></p>
+      <div id="account-code-row" hidden>
+        <div class="code-boxes" role="group" aria-label="6-digit code">
+          <input id="account-code-0" class="code-box" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Digit 1">
+          <input id="account-code-1" class="code-box" type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 2">
+          <input id="account-code-2" class="code-box" type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 3">
+          <input id="account-code-3" class="code-box" type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 4">
+          <input id="account-code-4" class="code-box" type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 5">
+          <input id="account-code-5" class="code-box" type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Digit 6">
+        </div>
+      </div>
+      <div class="form-row" id="account-password-row" hidden>
         <label for="account-password">Password</label>
         <div class="password-field">
-          <input id="account-password" type="password" autocomplete="current-password" required>
+          <input id="account-password" type="password" autocomplete="current-password">
           <span id="caps-lock" class="caps-lock" hidden aria-label="Caps lock is on">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5 3.5 7.5H6v6h4v-6h2.5L8 2.5Z"></path></svg>
           </span>
+        </div>
+      </div>
+      <div id="account-setup-fields" hidden>
+        <div class="form-row">
+          <label for="account-setup-email">Email</label>
+          <input id="account-setup-email" type="email" readonly tabindex="-1">
+        </div>
+        <div class="form-row" id="account-name-row" hidden>
+          <label for="account-name">First name</label>
+          <input id="account-name" type="text" autocomplete="given-name" maxlength="40">
+        </div>
+        <div class="form-row" id="account-last-row" hidden>
+          <label for="account-last">Last name</label>
+          <input id="account-last" type="text" autocomplete="family-name" maxlength="40" placeholder="Optional">
         </div>
       </div>
     </div>
@@ -84,9 +106,12 @@
     <p id="account-error" class="meta account-status" role="alert"></p>
     <div class="stack">
       <button type="submit" class="btn-primary" id="account-submit">Continue</button>
-      <button type="button" class="texty" id="account-create" data-action="create-account">Create account</button>
+      <a id="account-mail" class="btn-secondary" hidden target="_blank" rel="noopener noreferrer"></a>
+      <button type="button" class="texty" id="account-resend" data-action="account-resend" hidden>Resend</button>
+      <button type="button" class="texty" id="account-password-link" data-action="account-use-password" hidden>Use a password instead</button>
+      <button type="button" class="texty" id="account-code-link" data-action="account-use-code" hidden>Use a code instead</button>
       <button type="button" class="btn-secondary" id="account-signout" data-action="sign-out" hidden>Sign out</button>
-      <button type="button" class="texty account-text-close" data-action="close-account">Close</button>
+      <button type="button" class="texty account-text-close" data-action="close-account" hidden>Close</button>
     </div>
   </form>
 </dialog>

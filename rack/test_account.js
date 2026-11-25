@@ -462,7 +462,7 @@ test("GoTrue errors keep a code and a plain message", async () => {
   const cases = [
     [{ error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400, "Wrong email or password."],
     [{ error_code: "email_not_confirmed", msg: "Email not confirmed" }, 400, "Confirm your email first, then sign in."],
-    [{ error_code: "over_email_send_rate_limit", msg: "rate" }, 429, "Too many sign-up emails right now; try again in an hour."],
+    [{ error_code: "over_email_send_rate_limit", msg: "rate" }, 429, "Too many emails just now, try again in a few minutes."],
     [{ error_code: "user_already_exists", msg: "already" }, 422, "That email already has an account; sign in instead."],
     [{ error_code: "weak_password", msg: "Password should be at least 6 characters." }, 422, "Password should be at least 6 characters."],
     [{ error_code: "bad_json", msg: "Could not parse request body as JSON" }, 400, "Supabase refused that. Could not parse request body as JSON"],
@@ -488,7 +488,9 @@ test("GoTrue errors keep a code and a plain message", async () => {
     assert.equal(account.authMessage(error), message);
     assert.equal(api.session(), null);
   }
-  assert.equal(account.authMessage({ code: "", msg: "", status: 429 }), "Too many sign-up emails right now; try again in an hour.");
+  assert.equal(account.authMessage({ code: "", msg: "", status: 429 }), "Too many emails just now, try again in a few minutes.");
+  assert.equal(account.authMessage({ code: "", msg: "email rate limit exceeded", status: 400 }), "Too many emails just now, try again in a few minutes.");
+  assert.equal(account.authMessage({ code: "link_expired", msg: "Email link is invalid or has expired" }), "That link expired, send a new one.");
   assert.equal(account.authMessage({ code: "weak_password", msg: "" }), "That password is too weak.");
 });
 
@@ -994,4 +996,301 @@ test("scan webhook sends the key to the worker once and listState reads the pend
   assert.equal(state.scan_request.requested_at, "2026-11-23T05:00:00.000Z");
   assert.equal(state.scan_request.note, "A blue knit");
   assert.equal(JSON.stringify(state).includes(SENDER), false);
+});
+
+test("email code request posts create_user and does not open a session", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const previous = globalThis.location;
+  globalThis.location = { protocol: "https:", origin: "https://muse.example" };
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      calls.push({ url: String(url), method: init.method, body: init.body, headers: init.headers });
+      return jsonResponse(200, {});
+    },
+    storage,
+  });
+  try {
+    await assert.rejects(() => api.requestEmailCode("   "), (error) => {
+      assert.equal(account.authMessage(error), "Enter an email address.");
+      return true;
+    });
+    await assert.rejects(() => api.requestEmailCode("not-an-email"), (error) => {
+      assert.equal(account.authMessage(error), "Enter a valid email address.");
+      return true;
+    });
+    const sent = await api.requestEmailCode("  muse@example.com ");
+    assert.equal(sent.email, "muse@example.com");
+    assert.equal(api.session(), null);
+    assert.equal(storage.getItem(account.storageKey), null);
+    assert.equal(calls.length, 1);
+    const target = new URL(calls[0].url);
+    assert.equal(target.pathname, "/auth/v1/otp");
+    assert.equal(target.searchParams.get("redirect_to"), "https://muse.example/");
+    assert.equal(calls[0].method, "POST");
+    assert.equal(calls[0].headers.apikey, "anon-test");
+    assert.deepEqual(JSON.parse(calls[0].body), { email: "muse@example.com", create_user: true });
+  } finally {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+  }
+});
+
+test("a 6-digit code verifies without a first name and stores the session like a password sign-in", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      calls.push({ url: String(url), body: init.body });
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/user") {
+        return jsonResponse(200, {
+          id: "11111111-1111-4111-8111-111111111111",
+          email: "muse@example.com",
+          user_metadata: { first_name: "Mya", last_name: "Chen" },
+        });
+      }
+      const body = JSON.parse(init.body);
+      assert.equal(target.pathname, "/auth/v1/verify");
+      assert.equal(body.type, "email");
+      assert.equal(body.token, "123456");
+      assert.equal(body.email, "muse@example.com");
+      assert.equal(Object.hasOwn(body, "password"), false);
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com", user_metadata: {} },
+      });
+    },
+    storage,
+  });
+  const session = await api.verifyEmailCode("muse@example.com", "123456");
+  assert.equal(session.email, "muse@example.com");
+  assert.equal(Object.hasOwn(session, "password"), false);
+  assert.equal(api.session().firstName, "");
+  assert.equal(api.session().email, "muse@example.com");
+  const stored = storage.getItem(account.storageKey);
+  assert.equal(stored.includes("password"), false);
+  assert.equal(stored.includes("123456"), false);
+  assert.equal(new URL(calls[0].url).pathname, "/auth/v1/verify");
+  const saved = await api.updateAccountName("Mya", "Chen");
+  assert.deepEqual(saved, { firstName: "Mya", lastName: "Chen" });
+  assert.equal(api.session().firstName, "Mya");
+  const put = JSON.parse(calls[1].body);
+  assert.deepEqual(put, { data: { first_name: "Mya", last_name: "Chen" } });
+});
+
+test("a wrong or expired code and a rate limit use a sentence instead of the upstream text", async () => {
+  const cases = [
+    [{ error_code: "otp_expired", msg: "Token has expired or is invalid" }, 403, "That code is wrong or expired."],
+    [{ error_code: "over_email_send_rate_limit", msg: "For security purposes, you can only request this after 60 seconds." }, 429, "Too many emails just now, try again in a few minutes."],
+  ];
+  for (const [payload, status, message] of cases) {
+    const api = account.create({
+      supabaseUrl: "http://fixture.test",
+      anonKey: "anon-test",
+    }, {
+      fetch(url) {
+        const target = new URL(url);
+        if (target.pathname === "/auth/v1/otp") return jsonResponse(status, payload);
+        return jsonResponse(status, payload);
+      },
+      storage: memoryStorage(),
+    });
+    const error = await api.requestEmailCode("muse@example.com").then(() => {
+      throw new Error("expected rejection");
+    }, (err) => err);
+    if (payload.error_code === "otp_expired") {
+      const verify = account.create({
+        supabaseUrl: "http://fixture.test",
+        anonKey: "anon-test",
+      }, { fetch: () => jsonResponse(status, payload), storage: memoryStorage() });
+      const verifyError = await verify.verifyEmailCode("muse@example.com", "000000").then(() => {
+        throw new Error("expected rejection");
+      }, (err) => err);
+      assert.equal(account.authMessage(verifyError), message);
+      assert.equal(account.authMessage(verifyError).startsWith(payload.msg), false);
+      assert.equal(verify.session(), null);
+    }
+    assert.equal(account.authMessage(error), payload.error_code === "otp_expired" ? message : message);
+    assert.equal(account.authMessage(error).indexOf(payload.msg), -1);
+  }
+});
+
+test("a confirm hash and a token_hash are exchanged, stored, and stripped from the url", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      calls.push({ url: String(url), method: init && init.method, body: init && init.body, authorization: init.headers.authorization });
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/verify") {
+        assert.deepEqual(JSON.parse(init.body), { type: "magiclink", token_hash: "hash-token" });
+        return jsonResponse(200, {
+          access_token: "access-token-value",
+          refresh_token: "refresh-token-value",
+          expires_in: 3600,
+          user: {
+            id: "11111111-1111-4111-8111-111111111111",
+            email: "muse@example.com",
+            user_metadata: { first_name: "Mya" },
+          },
+        });
+      }
+      assert.equal(target.pathname, "/auth/v1/user");
+      assert.equal(init.headers.authorization, "Bearer access-token-value");
+      return jsonResponse(200, {
+        id: "11111111-1111-4111-8111-111111111111",
+        email: "muse@example.com",
+        user_metadata: { first_name: "Mya" },
+      });
+    },
+    storage,
+  });
+  const query = account.parseAuthCallback({
+    pathname: "/",
+    search: "?token_hash=hash-token&type=magiclink&shot=rack",
+    hash: "#discover",
+  });
+  assert.equal(query.kind, "token_hash");
+  assert.equal(query.href, "/?shot=rack#discover");
+  assert.equal(query.href.includes("token_hash"), false);
+  const session = await api.consumeAuthCallback(query);
+  assert.equal(session.email, "muse@example.com");
+  assert.equal(api.session().firstName, "Mya");
+  assert.equal(storage.getItem(account.storageKey).includes("password"), false);
+
+  const hash = account.parseAuthCallback({
+    pathname: "/",
+    search: "?kept=1",
+    hash: "#access_token=access-token-value&refresh_token=refresh-token-value&expires_in=3600&token_type=bearer&type=magiclink",
+  });
+  assert.equal(hash.kind, "hash");
+  assert.equal(hash.href, "/?kept=1");
+  assert.equal(hash.href.includes("access_token"), false);
+  assert.equal(account.parseAuthCallback({ pathname: "/", search: "", hash: "#style" }), null);
+  const hashed = await api.consumeAuthCallback(hash);
+  assert.equal(hashed.email, "muse@example.com");
+  assert.equal(calls.filter((call) => call.url.includes("/auth/v1/user")).length, 1);
+});
+
+test("link mode asks for a sign-in link with create_user and the app redirect", async () => {
+  const storage = memoryStorage();
+  const calls = [];
+  const previous = globalThis.location;
+  globalThis.location = { protocol: "https:", origin: "https://muse.example" };
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      calls.push({ url: String(url), body: init.body });
+      return jsonResponse(200, {});
+    },
+    storage,
+  });
+  try {
+    const sent = await api.requestEmailLink(" ada@gmail.com ");
+    assert.equal(sent.email, "ada@gmail.com");
+    assert.equal(api.session(), null);
+    const target = new URL(calls[0].url);
+    assert.equal(target.pathname, "/auth/v1/otp");
+    assert.equal(target.searchParams.get("redirect_to"), "https://muse.example/");
+    const body = JSON.parse(calls[0].body);
+    assert.equal(body.email, "ada@gmail.com");
+    assert.equal(body.create_user, true);
+    assert.equal(body.code_challenge_method, "s256");
+    assert.equal(typeof body.code_challenge, "string");
+    assert.ok(body.code_challenge.length > 20);
+    assert.notEqual(body.code_challenge, storage.getItem("muse.account.pkce.v1"));
+    assert.equal(storage.getItem(account.pendingEmailKey), "ada@gmail.com");
+  } finally {
+    if (previous === undefined) delete globalThis.location;
+    else globalThis.location = previous;
+  }
+});
+
+test("a pkce code in the url signs in and leaves the name empty", async () => {
+  const storage = memoryStorage();
+  storage.setItem("muse.account.pkce.v1", "verifier-value");
+  const calls = [];
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url, init) {
+      calls.push({ url: String(url), body: init.body });
+      const target = new URL(url);
+      assert.equal(target.pathname, "/auth/v1/token");
+      assert.equal(target.searchParams.get("grant_type"), "pkce");
+      assert.deepEqual(JSON.parse(init.body), { auth_code: "auth-code-value", code_verifier: "verifier-value" });
+      return jsonResponse(200, {
+        access_token: "access-token-value",
+        refresh_token: "refresh-token-value",
+        expires_in: 3600,
+        user: { id: "11111111-1111-4111-8111-111111111111", email: "ada@gmail.com", user_metadata: {} },
+      });
+    },
+    storage,
+  });
+  const pending = account.parseAuthCallback({
+    pathname: "/",
+    search: "?code=auth-code-value",
+    hash: "",
+  });
+  assert.equal(pending.kind, "code");
+  assert.equal(pending.href, "/");
+  assert.equal(pending.href.includes("code="), false);
+  const session = await api.consumeAuthCallback(pending);
+  assert.equal(session.email, "ada@gmail.com");
+  assert.equal(api.session().firstName, "");
+  assert.equal(calls.length, 1);
+});
+
+test("an expired link and a rate limit use a friendly sentence", async () => {
+  const query = account.parseAuthCallback({
+    pathname: "/",
+    search: "?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired",
+    hash: "#discover",
+  });
+  assert.equal(query.kind, "error");
+  assert.equal(query.href, "/#discover");
+  assert.equal(query.href.includes("error"), false);
+  const hashed = account.parseAuthCallback({
+    pathname: "/",
+    search: "",
+    hash: "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired",
+  });
+  assert.equal(hashed.kind, "error");
+  assert.equal(hashed.href, "/");
+  const api = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, { fetch: () => jsonResponse(400, {}), storage: memoryStorage() });
+  const error = await api.consumeAuthCallback(query).then(() => {
+    throw new Error("expected rejection");
+  }, (err) => err);
+  assert.equal(account.authMessage(error), "That link expired, send a new one.");
+  assert.equal(account.authMessage(error).indexOf("invalid or has expired"), -1);
+  const limited = await account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch: () => jsonResponse(429, { error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" }),
+    storage: memoryStorage(),
+  }).requestEmailLink("ada@gmail.com").then(() => {
+    throw new Error("expected rejection");
+  }, (err) => err);
+  assert.equal(account.authMessage(limited), "Too many emails just now, try again in a few minutes.");
+  assert.equal(account.authMessage(limited).indexOf("email rate limit exceeded"), -1);
 });
