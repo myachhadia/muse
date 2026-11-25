@@ -1,6 +1,6 @@
 # Face-lift spec (Bau, merged 24-25 Nov 2026)
 
-> Historical spec. The CSS itself is `rack/muse-facelift.css` on main (PR 60 self-hosted its fonts). This file still names Source Serif 4 as the display face. The agreed direction is now Georgia Bold (system stack, not bundled); the design bot will redo that change from scratch. PR 62, which tried it, will be closed without merging. Where this file and the CSS on main disagree, the CSS on main wins, except for the display face, which should become Georgia.
+> Current on main after PRs 83, 86, and 87 (25 Nov 2026). Display type is Georgia Bold: the system stack `Georgia, "Times New Roman", serif`, weight 700. Georgia is not bundled. Inter and Geist Mono are self-hosted in `rack/fonts/`. There is no Google Fonts `@import`. The dismiss X is top-left and the heart is top-right. Sign out and Remove from closet already ask "Are you sure?" and the confirm button uses the danger colour. Where an older sentence below still names Source Serif 4, a glass header, or both card controls on the right, this note wins.
 
 # Muse face-lift spec (visual only)
 
@@ -10,7 +10,7 @@
 
 ## Direction
 - Warm off-white canvas, ink type, and cobalt only for the primary action and small accents.
-- Headings are bold editorial serif display (Source Serif 4 700). UI text is Inter. Mono (Geist Mono) is used only for real codes, such as the connector URL.
+- Headings are Georgia Bold (`Georgia, "Times New Roman", serif`, weight 700). UI text is Inter. Mono (Geist Mono) is used only for real codes, such as the connector URL and the sign-in code.
 - Softer geometry: 8px controls, 12px cards and photos, 16px dialogs and the dark band, and pill nav and chips.
 - Light, layered shadows. 44px touch targets kept everywhere.
 
@@ -44,12 +44,12 @@ Old variable names are re-pointed at the new tokens, so every existing rule pick
 
   /* type */
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
-  --font-display: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --font-display: Georgia, "Times New Roman", serif;
   --font-mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
   --text-display-xl: 700 64px/68px var(--font-display);
   --text-display-l: 700 44px/48px var(--font-display);
   --text-display-m: 700 32px/38px var(--font-display);
-  --text-h2: 600 24px/30px var(--font-display);
+  --text-h2: 700 24px/30px var(--font-display);
   --text-h3: 600 17px/24px var(--font-sans);
   --text-lead: 400 18px/28px var(--font-sans);
   --text-body: 400 15px/22px var(--font-sans);
@@ -85,19 +85,19 @@ Old variable names are re-pointed at the new tokens, so every existing rule pick
   --serif: var(--font-display);
 }
 ```
-Fonts: the CSS loads them with `@import` (Google Fonts). The fallback stacks keep the layout usable if the import is blocked. To avoid the import, add the same families to the existing `<head>`. That is not a markup-semantics change.
+Fonts: Inter and Geist Mono are self-hosted `@font-face` files in `rack/fonts/`. There is no `@import` and no Google Fonts request. Georgia is a system font and is not bundled. The hosted CSP is `font-src 'self'`.
 
 ## Component notes (existing selectors → change)
 | Component | Selectors | Change |
 |---|---|---|
 | Buttons | `.btn-primary`, `.btn-secondary`, `.texty` | Radius 8, Label/M (Inter 500 14/20). Primary: cobalt with hover `--color-accent-hover`. Secondary: white with `--color-border-strong` and an ink border on hover. Texty: well background on hover. Min height stays 44. |
-| Header | `.retail-sticky`, `.retail-bar`, `.wordmark`, `.search input`, `.store-nav button`, `.cat-nav` | Translucent white bar with blur. Wordmark Inter 700 with .18em tracking. Search is a pill on `--color-subtle` with a focus ring. The current nav item is a well pill instead of an underline. The last two `.cat-menu` dropdowns are right-anchored, which stops a 10px overflow caused by the wider sans. Dropdowns get radius 12 and Shadow/M. |
-| Account button | `.account-nav`, `.account-initial` | Seeded gradient orb. The letter is hidden visually with `color: transparent`, and the element keeps its text node and `aria-label`. |
+| Header | `.retail-sticky`, `.retail-bar`, `.wordmark`, `.search input`, `.store-nav button`, `.cat-nav` | Solid surface. `backdrop-filter` is off. Wordmark Inter 700 with .18em tracking. Search is a pill on `--color-subtle` with a focus ring. The current nav item is a well pill instead of an underline. The last two `.cat-menu` dropdowns are right-anchored, which stops a 10px overflow caused by the wider sans. Dropdowns get radius 12 and Shadow/M. |
+| Account button | `.account-nav`, `.account-initial` | Flat seeded orb (sand, sage, clay, or mist) or a photo. No gradient and no initials. The letter is hidden visually with `color: transparent`, and the element keeps its text node and `aria-label`. The seed is R-005. |
 | Rack toolbar / chips | `.toolbar .count`, `.sort-face`, `.sort-box`, `.subcat`, `.chip` | Count is muted Label/M. Sort box radius 8. Chips are pills. A selected subcategory is solid ink. |
-| Product card | `.card`, `.photo-btn`, `.frame`, `.save`, `.dismiss-photo`, `.retailer`, `.name`, `.price*`, `.added-tag` | Photo radius 12 with a subtle 2.5% zoom on hover (fine pointers only). Dismiss and Save sit together top-right as 44px hit areas with a 34px white disc (`::before`) and Shadow/S. Retailer is Label/Caps. Name Inter 500 15/22. Price Inter 600 15. `.price-off` is a cobalt-soft pill. Grid row gap 48. |
+| Product card | `.card`, `.photo-btn`, `.frame`, `.save`, `.dismiss-photo`, `.retailer`, `.name`, `.price*`, `.added-tag` | Photo radius 12 with a subtle 2.5% zoom on hover (fine pointers only). The zoom is off under reduced motion. The dismiss X is top-left and Save is top-right, each a 44px hit area with a 36px white disc. Retailer is Label/Caps. Name Inter 500 15/22. Price Inter 600 15. Compare-at is a muted strikethrough. `.price-off` is `display: none`. Grid row gap 48. |
 | No-photo placeholder | `.type-card`, `.type-mark`, `.type-name`, `.type-icon` | Warm gradient (`--color-placeholder-from` → `-to`), brand in caps, name in display serif. `.type-icon` is `display:none`, because icons are not used as illustrations. It is decorative, `aria-hidden`, and carries no behavior. |
 | Piece detail | `#drawer`, `.drawer-info`, `.drawer-info h2`, `.drawer-actions > *`, `.drawer-close`, `.drawer-info summary h3` | Drawer gets a 16px left radius. Title is Display/M serif. "Open at retailer" spans both columns at 48px. Secondary actions are white with radius 8. Close is a round button with a shadow. Mobile is full-bleed with no radius. |
-| Dialogs | `dialog`, `dialog::backdrop`, `#account`, `.account-lede`, `#account .form-row label`, `#account input`, `.code-box` | Radius 16 and Shadow/L. The backdrop is 42% ink with a 2px blur. Sign-in title is serif Display/M. Labels are sentence-case Label/M instead of caps. Inputs are radius 8 with a 3px cobalt-soft focus ring. |
+| Dialogs | `dialog`, `dialog::backdrop`, `#account`, `.account-lede`, `#account .form-row label`, `#account input`, `.code-box` | Radius 16 and Shadow/L. The backdrop is 42% ink with no blur. Sign-in title is Georgia Bold. Labels are sentence-case Label/M instead of caps. Inputs are radius 8 with a 3px cobalt-soft focus ring. The 6-digit code is Geist Mono. |
 | Destructive | `#account-signout`, `[data-action="remove-closet"]`, `.account-menu [data-action="sign-out"]` | Text and border use `--color-danger`, with a danger-soft background on hover. Color only, behavior unchanged. |
 | Landing (PR #56) | `.home*` | `.home .home-section-title` restores centering and size, which `.home h2` was overriding in the merged CSS. Section titles and the band h2 are serif 700. Feature cards are radius 12 with Shadow/XS and a 24px pad. Kickers and labels are Label/Caps. The supported-apps summary is a cobalt link (no underline). Steps get a top rule. The band is radius 16. |
 | About / connect your agent | `.about h1`, `.about-nav button`, `.about-section > summary h2`, `.about-connector`, `.about-prompt` | Title is Display/L serif. Nav pills use Label/M. The connector URL stays mono (it is a real code). The suggested prompt switches to sans 14/22 in a subtle well, because it is prose and not a code. |
@@ -105,7 +105,7 @@ Fonts: the CSS loads them with `@import` (Google Fonts). The fallback stacks kee
 ## Don'ts (hard rule from Mya)
 - Don't rename or remove selectors, ids, `data-action`s or ARIA. Don't change copy. Don't add or remove flows.
 - Keep the Scan UI hidden. Nothing here touches its flag.
-- **(Resolved: PR 58 added the "Are you sure?" confirm for Sign out and Remove from closet.) Open conflict for Mya:** her design rule says destructive actions open a confirmation. Today "Sign out" and "Remove from closet" act immediately, and adding a confirmation would be a behavior change, which this visual-only pass forbids. Only the danger color is applied here. Adding the confirmation needs a separate decision from her.
+- Destructive actions use the danger colour and open a confirmation first. Sign out and Remove from closet already ask "Are you sure?" The earlier note that they acted immediately is stale.
 
 ## Verify after applying
 - Run the repo's own self-test (`?selftest=1`) and visual checks before merging. Some checks read computed styles (for example, sign-in error alignment).
