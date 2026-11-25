@@ -140,4 +140,4 @@ Landing page (goal 4): at least 4 of 5 testers can say what Muse does and that i
 
 ## 12. Open items you inherit
 
-See `DECISIONS.md`. Georgia headlines are decided: redo them yourself after D1, and drop the unused Source Serif files through a REQUESTS.md entry. The items that still need Mya are whether to blur or swap retailer photos in the hero before the page goes public (O2), Figma or Doop (O4), the Privacy and Terms text source (O5), and whether to delete two old JSON files that may hold personal data (O6).
+See `DECISIONS.md`. Georgia headlines are decided: redo them yourself after D1, and drop the unused Source Serif files through a REQUESTS.md entry. Mya decided the rest on 25 Nov 2026: design the hero with the real retailer photos for now and blur them before the page is public (O2), use Figma (O4), skip Privacy and Terms for now so no text source is needed (O5), and delete the two old JSON files (O6, Chase via REQUESTS.md). The design bot does not open or delete those files.

@@ -15,7 +15,7 @@ Milestones: M2 setup flow (Chase builds structure), M3 UI face-lift (design bot 
 | Account menu | Avatar pop-up | Navigation | Items become Profile, Help, Sign out | Open state | M2 |
 | Agents | `#agents` new | Connect an agent, list of up to 3, status, per-agent settings, disconnect | Merge the pop-up and the setup part of About | Walkthrough per app (Claude, Grok, ChatGPT, Gemini, Copilot), agent card in 5 statuses (Working, Needs setup, Quiet, Paused, Disconnected) with one sentence and one button each, settings, disconnect confirm, "3 is the most Muse supports for now" | M2 structure, M3 polish |
 | Profile | `#profile` new | Account, plan, usage card, preferences, sign out | Add | Usage card (plan Free, agents 2 of 3, picks today 12 of 60, writes, learn, reads, edits, rack storage, reset time, empty upgrade slot), calm 80 percent and 100 percent states | M2 structure, M3 polish |
-| Privacy and Terms | `#privacy`, `#terms` new | Trust before real users | Add, text from Mya | Plain article layout | M4 |
+| Privacy and Terms | `#privacy`, `#terms` new | Trust before real users | Skipped for now (O5). No text source. | none until Mya reopens it | later |
 | Scan | Dialog, hidden | Webhook scan | Keep hidden, never touch | none | none |
 | Demo checkout (Bag, Delivery, Payment, Review, Order status, Confirmed) | Reachable by typing `#bag` | Leftover | Delete | none | M2 (Chase) |
 | Upgrade | not built | Plan change | Later | none yet | later |

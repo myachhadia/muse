@@ -1,6 +1,6 @@
 # Design status
 
-Last updated: (design bot writes the date and time in America/Los_Angeles)
+Last updated: 2026-11-25 10:26 AM PT
 
 Single writer: the design bot and its cloud agents. Chase reads this file and never edits it. Chase's state lives in the root `STATUS.md`, which the design bot reads and never edits.
 
@@ -19,7 +19,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 |---|---|---|---|---|---|
-| (none yet) | | | | | |
+| Design bot | D0 baseline screenshots and audit | `muse/design/d0-audit` | opening | 10:14 AM Nov 25 | |
 
 ## FREEZE windows (rack/ closed to Chase)
 
@@ -37,7 +37,9 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 ## Waiting on Chase
 
-(Pointers to REQUESTS.md entries that are open.)
+- R-001 publish list and fonts check
+- R-002 drop unused Source Serif 4 files once Georgia ships
+- R-003 delete `muse-ui-upgrade/MUSE_FEEDBACK.json` and `NIGHTLY_PICKS.json`
 
 ## Recently merged design PRs (keep last 8)
 
@@ -49,5 +51,13 @@ Bau stays on Mya's main account and is not retired. He does not edit this folder
 
 ## Known issues (design)
 
-- Display headlines on `main` are still Source Serif 4. The agreed direction is Georgia Bold (system stack, not bundled). PR 62, which tried this, will be closed without merging. The design bot redoes the change from scratch after D1. Do not restack or cherry-pick PR 62.
-- Which UX-xx items from `ux-polish-spec.md` already shipped is not verified.
+- Display headlines on `main` are still Source Serif 4. The agreed direction is Georgia Bold (system stack, not bundled). PR 62, which tried this, will be closed without merging. The design bot redoes the change from scratch after D1. Do not restack or cherry-pick PR 62. D0 measured `.home-card h2` and `--text-h2` at weight 600. Georgia has no 600, so use 700.
+- Which UX-xx items from `ux-polish-spec.md` already shipped is not fully verified. D0 saw the name open the piece, cover-fit photos, collapsed drawer sections, and confirm dialogs. Hover photo swap was not the thing under test. Detail is in `AUDIT.md`.
+
+## Drift (checked 25 Nov 2026, 10:26 AM PT)
+
+Trust the open PR if it disagrees with this file. This note is the disagreement between root `STATUS.md` and `origin/main`.
+
+- `origin/main` is `d3555a45843eb4bc5d21e140ce5535cd579ada7c` (PR #77, the design handoff). Root `STATUS.md` still says main is `470476dd9929636f32e3857276558f19b1c297b8` and claims PR #51 (`muse/chief/handoff-status-2026-11-24`). PR #51 merged 24 Nov 2026 at 21:42 UTC. The D0 brief named `183441a7` as origin/main. That prefix resolves to a tree object, not a commit, and it is not `origin/main`.
+- Root known self-test failures are `no-network`, `scan-shape`, `scan-header`, `scan-retry`. They omit `zoom-overflow`. The in-page self-test on this baseline failed exactly those four plus `zoom-overflow`. No new failures. See `AUDIT.md`.
+- `docs/design/facelift-spec.md` still describes a Google Fonts `@import` and dismiss plus save together at the top right. `main` self-hosts the fonts (no `@import`). The CSS still places both controls top-right, which disagrees with the decided top-left X. The spec's "open conflict" on confirm dialogs is stale: Sign out and Remove from closet already ask "Are you sure?"
