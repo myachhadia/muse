@@ -1,6 +1,6 @@
 # Design status
 
-Last updated: 2026-11-25 10:26 AM PT
+Last updated: 2026-11-25 11:10 AM PT
 
 Single writer: the design bot and its cloud agents. Chase reads this file and never edits it. Chase's state lives in the root `STATUS.md`, which the design bot reads and never edits.
 
@@ -19,7 +19,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 |---|---|---|---|---|---|
-| Design bot | D0 baseline screenshots and audit | `muse/design/d0-audit` | #82 | 10:14 AM Nov 25 | |
+| Design bot | D1 tokens and Georgia headlines | `muse/design/d1-tokens-georgia` | #83 | 10:54 AM Nov 25 | |
 
 ## FREEZE windows (rack/ closed to Chase)
 
@@ -29,7 +29,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 ## Waiting on Mya
 
-- Approve D1 tokens and component sheet:
+- Approve D1 tokens and component sheet: approved 25 Nov 2026. This branch applies them in `rack/muse-facelift.css`. Component sheet in Figma is still open.
 - Approve D2 frames (Profile, Agents, Help, sign-in):
 - Approve D3 frames (Rack, landing, hero):
 - Merge:
@@ -38,12 +38,14 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 ## Waiting on Chase
 
 - R-001 publish list and fonts check
-- R-002 drop unused Source Serif 4 files once Georgia ships
+- R-002 drop unused Source Serif 4 files now that Georgia ships in this branch, and update `rack/test_hosted.py`
 - R-003 delete `muse-ui-upgrade/MUSE_FEEDBACK.json` and `NIGHTLY_PICKS.json`
+- R-004 move the card dismiss control to the top-left
+- R-005 seed the account avatar colour and render a photo when one exists
 
 ## Recently merged design PRs (keep last 8)
 
-(none)
+- PR #82 — docs(design): D0 baseline screenshots and audit — 25 Nov 2026
 
 ## Ownership note
 
@@ -51,8 +53,12 @@ Bau stays on Mya's main account and is not retired. He does not edit this folder
 
 ## Known issues (design)
 
-- Display headlines on `main` are still Source Serif 4. The agreed direction is Georgia Bold (system stack, not bundled). PR 62, which tried this, will be closed without merging. The design bot redoes the change from scratch after D1. Do not restack or cherry-pick PR 62. D0 measured `.home-card h2` and `--text-h2` at weight 600. Georgia has no 600, so use 700.
+- This branch switches display headlines to Georgia Bold (`Georgia, "Times New Roman", serif`, weight 700). `main` still serves Source Serif 4 until Mya merges. PR 62 stays closed and was not cherry-picked. D0 measured `.home-card h2` and `--text-h2` at weight 600. Those are 700 here. Georgia is not bundled.
 - Which UX-xx items from `ux-polish-spec.md` already shipped is not fully verified. D0 saw the name open the piece, cover-fit photos, collapsed drawer sections, and confirm dialogs. Hover photo swap was not the thing under test. Detail is in `AUDIT.md`.
+
+## Drift (checked 25 Nov 2026, 11:10 AM PT)
+
+The 10:26 AM note below recorded `origin/main` as `d3555a4`. At 11:10 AM PT, `origin/main` is `313317a` (PR #79, the Agents page). Root `STATUS.md` is still behind that. Trust an open PR over this file when they disagree.
 
 ## Drift (checked 25 Nov 2026, 10:26 AM PT)
 
