@@ -63,6 +63,8 @@ export interface LearnedPreferences {
 
 export interface TasteSummary {
   summary: string;
+  /** The person's own words. Null until they write them. Agents do not replace this. */
+  own_words: string | null;
   updated_at: string | null;
   /** The person's first name when they set one. Null when they have not. */
   first_name: string | null;
@@ -84,8 +86,10 @@ export interface FeedbackEvent {
   created_at: string;
   /** Set again when this person edits the reason. Null on rows written before that column existed. */
   updated_at?: string | null;
-  /** Null until the person's bot marks this reaction learned. */
+  /** Null until a reader with no per-agent record marks this reaction learned. */
   agent_read_at?: string | null;
+  /** Grant that wrote the piece, copied when the person reacted. */
+  agent_grant_id?: string | null;
 }
 
 export interface Brand {

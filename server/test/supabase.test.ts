@@ -607,10 +607,10 @@ describe("postgrest client", () => {
   it("falls back to the shared read flag when feedback_agent_reads is missing", async () => {
     const event = {
       id: "44444444-4444-4444-8444-444444444444",
-      item_id: null,
-      action: "context",
-      reason: "",
-      note: "No more crop tops",
+      item_id: "55555555-5555-4555-8555-555555555555",
+      action: "dismiss",
+      reason: "The hem is too short.",
+      note: "The hem is too short.",
       reason_chips: [],
       created_at: "2026-11-25T00:00:00.000Z",
       updated_at: "2026-11-25T00:00:00.000Z",
@@ -643,7 +643,7 @@ describe("postgrest client", () => {
     });
     const unread = await db.listFeedbackEvents(null, true);
     assert.equal(unread.length, 1);
-    assert.equal(unread[0]?.note, "No more crop tops");
+    assert.equal(unread[0]?.note, "The hem is too short.");
     const listUrl = urls.find((url) => url.startsWith("GET") && url.includes("feedback_events"));
     assert.match(listUrl ?? "", /agent_read_at=is\.null/);
     const marked = await db.markFeedbackLearned({ ids: [event.id], learnedAt: "2026-11-25T01:00:00.000Z" });

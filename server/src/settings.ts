@@ -67,6 +67,8 @@ export interface AgentSettings {
 export interface ConnectionStored {
   settings: AgentSettings | null;
   paused_at: string | null;
+  label?: string | null;
+  agent_name?: string | null;
 }
 
 export interface EffectiveSettings {

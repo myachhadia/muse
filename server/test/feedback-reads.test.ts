@@ -99,27 +99,6 @@ describe("feedback reads", () => {
     assert.equal(found?.updated_at, edited.updated_at);
   });
 
-  it("returns a context note with no item and counts it when marked learned", async () => {
-    const db = createMemoryDatabase().forUser(USER_A);
-    const event = await db.insertFeedback({
-      item_id: null,
-      action: "context",
-      reason: "",
-      note: "No more crop tops",
-      reasons: [],
-    });
-    const unread = await listFeedback(db, { unreadOnly: true });
-    assert.equal(unread.events.length, 1);
-    assert.equal(unread.events[0]?.kind, "context");
-    assert.equal(unread.events[0]?.item, null);
-    assert.equal(unread.events[0]?.item_id, null);
-    assert.equal(unread.events[0]?.note, "No more crop tops");
-    const learned = await markFeedbackLearned(db, { ids: [event.id] });
-    assert.equal(learned.marked, 1);
-    assert.deepEqual(learned.item_ids, []);
-    assert.equal((await listFeedback(db, { unreadOnly: true })).events.length, 0);
-  });
-
   it("keeps unread feedback separate per agent and stamps the grant, not the tool input", async () => {
     const database = createMemoryDatabase();
     const grokId = "https://grok.example/oauth/client";
@@ -154,7 +133,7 @@ describe("feedback reads", () => {
     assert.equal((await listFeedback(grok, { unreadOnly: true })).events.length, 0);
     assert.equal((await listFeedback(claude, { unreadOnly: true })).events.length, 1);
     const readAt = (await grok.listFeedbackEvents(null)).find((event) => event.id === eventId)?.agent_read_at;
-    assert.ok(readAt);
+    assert.equal(readAt ?? null, null);
 
     const edited = await grok.updateFeedbackReason(eventId, "The color is enough.");
     assert.equal(edited.agent_read_at, null);

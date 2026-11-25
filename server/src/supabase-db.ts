@@ -63,6 +63,7 @@ interface FeedbackRow {
   created_at: string;
   updated_at?: string | null;
   agent_read_at?: string | null;
+  agent_grant_id?: string | null;
 }
 
 const itemSelect =
@@ -254,26 +255,27 @@ function one<T>(rows: T[]): T {
     return ids;
   }
 
-  async function fetchFeedbackRows(since: string | null, unreadOnly: boolean): Promise<FeedbackRow[]> {
+  async function fetchFeedbackRows(since: string | null, unreadOnly: boolean, before: string | null = null): Promise<FeedbackRow[]> {
     const unread = unreadOnly ? "&agent_read_at=is.null" : "";
     const sinceClause = since
       ? `&or=(created_at.gt.${encodeURIComponent(since)},updated_at.gt.${encodeURIComponent(since)})`
       : "";
+    const beforeClause = before ? `&created_at=lt.${encodeURIComponent(before)}` : "";
     try {
       return await rest<FeedbackRow[]>(
-        `feedback_events?select=${feedbackSelect},updated_at,agent_read_at&order=created_at.asc${sinceClause}${unread}&limit=101`,
+        `feedback_events?select=${feedbackSelect},updated_at,agent_read_at,agent_grant_id&action=neq.context&order=created_at.asc${sinceClause}${beforeClause}${unread}&limit=101`,
       );
     } catch (error) {
       if (!(error instanceof QueryError)) throw error;
       const legacySince = since ? `&created_at=gt.${encodeURIComponent(since)}` : "";
       try {
         return await rest<FeedbackRow[]>(
-          `feedback_events?select=${feedbackSelect}${unreadOnly ? ",agent_read_at" : ""}&order=created_at.asc${legacySince}${unread}&limit=101`,
+          `feedback_events?select=${feedbackSelect}${unreadOnly ? ",agent_read_at" : ""}&action=neq.context&order=created_at.asc${legacySince}${unread}&limit=101`,
         );
       } catch (again) {
         if (!unreadOnly || !(again instanceof QueryError)) throw again;
         return rest<FeedbackRow[]>(
-          `feedback_events?select=${feedbackSelect}&order=created_at.asc${legacySince}&limit=101`,
+          `feedback_events?select=${feedbackSelect}&action=neq.context&order=created_at.asc${legacySince}&limit=101`,
         );
       }
     }
@@ -284,7 +286,7 @@ function one<T>(rows: T[]): T {
     const seen = new Set<string>();
     let cursor = since;
     for (let round = 0; round < 8 && collected.length <= 100; round += 1) {
-      const rows = await fetchFeedbackRows(cursor, false);
+      const rows = await fetchFeedbackRows(cursor, false, null);
       if (!rows.length) break;
       for (const row of rows) {
         if (seen.has(row.id) || learned.has(row.id)) continue;
@@ -320,11 +322,6 @@ function one<T>(rows: T[]): T {
         client_id: clientId,
         learned_at: input.learnedAt,
       })),
-      prefer: "return=minimal",
-    });
-    await rest(`feedback_events?id=in.(${ids.join(",")})&agent_read_at=is.null`, {
-      method: "PATCH",
-      body: { agent_read_at: input.learnedAt },
       prefer: "return=minimal",
     });
     const itemIds = fresh.flatMap((row) => (row.item_id ? [row.item_id] : []));
@@ -378,20 +375,36 @@ function one<T>(rows: T[]): T {
 
   return {
     async getProfile() {
-      const rows = await rest<{ taste_summary: string; updated_at: string }[]>(
-        "profiles?select=taste_summary,updated_at",
-      );
-      return rows[0] ?? null;
+      try {
+        const rows = await rest<{ taste_summary: string; own_words?: string | null; updated_at: string }[]>(
+          "profiles?select=taste_summary,own_words,updated_at",
+        );
+        const row = rows[0];
+        return row ? { taste_summary: row.taste_summary, own_words: row.own_words ?? null, updated_at: row.updated_at } : null;
+      } catch (error) {
+        if (!missingRelation(error)) throw error;
+        const rows = await rest<{ taste_summary: string; updated_at: string }[]>("profiles?select=taste_summary,updated_at");
+        const row = rows[0];
+        return row ? { ...row, own_words: null } : null;
+      }
     },
     async upsertProfile(summary) {
-      const rows = await rest<{ taste_summary: string; updated_at: string }[]>(
+      const rows = await rest<{ taste_summary: string; own_words?: string | null; updated_at: string }[]>(
         "profiles?on_conflict=user_id",
         {
           body: { taste_summary: summary },
           prefer: "resolution=merge-duplicates,return=representation",
         },
       );
-      return one(rows);
+      const row = one(rows);
+      return { taste_summary: row.taste_summary, own_words: row.own_words ?? null, updated_at: row.updated_at };
+    },
+    async saveOwnWords(words) {
+      const rows = await rest<{ own_words?: string | null }[]>("profiles?on_conflict=user_id", {
+        body: { own_words: words, taste_summary: (await this.getProfile())?.taste_summary ?? "" },
+        prefer: "resolution=merge-duplicates,return=representation",
+      });
+      return one(rows).own_words ?? null;
     },
     async listBrands() {
       return rest<Brand[]>("brands?select=id,name,created_at&order=name.asc");
@@ -549,17 +562,30 @@ function one<T>(rows: T[]): T {
       return rows.length;
     },
     async insertFeedback(input: NewFeedback) {
-      const rows = await rest<FeedbackRow[]>("feedback_events", {
-        body: {
-          item_id: input.item_id,
-          action: input.action,
-          reason: input.reason,
-          note: input.note,
-          reason_chips: input.reasons,
-        },
-        prefer: "return=representation",
-      });
-      return toFeedback(one(rows));
+      if (input.action === "context") throw new NotFoundError("Feedback");
+      const body: Record<string, unknown> = {
+        item_id: input.item_id,
+        action: input.action,
+        reason: input.reason,
+        note: input.note,
+        reason_chips: input.reasons,
+      };
+      if (input.agent_grant_id) body.agent_grant_id = input.agent_grant_id;
+      try {
+        const rows = await rest<FeedbackRow[]>("feedback_events", {
+          body,
+          prefer: "return=representation",
+        });
+        return toFeedback(one(rows));
+      } catch (error) {
+        if (!input.agent_grant_id || !missingRelation(error)) throw error;
+        delete body.agent_grant_id;
+        const rows = await rest<FeedbackRow[]>("feedback_events", {
+          body,
+          prefer: "return=representation",
+        });
+        return toFeedback(one(rows));
+      }
     },
     async updateFeedbackReason(id, reason) {
       const text = reason.replace(/\s+/g, " ").trim();
@@ -579,7 +605,22 @@ function one<T>(rows: T[]): T {
       }
       return toFeedback(one(rows));
     },
-    async listFeedbackEvents(since, unreadOnly = false) {
+    async listAgentTitles() {
+      try {
+        const rows = await rest<{ grant_id: string; label?: string | null; agent_name?: string | null }[]>(
+          "agent_connections?select=grant_id,label,agent_name",
+        );
+        return rows.map((row) => ({
+          grant_id: row.grant_id,
+          label: row.label ?? null,
+          agent_name: row.agent_name ?? "",
+        }));
+      } catch (error) {
+        if (missingRelation(error) || (error instanceof QueryError && error.status === 404)) return [];
+        throw error;
+      }
+    },
+    async listFeedbackEvents(since, unreadOnly = false, before = null) {
       if (unreadOnly && agent) {
         let learned: Set<string> | null = null;
         try {
@@ -592,7 +633,7 @@ function one<T>(rows: T[]): T {
           return rows.map(toFeedback);
         }
       }
-      return (await fetchFeedbackRows(since, unreadOnly)).map(toFeedback);
+      return (await fetchFeedbackRows(since, unreadOnly, before)).map(toFeedback);
     },
     async markFeedbackLearned(input) {
       if (agent) {
@@ -990,5 +1031,6 @@ function toFeedback(row: FeedbackRow): FeedbackEvent {
     created_at: row.created_at,
     updated_at: row.updated_at ?? null,
     agent_read_at: row.agent_read_at ?? null,
+    agent_grant_id: row.agent_grant_id ?? null,
   };
 }

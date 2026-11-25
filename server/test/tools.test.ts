@@ -60,6 +60,7 @@ describe("taste, brands, and styles", () => {
     const db = createMemoryDatabase().forUser(USER_A);
     assert.deepEqual(await getTasteSummary(db), {
       summary: "",
+      own_words: null,
       updated_at: null,
       first_name: null,
       learned: { brands: [], categories: [], prices: [] },
