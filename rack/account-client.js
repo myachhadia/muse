@@ -1336,20 +1336,57 @@
         return workerJson("/scan-webhook", { method: "DELETE" }).then(publicWebhook);
       },
       listAgents: function () {
+        function cleanSignals(value) {
+          if (!Array.isArray(value)) return [];
+          return value.slice(0, 5).map(function (signal) {
+            signal = signal || {};
+            var detail = signal.detail && typeof signal.detail === "object" ? signal.detail : {};
+            var clean = {};
+            if (typeof detail.tool === "string") clean.tool = detail.tool;
+            if (typeof detail.has_image === "boolean") clean.has_image = detail.has_image;
+            if (typeof detail.item_id === "string") clean.item_id = detail.item_id;
+            return {
+              kind: typeof signal.kind === "string" ? signal.kind : "",
+              created_at: typeof signal.created_at === "string" ? signal.created_at : "",
+              detail: clean
+            };
+          }).filter(function (signal) { return signal.kind; });
+        }
         return workerJson("/agents", { method: "GET" }).then(function (payload) {
           var agents = payload && Array.isArray(payload.agents) ? payload.agents : [];
           return {
             agents: agents.map(function (row) {
               row = row || {};
+              var status = row.status === "healthy" || row.status === "needs_setup" || row.status === "disconnected" ? row.status : "needs_setup";
               return {
                 grant_id: typeof row.grant_id === "string" ? row.grant_id : "",
                 client_id: typeof row.client_id === "string" ? row.client_id : "",
                 name: typeof row.name === "string" ? row.name : "",
+                agent_type: typeof row.agent_type === "string" ? row.agent_type : "",
+                label: typeof row.label === "string" ? row.label : null,
                 created_at: typeof row.created_at === "string" ? row.created_at : "",
-                scopes: Array.isArray(row.scopes) ? row.scopes.filter(function (scope) { return typeof scope === "string"; }) : []
+                scopes: Array.isArray(row.scopes) ? row.scopes.filter(function (scope) { return typeof scope === "string"; }) : [],
+                status: status,
+                last_write_at: typeof row.last_write_at === "string" ? row.last_write_at : null,
+                last_write_ok: row.last_write_ok === true,
+                last_seen_at: typeof row.last_seen_at === "string" ? row.last_seen_at : null,
+                write_count: typeof row.write_count === "number" ? row.write_count : 0,
+                signals: cleanSignals(row.signals)
               };
-            }).filter(function (row) { return row.grant_id && row.name; })
+            }).filter(function (row) { return row.grant_id && (row.name || row.agent_type); })
           };
+        });
+      },
+      renameAgent: function (grantId, label) {
+        var id = typeof grantId === "string" ? grantId : "";
+        if (!id || id.length > 200 || /[\s/\\]/.test(id)) return Promise.reject(new Error("grant"));
+        var next = label == null ? "" : String(label);
+        return workerJson("/agents/" + encodeURIComponent(id), {
+          method: "PATCH",
+          body: { label: next }
+        }).then(function (payload) {
+          var agent = payload && payload.agent ? payload.agent : {};
+          return { label: typeof agent.label === "string" ? agent.label : (next ? next : null) };
         });
       },
       revokeAgent: function (grantId) {

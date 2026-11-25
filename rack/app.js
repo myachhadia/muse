@@ -85,6 +85,7 @@
   var agentListNote = "";
   var agentListLoading = false;
   var agentDisconnectId = "";
+  var agentRenameId = "";
   var agentWalk = null;
   var agentPollTimer = 0;
   var agentPollGen = 0;
@@ -5323,6 +5324,17 @@
       agentNext();
     } else if (action === "agent-retry") {
       agentRetry();
+    } else if (action === "agent-check-again") {
+      agentCheckAgain();
+    } else if (action === "agent-rename") {
+      agentRenameId = t.getAttribute("data-id") || "";
+      agentDisconnectId = "";
+      paintAgents();
+    } else if (action === "agent-rename-cancel") {
+      agentRenameId = "";
+      paintAgents();
+    } else if (action === "agent-rename-save") {
+      saveAgentRename();
     } else if (action === "agent-disconnect") {
       agentDisconnectId = t.getAttribute("data-id") || "";
       paintAgents();
@@ -5860,17 +5872,18 @@
     var signed = true;
     delete window.MUSE_EMAIL_AUTH_MODE;
     window.__museAgentPollMs = 15;
-    window.__museAgentPollLimit = 3;
+    window.__museAgentWaitMs = 40;
     function session() {
       if (!signed) return null;
       return { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111", firstName: "Mya" };
     }
     function roster() {
       return [
-        { grant_id: "grant-chatgpt", client_id: "https://chatgpt.example/client", name: "ChatGPT", created_at: "2026-11-20T00:00:00.000Z", scopes: ["mcp"] },
-        { grant_id: "grant-claude", client_id: "https://claude.example/client", name: "Claude", created_at: "2026-11-22T00:00:00.000Z", scopes: ["mcp"] },
-        { grant_id: "grant-bare", client_id: "https://bare.example/client", name: "Grok Bot", created_at: "2026-11-18T00:00:00.000Z", scopes: ["mcp"] },
-        { grant_id: "grant-named", client_id: "https://named.example/client", name: "Named", created_at: "2026-11-18T00:00:00.000Z", scopes: ["mcp"] }
+        { grant_id: "grant-chatgpt", client_id: "https://chatgpt.example/client", name: "ChatGPT", agent_type: "ChatGPT", label: null, status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(Date.now() - 120000).toISOString(), last_write_ok: true, write_count: 1, signals: [{ kind: "write_ok", created_at: "2026-11-20T00:00:00.000Z", detail: { tool: "add_recommendations", has_image: true } }], scopes: ["mcp"] },
+        { grant_id: "grant-claude", client_id: "https://claude.example/client", name: "Claude", agent_type: "Claude", label: null, status: "needs_setup", created_at: "2026-11-22T00:00:00.000Z", last_write_at: null, last_write_ok: false, write_count: 0, signals: [], scopes: ["mcp"] },
+        { grant_id: "grant-bare", client_id: "https://bare.example/client", name: "Grok Bot", agent_type: "Grok", label: null, status: "needs_setup", created_at: "2026-11-18T00:00:00.000Z", last_write_at: null, last_write_ok: false, write_count: 1, signals: [{ kind: "write_ok", created_at: "2026-11-18T00:00:00.000Z", detail: { has_image: false } }], scopes: ["mcp"] },
+        { grant_id: "grant-named", client_id: "https://named.example/client", name: "Named", agent_type: "Named", label: null, status: "needs_setup", created_at: "2026-11-18T00:00:00.000Z", last_write_at: null, last_write_ok: false, write_count: 0, signals: [], scopes: ["mcp"] },
+        { grant_id: "grant-gone", client_id: "https://copilot.example/client", name: "GitHub Copilot", agent_type: "Copilot", label: null, status: "disconnected", created_at: "2026-11-01T00:00:00.000Z", last_write_at: null, last_write_ok: false, write_count: 0, signals: [{ kind: "disconnected", created_at: "2026-11-24T00:00:00.000Z", detail: {} }], scopes: [] }
       ].filter(function (grant) { return revoked.indexOf(grant.grant_id) === -1; });
     }
     function itemsForMode() {
@@ -5906,7 +5919,27 @@
       listAgents: function () {
         if (mode === "empty") return Promise.resolve({ agents: [] });
         if (mode === "grant" || mode === "nophoto" || mode === "ready") {
-          return Promise.resolve({ agents: roster().concat([{ grant_id: "grant-new", client_id: "https://chatgpt.example/new", name: "ChatGPT", created_at: "2026-11-25T00:00:00.000Z", scopes: ["mcp"] }]) });
+          var signals = [{ kind: "grant_created", created_at: "2026-11-25T00:00:00.000Z", detail: {} }];
+          var status = "needs_setup";
+          if (mode === "nophoto") signals.push({ kind: "write_ok", created_at: "2026-11-25T00:01:00.000Z", detail: { tool: "add_recommendations", has_image: false } });
+          if (mode === "ready") {
+            status = "healthy";
+            signals.push({ kind: "write_ok", created_at: "2026-11-25T00:01:00.000Z", detail: { tool: "add_recommendations", has_image: true } });
+          }
+          return Promise.resolve({ agents: roster().concat([{
+            grant_id: "grant-new",
+            client_id: "https://chatgpt.example/new",
+            name: "ChatGPT",
+            agent_type: "ChatGPT",
+            label: null,
+            status: status,
+            created_at: "2026-11-25T00:00:00.000Z",
+            last_write_at: mode === "ready" ? "2026-11-25T00:01:00.000Z" : null,
+            last_write_ok: mode === "ready",
+            write_count: mode === "grant" ? 0 : 1,
+            signals: signals,
+            scopes: ["mcp"]
+          }]) });
         }
         return Promise.resolve({ agents: roster() });
       },
@@ -5921,9 +5954,10 @@
     function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
     function stepNode() { return document.getElementById("agent-step"); }
     function cleanup() {
+      stopAgentPoll();
       window.__museSessionApi = previousApi;
       delete window.__museAgentPollMs;
-      delete window.__museAgentPollLimit;
+      delete window.__museAgentWaitMs;
       catalogFeed = previousFeed;
       recommendationPieces = previousRec;
       addedPieces = previousAdded;
@@ -5960,7 +5994,7 @@
         var claude = body && body.querySelector("[data-grant='grant-claude']");
         var bare = body && body.querySelector("[data-grant='grant-bare']");
         var named = body && body.querySelector("[data-grant='grant-named']");
-        check("agents-list", !!chatgpt && !!claude && !!bare && !!named && text.indexOf("ChatGPT") !== -1 && text.indexOf("Claude") !== -1 && chatgpt.textContent.indexOf("Configured") !== -1 && chatgpt.textContent.indexOf("Connected Nov 20, 2026") !== -1 && claude.textContent.indexOf("Needs setup") !== -1 && !!claude.querySelector("[data-action='agent-finish']") && bare.textContent.indexOf("Configured") !== -1 && bare.textContent.indexOf("Needs setup") === -1 && !bare.querySelector("[data-action='agent-finish']") && named.textContent.indexOf("Needs setup") !== -1 && !!named.querySelector("[data-action='agent-finish']") && body.querySelectorAll("[data-action='agent-disconnect']").length === 4);
+        check("agents-list", !!chatgpt && !!claude && !!bare && !!named && text.indexOf("ChatGPT") !== -1 && text.indexOf("Claude") !== -1 && chatgpt.textContent.indexOf("Healthy") !== -1 && chatgpt.textContent.indexOf("Connected Nov 20, 2026") !== -1 && chatgpt.textContent.indexOf("Last write") !== -1 && claude.textContent.indexOf("Needs setup") !== -1 && !!claude.querySelector("[data-action='agent-finish']") && bare.textContent.indexOf("Needs setup") !== -1 && !!bare.querySelector("[data-action='agent-finish']") && named.textContent.indexOf("Needs setup") !== -1 && !!named.querySelector("[data-action='agent-finish']") && text.indexOf("Disconnected") !== -1 && body.querySelectorAll("[data-action='agent-disconnect']").length === 5);
         click("[data-grant='grant-claude'] [data-action='agent-finish']");
         var finish = stepNode();
         check("agents-finish", !!finish && finish.getAttribute("data-step") === "3" && finish.textContent.indexOf("Claude") !== -1 && finish.textContent.indexOf("add_recommendations") !== -1 && finish.textContent.indexOf("is Configured") === -1);
@@ -5993,40 +6027,40 @@
       }).then(function () {
         var step = stepNode();
         var err = document.getElementById("agent-error");
-        check("agents-grant-fail", !!step && step.getAttribute("data-step") === "2" && !!err && err.textContent.indexOf("No new connection") !== -1 && !!document.getElementById("agent-retry") && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is Configured") === -1);
+        check("agents-grant-fail", !!step && step.getAttribute("data-step") === "2" && !!document.getElementById("agent-check-again") && step.textContent.indexOf("Finished signing in? Tap Check again.") !== -1 && !!document.getElementById("agent-checking") && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is ready") === -1);
         mode = "grant";
-        click("#agent-retry");
+        click("#agent-check-again");
         return wait(80);
       }).then(function () {
         var step = stepNode();
-        check("agents-grant-pass", !!step && step.getAttribute("data-step") === "2" && step.textContent.indexOf("ChatGPT is connected.") !== -1 && document.getElementById("agent-next").disabled === false && step.textContent.indexOf("is Configured") === -1);
+        check("agents-grant-pass", !!step && step.getAttribute("data-step") === "2" && step.textContent.indexOf("ChatGPT is connected.") !== -1 && step.textContent.indexOf("Connected to ChatGPT") !== -1 && !!document.getElementById("agent-label") && document.getElementById("agent-next").disabled === false && step.textContent.indexOf("is ready") === -1);
         click("#agent-next");
         return wait(400);
       }).then(function () {
         var step = stepNode();
         var err = document.getElementById("agent-error");
-        check("agents-item-fail", !!step && step.getAttribute("data-step") === "3" && !!err && err.textContent.indexOf("No test pick") !== -1 && !!document.getElementById("agent-retry") && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is Configured") === -1);
+        check("agents-item-fail", !!step && step.getAttribute("data-step") === "3" && !!document.getElementById("agent-check-again") && step.textContent.indexOf("Finished pasting the prompt? Tap Check again.") !== -1 && !!document.getElementById("agent-checking") && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is ready") === -1);
         mode = "nophoto";
-        click("#agent-retry");
+        click("#agent-check-again");
         return wait(80);
       }).then(function () {
         var step = stepNode();
         var err = document.getElementById("agent-error");
-        check("agents-photo-fail", !!step && step.getAttribute("data-step") === "3" && !!err && err.textContent.indexOf("no photo") !== -1 && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is Configured") === -1);
+        check("agents-photo-fail", !!step && step.getAttribute("data-step") === "3" && !!err && err.textContent.indexOf("no photo") !== -1 && step.textContent.indexOf("Pick received") !== -1 && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is ready") === -1);
         mode = "ready";
-        click("#agent-retry");
+        click("#agent-check-again");
         return wait(80);
       }).then(function () {
         var step = stepNode();
-        check("agents-item-pass", !!step && step.getAttribute("data-step") === "3" && step.textContent.indexOf("with a photo") !== -1 && document.getElementById("agent-next").disabled === false && step.textContent.indexOf("is Configured") === -1);
+        check("agents-item-pass", !!step && step.getAttribute("data-step") === "3" && step.textContent.indexOf("with a photo") !== -1 && step.textContent.indexOf("Photo found") !== -1 && document.getElementById("agent-next").disabled === false && step.textContent.indexOf("is ready") === -1);
         click("#agent-next");
         step = stepNode();
-        check("agents-configured", !!step && step.getAttribute("data-step") === "4" && document.getElementById("agent-success") && document.getElementById("agent-success").textContent === "ChatGPT is Configured");
+        check("agents-configured", !!step && step.getAttribute("data-step") === "4" && document.getElementById("agent-success") && document.getElementById("agent-success").textContent === "ChatGPT is ready");
         click("[data-action='agent-done']");
         return wait(80);
       }).then(function () {
         var row = document.querySelector("[data-grant='grant-new']");
-        check("agents-configured-stays", !!row && row.textContent.indexOf("Configured") !== -1 && row.textContent.indexOf("Needs setup") === -1);
+        check("agents-configured-stays", !!row && row.textContent.indexOf("Healthy") !== -1 && row.textContent.indexOf("Needs setup") === -1);
         showRecommendationFeed(itemsForMode());
         go("#discover");
         var card = document.querySelector("[data-product='pick-chatgpt']");
@@ -8228,9 +8262,35 @@
 
   var AGENT_TEST_PROMPT = "Add one test pick to my Muse rack with add_recommendations. Use one real product page, a title, one https image URL, and a short why. Do not buy anything.";
 
+  function agentTitle(grant) {
+    var label = oneLine(grant && grant.label);
+    if (label) return label;
+    var type = oneLine(grant && grant.agent_type);
+    if (type) return type;
+    return oneLine(grant && grant.name);
+  }
+
+  function agentTypeName(grant) {
+    return oneLine(grant && grant.agent_type) || oneLine(grant && grant.name) || "your agent";
+  }
+
+  function grantForClient(clientId) {
+    var client = oneLine(clientId);
+    if (!client) return null;
+    var fallback = null;
+    for (var i = 0; i < agentGrants.length; i += 1) {
+      var grant = agentGrants[i];
+      if (!grant || oneLine(grant.client_id) !== client) continue;
+      if (grant.status !== "disconnected") return grant;
+      fallback = grant;
+    }
+    return fallback;
+  }
+
   function pickedByLabel(p) {
     if (!p || p.relationship === "user_added" || p.source === "user") return "";
-    var name = oneLine(p.agent_name);
+    var grant = grantForClient(p.agent_client_id);
+    var name = grant ? agentTitle(grant) : oneLine(p.agent_name);
     if (!name) return "";
     return "Picked by " + name;
   }
@@ -8240,9 +8300,9 @@
     return isFinite(value) && value >= 0 ? value : 1200;
   }
 
-  function agentPollMax() {
-    var value = Number(window.__museAgentPollLimit);
-    return isFinite(value) && value >= 1 ? Math.round(value) : 8;
+  function agentWaitMs() {
+    var value = Number(window.__museAgentWaitMs);
+    return isFinite(value) && value >= 0 ? value : 45000;
   }
 
   function stopAgentPoll() {
@@ -8296,6 +8356,75 @@
     return stampedItems(grant, agentItems).length > 0;
   }
 
+  function agentStatus(grant) {
+    if (grant && (grant.status === "healthy" || grant.status === "needs_setup" || grant.status === "disconnected")) return grant.status;
+    var stamped = stampedItems(grant, agentItems);
+    if (stamped.some(itemHasImage)) return "healthy";
+    return "needs_setup";
+  }
+
+  function agentStatusLabel(status) {
+    if (status === "healthy") return "Healthy";
+    if (status === "disconnected") return "Disconnected";
+    return "Needs setup";
+  }
+
+  function lastWriteText(iso) {
+    var time = Date.parse(iso || "");
+    if (!isFinite(time)) return "No writes yet";
+    var delta = Math.max(0, Date.now() - time);
+    if (delta < 60000) return "Last write just now";
+    var minutes = Math.round(delta / 60000);
+    if (minutes < 60) return "Last write " + minutes + (minutes === 1 ? " minute ago" : " minutes ago");
+    var hours = Math.round(delta / 3600000);
+    if (hours < 36) return "Last write " + hours + (hours === 1 ? " hour ago" : " hours ago");
+    var days = Math.round(delta / 86400000);
+    return "Last write " + days + (days === 1 ? " day ago" : " days ago");
+  }
+
+  function signalLine(signal, grant) {
+    if (!signal) return "";
+    if (signal.kind === "grant_created") return "Connected to " + agentTypeName(grant) + " ✓";
+    if (signal.kind === "write_ok" && signal.detail && signal.detail.has_image) return "Photo found ✓";
+    if (signal.kind === "write_ok") return "Pick received ✓";
+    if (signal.kind === "write_rejected") return "Pick was rejected";
+    if (signal.kind === "token_refreshed") return "Signed in again ✓";
+    if (signal.kind === "refresh_failed") return "Sign-in expired";
+    if (signal.kind === "disconnected") return "Disconnected";
+    return "";
+  }
+
+  function signalDetails(grant, open) {
+    var lines = (grant && grant.signals || []).map(function (signal) { return signalLine(signal, grant); }).filter(Boolean);
+    if (!lines.length) return null;
+    var details = h("details", { class: "agent-signals" });
+    if (open) details.open = true;
+    details.appendChild(h("summary", { text: "Recent signals" }));
+    var list = h("ul", {});
+    lines.forEach(function (line) { list.appendChild(h("li", { text: line })); });
+    details.appendChild(list);
+    return details;
+  }
+
+  function checkingLine(text) {
+    var row = h("p", { id: "agent-checking", class: "agent-checking" });
+    row.appendChild(h("span", { class: "scan-spinner", "aria-hidden": "true" }));
+    row.appendChild(document.createTextNode(" " + text));
+    return row;
+  }
+
+  function connectionNameField(grant) {
+    var type = agentTypeName(grant);
+    var draft = agentWalk && agentWalk.labelDraft != null ? agentWalk.labelDraft : (oneLine(grant.label) || type);
+    var field = h("label", { class: "agent-label-field", text: "Name this connection" });
+    var input = h("input", { id: "agent-label", class: "agent-label", maxlength: "40", value: draft, "aria-label": "Name this connection" });
+    input.addEventListener("input", function () {
+      if (agentWalk) agentWalk.labelDraft = input.value;
+    });
+    field.appendChild(input);
+    return field;
+  }
+
   function agentCloseButton() {
     return h("button", { type: "button", class: "icon-btn agent-close", "data-action": "close-agents", "aria-label": "Close" }, [icon("close")]);
   }
@@ -8322,23 +8451,44 @@
     } else {
       var list = h("ul", { id: "agents-list", class: "agent-list" });
       agentGrants.forEach(function (grant) {
-        var configured = grantIsConfigured(grant);
+        var status = agentStatus(grant);
+        var title = agentTitle(grant) || grant.name;
+        var typeTag = oneLine(grant.label) && agentTypeName(grant) !== title ? agentTypeName(grant) : "";
         var row = h("li", { class: "agent-row", "data-grant": grant.grant_id });
         var head = h("div", { class: "agent-row-head" });
-        head.appendChild(h("p", { class: "agent-name", text: grant.name }));
-        head.appendChild(h("p", { class: "agent-status" + (configured ? " is-ready" : ""), text: configured ? "Configured" : "Needs setup" }));
+        var name = h("p", { class: "agent-name" });
+        name.appendChild(document.createTextNode(title));
+        if (typeTag) name.appendChild(h("span", { class: "agent-type", text: " · " + typeTag }));
+        head.appendChild(name);
+        head.appendChild(h("p", { class: "agent-status" + (status === "healthy" ? " is-ready" : ""), text: agentStatusLabel(status) }));
         row.appendChild(head);
         var when = formatConnected(grant.created_at);
-        if (when) row.appendChild(h("p", { class: "agent-meta", text: when }));
+        var meta = [when, lastWriteText(grant.last_write_at)].filter(Boolean).join(" · ");
+        if (meta) row.appendChild(h("p", { class: "agent-meta", text: meta }));
+        var proof = signalDetails(grant);
+        if (proof) row.appendChild(proof);
         if (agentDisconnectId === grant.grant_id) {
-          row.appendChild(h("p", { class: "agent-confirm", text: "Disconnect " + grant.name + "? It loses access to your Muse account." }));
+          row.appendChild(h("p", { class: "agent-confirm", text: "Disconnect " + title + "? It loses access to your Muse account." }));
           var confirm = h("div", { class: "agent-actions" });
           confirm.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "agent-disconnect-yes", text: "Disconnect" }));
           confirm.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-disconnect-no", text: "Cancel" }));
           row.appendChild(confirm);
+        } else if (agentRenameId === grant.grant_id) {
+          var editor = h("div", { class: "agent-actions" });
+          editor.appendChild(h("input", {
+            id: "agent-rename",
+            class: "agent-label",
+            maxlength: "40",
+            value: agentTitle(grant),
+            "aria-label": "Name this connection"
+          }));
+          editor.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "agent-rename-save", "data-id": grant.grant_id, text: "Save" }));
+          editor.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-rename-cancel", text: "Cancel" }));
+          row.appendChild(editor);
         } else {
           var actions = h("div", { class: "agent-actions" });
-          if (!configured) actions.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-finish", "data-id": grant.grant_id, text: "Finish setup" }));
+          if (status === "needs_setup") actions.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "agent-finish", "data-id": grant.grant_id, text: "Finish setup" }));
+          actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "agent-rename", "data-id": grant.grant_id, text: "Rename" }));
           actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "agent-disconnect", "data-id": grant.grant_id, text: "Disconnect" }));
           row.appendChild(actions);
         }
@@ -8353,7 +8503,7 @@
   function paintAgentWalk(body) {
     var step = agentWalk.step;
     var app = agentAppById(agentWalk.appId) || agentAppForGrant(agentWalk.grant);
-    var who = (agentWalk.grant && agentWalk.grant.name) || (app && app.name) || "your agent";
+    var who = (agentWalk.grant && agentTitle(agentWalk.grant)) || (app && app.name) || "your agent";
     var shell = h("div", { id: "agent-step", class: "agent-panel", "data-step": String(step) });
     shell.appendChild(agentCloseButton());
     var progress = h("div", { class: "agent-progress", role: "img", "aria-label": "Step " + (step + 1) + " of 5" });
@@ -8366,8 +8516,8 @@
     shell.appendChild(progress);
     shell.appendChild(h("p", { class: "agent-step-label", text: "Step " + (step + 1) + " of 5" }));
     if (step === 4) {
-      shell.appendChild(h("h2", { id: "agent-success", text: who + " is Configured" }));
-      shell.appendChild(h("p", { text: "Both checks passed. New picks from " + who + " land on your rack." }));
+      shell.appendChild(h("h2", { id: "agent-success", text: who + " is ready" }));
+      shell.appendChild(h("p", { text: "Muse can see a pick with a photo from " + who + "." }));
       shell.appendChild(h("div", { class: "agent-nav" }, [
         h("button", { type: "button", class: "btn-primary", id: "agent-done", "data-action": "agent-done", text: "Done" })
       ]));
@@ -8401,14 +8551,28 @@
       shell.appendChild(urlRow);
     } else if (step === 2) {
       shell.appendChild(h("p", { text: "In " + (app ? app.name : who) + ", sign in with this Muse account and approve Muse. This page checks for a connection that was not here when you started." }));
-      if (agentWalk.checking) shell.appendChild(h("p", { id: "agent-checking", text: "Checking for a new connection." }));
-      if (agentWalk.passed && agentWalk.grant) shell.appendChild(h("p", { id: "agent-check-ok", text: agentWalk.grant.name + " is connected." }));
+      if (agentWalk.checking) shell.appendChild(checkingLine("Checking for a new connection."));
+      var connectedProof = agentWalk.grant ? signalDetails(agentWalk.grant, true) : null;
+      if (connectedProof) shell.appendChild(connectedProof);
+      if (agentWalk.passed && agentWalk.grant) {
+        shell.appendChild(h("p", { id: "agent-check-ok", text: who + " is connected." }));
+        shell.appendChild(connectionNameField(agentWalk.grant));
+      }
+      if (agentWalk.slow && !agentWalk.passed) {
+        shell.appendChild(h("p", { id: "agent-slow-hint", class: "agent-meta", text: "Finished signing in? Tap Check again." }));
+      }
     } else if (step === 3) {
       shell.appendChild(h("p", { text: "Paste this into " + who + ". It asks for one test pick with a photo." }));
       shell.appendChild(h("pre", { id: "agent-prompt", class: "agent-prompt", text: AGENT_TEST_PROMPT }));
       shell.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "copy-agent-prompt", text: "Copy prompt" }));
-      if (agentWalk.checking) shell.appendChild(h("p", { id: "agent-checking", text: "Checking for a test pick with a photo." }));
+      if (agentWalk.grant) shell.appendChild(connectionNameField(agentWalk.grant));
+      if (agentWalk.checking) shell.appendChild(checkingLine("Checking for a test pick with a photo."));
+      var connectedProof = agentWalk.grant ? signalDetails(agentWalk.grant, true) : null;
+      if (connectedProof) shell.appendChild(connectedProof);
       if (agentWalk.passed) shell.appendChild(h("p", { id: "agent-check-ok", text: "Test pick received from " + who + ", with a photo." }));
+      if (agentWalk.slow && !agentWalk.passed) {
+        shell.appendChild(h("p", { id: "agent-slow-hint", class: "agent-meta", text: "Finished pasting the prompt? Tap Check again." }));
+      }
     }
     if (agentWalk.error) shell.appendChild(h("p", { id: "agent-error", class: "agent-error", role: "alert", text: agentWalk.error }));
     var canNext = true;
@@ -8417,6 +8581,9 @@
     var nav = h("div", { class: "agent-nav" });
     nav.appendChild(h("button", { type: "button", class: "btn-secondary", id: "agent-back", "data-action": "agent-back", text: "Back" }));
     if (agentWalk.error && (step === 2 || step === 3)) nav.appendChild(h("button", { type: "button", class: "btn-secondary", id: "agent-retry", "data-action": "agent-retry", text: "Retry" }));
+    if (agentWalk.slow && !agentWalk.passed && (step === 2 || step === 3)) {
+      nav.appendChild(h("button", { type: "button", class: "btn-secondary", id: "agent-check-again", "data-action": "agent-check-again", text: "Check again" }));
+    }
     nav.appendChild(h("button", { type: "button", class: "btn-primary", id: "agent-next", "data-action": "agent-next", disabled: !canNext, text: "Next" }));
     shell.appendChild(nav);
     body.replaceChildren(shell);
@@ -8480,7 +8647,8 @@
       checking: false,
       passed: false,
       error: "",
-      acceptExisting: false
+      slow: false,
+      labelDraft: null
     };
   }
 
@@ -8510,47 +8678,40 @@
     agentWalk.appId = app ? app.id : "";
     agentWalk.grant = grant;
     agentWalk.baselineGrantIds[grant.grant_id] = true;
+    if (agentStatus(grant) === "healthy") {
+      agentWalk.step = 4;
+      agentWalk.passed = true;
+      paintAgents();
+      return;
+    }
     var existing = stampedItems(grant, agentItems);
+    var sawBare = (grant.signals || []).some(function (signal) {
+      return signal.kind === "write_ok" && !(signal.detail && signal.detail.has_image);
+    });
     if (existing.some(itemHasImage)) {
       agentWalk.step = 4;
       agentWalk.passed = true;
       paintAgents();
       return;
     }
-    if (existing.length) {
-      agentWalk.acceptExisting = true;
-      agentWalk.error = photoFailText(grant.name);
-      paintAgents();
-      return;
+    if (existing.length || sawBare) {
+      agentWalk.error = photoFailText(agentTitle(grant) || grant.name);
     }
     paintAgents();
     beginItemPoll();
-  }
-
-  function considerStamp(items) {
-    var grant = agentWalk && agentWalk.grant;
-    var freshPhoto = null;
-    var freshBare = null;
-    (items || []).forEach(function (item) {
-      if (!itemStampedBy(item, grant)) return;
-      var known = !!(item.id && agentWalk.baselineItemIds[item.id]);
-      if (itemHasImage(item)) {
-        if (!known || agentWalk.acceptExisting) freshPhoto = item;
-      } else if (!known) freshBare = item;
-    });
-    return { freshPhoto: freshPhoto, freshBare: freshBare };
   }
 
   function beginGrantPoll() {
     stopAgentPoll();
     if (!agentWalk) return;
     var gen = agentPollGen;
+    var started = Date.now();
     agentWalk.checking = true;
     agentWalk.passed = false;
     agentWalk.error = "";
     agentWalk.grant = null;
+    agentWalk.slow = false;
     paintAgents();
-    var tries = 0;
     function fail(message) {
       if (gen !== agentPollGen || !agentWalk || agentWalk.step !== 2) return;
       agentWalk.checking = false;
@@ -8579,19 +8740,19 @@
           agentWalk.checking = false;
           agentWalk.passed = true;
           agentWalk.error = "";
+          agentWalk.slow = false;
           paintAgents();
           return;
         }
-        tries += 1;
-        if (tries >= agentPollMax()) {
-          fail("No new connection showed up. In your AI app, add Muse, sign in, and approve it. Then retry.");
-          return;
-        }
+        var becameSlow = !agentWalk.slow && Date.now() - started >= agentWaitMs();
+        if (becameSlow) agentWalk.slow = true;
+        if (becameSlow) paintAgents();
         agentPollTimer = window.setTimeout(tick, agentPollDelay());
       }, function () {
         fail("Muse could not check your connections. Retry.");
       });
     }
+    agentWalk.tick = tick;
     tick();
   }
 
@@ -8599,12 +8760,13 @@
     stopAgentPoll();
     if (!agentWalk || !agentWalk.grant) return;
     var gen = agentPollGen;
+    var started = Date.now();
+    var grantId = agentWalk.grant.grant_id;
     agentWalk.checking = true;
     agentWalk.passed = false;
-    agentWalk.error = "";
+    agentWalk.slow = false;
     paintAgents();
-    var tries = 0;
-    var name = agentWalk.grant.name || "that agent";
+    var name = agentTitle(agentWalk.grant) || "that agent";
     function fail(message) {
       if (gen !== agentPollGen || !agentWalk || agentWalk.step !== 3) return;
       agentWalk.checking = false;
@@ -8615,33 +8777,44 @@
     function tick() {
       if (gen !== agentPollGen || !agentWalk || agentWalk.step !== 3) return;
       var api = accountApi();
-      var pending = api && api.listState ? api.listState() : Promise.resolve({ items: agentItems });
-      pending.then(function (snapshot) {
+      if (!api || !api.listAgents) {
+        fail("Sign in, then retry.");
+        return;
+      }
+      api.listAgents().then(function (payload) {
         if (gen !== agentPollGen || !agentWalk || agentWalk.step !== 3) return;
-        var items = (snapshot && snapshot.items) || [];
-        agentItems = items;
-        var found = considerStamp(items);
-        if (found.freshPhoto) {
+        var agents = (payload && payload.agents) || [];
+        agentGrants = agents;
+        var grant = null;
+        agents.forEach(function (row) {
+          if (!grant && row && row.grant_id === grantId) grant = row;
+        });
+        if (grant) agentWalk.grant = grant;
+        if (grant && grant.status === "healthy") {
           agentWalk.checking = false;
           agentWalk.passed = true;
           agentWalk.error = "";
+          agentWalk.slow = false;
           paintAgents();
           return;
         }
-        if (found.freshBare) {
-          fail(photoFailText(name));
-          return;
-        }
-        tries += 1;
-        if (tries >= agentPollMax()) {
-          fail("No test pick from " + name + " showed up. Paste the prompt into the agent, then retry.");
-          return;
-        }
+        var sawBare = grant && (grant.signals || []).some(function (signal) {
+          return signal.kind === "write_ok" && !(signal.detail && signal.detail.has_image);
+        });
+        var nextError = sawBare ? photoFailText(name) : "";
+        var becameSlow = !agentWalk.slow && Date.now() - started >= agentWaitMs();
+        var proof = JSON.stringify(grant && grant.signals || []);
+        var changed = becameSlow || nextError !== (agentWalk.error || "") || proof !== agentWalk.proof;
+        agentWalk.error = nextError;
+        agentWalk.proof = proof;
+        if (becameSlow) agentWalk.slow = true;
+        if (changed) paintAgents();
         agentPollTimer = window.setTimeout(tick, agentPollDelay());
       }, function () {
-        fail("Muse could not check your rack. Retry.");
+        fail("Muse could not check your connections. Retry.");
       });
     }
+    agentWalk.tick = tick;
     tick();
   }
 
@@ -8681,11 +8854,16 @@
     if (agentWalk.step === 2) {
       if (!agentWalk.passed || !agentWalk.grant) return;
       stopAgentPoll();
-      agentWalk.step = 3;
-      agentWalk.passed = false;
-      agentWalk.error = "";
-      paintAgents();
-      beginItemPoll();
+      var walk = agentWalk;
+      saveConnectionLabel(walk).then(function () {
+        if (!agentWalk || agentWalk !== walk) return;
+        agentWalk.step = 3;
+        agentWalk.passed = false;
+        agentWalk.error = "";
+        agentWalk.slow = false;
+        paintAgents();
+        beginItemPoll();
+      });
       return;
     }
     if (agentWalk.step === 3) {
@@ -8702,6 +8880,54 @@
     else if (agentWalk.step === 3) beginItemPoll();
   }
 
+  function agentCheckAgain() {
+    if (!agentWalk || typeof agentWalk.tick !== "function") return;
+    if (agentPollTimer) window.clearTimeout(agentPollTimer);
+    agentPollTimer = 0;
+    agentWalk.tick();
+  }
+
+  function cleanTitle(value) {
+    return String(value || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+
+  function saveConnectionLabel(walk) {
+    var grant = walk && walk.grant;
+    var api = accountApi();
+    if (!grant || !api || !api.renameAgent) return Promise.resolve();
+    var typed = walk.labelDraft == null ? (oneLine(grant.label) || agentTypeName(grant)) : walk.labelDraft;
+    var trimmed = cleanTitle(typed);
+    var typeName = agentTypeName(grant);
+    var next = !trimmed || trimmed === typeName ? "" : trimmed;
+    if ((oneLine(grant.label) || "") === next) return Promise.resolve();
+    return api.renameAgent(grant.grant_id, next).then(function (saved) {
+      grant.label = next ? (saved && saved.label) || next : null;
+    }, function () {});
+  }
+
+  function saveAgentRename() {
+    var input = document.getElementById("agent-rename");
+    var grant = agentGrants.filter(function (row) { return row.grant_id === agentRenameId; })[0];
+    var api = accountApi();
+    agentRenameId = "";
+    if (!grant || !api || !api.renameAgent) {
+      paintAgents();
+      return;
+    }
+    var trimmed = cleanTitle(input ? input.value : "");
+    var typeName = agentTypeName(grant);
+    var next = !trimmed || trimmed === typeName ? "" : trimmed;
+    api.renameAgent(grant.grant_id, next).then(function (saved) {
+      grant.label = next ? (saved && saved.label) || next : null;
+      say("Saved " + (agentTitle(grant) || "the connection") + ".");
+      paintAgents();
+      render();
+    }, function () {
+      agentListNote = "That name was not saved.";
+      paintAgents();
+    });
+  }
+
   function confirmDisconnectAgent() {
     var grant = agentGrants.filter(function (row) { return row.grant_id === agentDisconnectId; })[0];
     var api = accountApi();
@@ -8711,7 +8937,7 @@
       return;
     }
     api.revokeAgent(grant.grant_id).then(function () {
-      say("Disconnected " + grant.name + ".");
+      say("Disconnected " + (agentTitle(grant) || grant.name) + ".");
       loadAgentPanel();
     }, function () {
       agentListNote = "That connection was not removed.";
