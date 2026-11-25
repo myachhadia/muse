@@ -16,6 +16,7 @@ const itemSubcategory = readFileSync(new URL("../../supabase/migrations/20261122
 const itemAvailability = readFileSync(new URL("../../supabase/migrations/20261125020000_item_availability.sql", import.meta.url), "utf8");
 const multiAgent = readFileSync(new URL("../../supabase/migrations/20261125040000_multi_agent.sql", import.meta.url), "utf8");
 const agentSignals = readFileSync(new URL("../../supabase/migrations/20261125120000_agent_signals.sql", import.meta.url), "utf8");
+const accountSettings = readFileSync(new URL("../../supabase/migrations/20261125143000_account_settings.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -130,6 +131,16 @@ describe("migration text", () => {
     assert.match(agentSignals, /has_image is true only when/);
     assert.doesNotMatch(agentSignals, /service_role|SUPABASE_SERVICE_ROLE|sb_secret|payment_intent|stripe/i);
     assert.doesNotMatch(agentSignals, /grant [^;]* to anon/i);
+    assert.match(accountSettings, /create table if not exists public\.account_settings/);
+    assert.match(accountSettings, /alter table public\.account_settings force row level security/);
+    assert.match(accountSettings, /create policy account_settings_owner on public\.account_settings[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(accountSettings, /revoke delete on public\.account_settings from authenticated/);
+    assert.match(accountSettings, /security invoker/i);
+    assert.match(accountSettings, /add column if not exists agent_grant_id/);
+    assert.match(accountSettings, /add column if not exists paused_at/);
+    assert.match(accountSettings, /add column if not exists settings jsonb/);
+    assert.doesNotMatch(accountSettings, /service_role|SUPABASE_SERVICE_ROLE|sb_secret|payment_intent|stripe/i);
+    assert.doesNotMatch(accountSettings, /grant [^;]* to anon/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }
@@ -491,6 +502,32 @@ describe("agent signals", () => {
     assert.equal(revoked.rows[0]?.can_delete, false);
     await assert.rejects(() => db.exec("set role anon; select * from public.agent_signals"));
     await db.exec("reset role");
+
+    await db.exec(accountSettings);
+    await asUser(db, USER_A, "insert into public.account_settings (weekly_budget, currency) values (24, 'USD')");
+    const ownSettings = await asUser(db, USER_A, "select weekly_budget, currency from public.account_settings");
+    assert.deepEqual(ownSettings, [{ weekly_budget: 24, currency: "USD" }]);
+    assert.deepEqual(await asUser(db, USER_B, "select weekly_budget from public.account_settings"), []);
+    await asUser(db, USER_B, "update public.account_settings set weekly_budget = 1");
+    const unchanged = await asUser(db, USER_A, "select weekly_budget from public.account_settings");
+    assert.deepEqual(unchanged, [{ weekly_budget: 24 }]);
+    await asUser(
+      db,
+      USER_A,
+      `update public.agent_connections set settings = '{"picks_per_run":3}'::jsonb, paused_at = now() where grant_id = 'grant-a'`,
+    );
+    const ownConnection = await asUser(db, USER_A, "select settings->>'picks_per_run' as picks, paused_at is not null as paused from public.agent_connections where grant_id = 'grant-a'");
+    assert.equal(ownConnection[0]?.picks, "3");
+    assert.equal(ownConnection[0]?.paused, true);
+    assert.deepEqual(await asUser(db, USER_B, "select settings from public.agent_connections"), []);
+    await asUser(db, USER_B, "update public.agent_connections set paused_at = null");
+    const stillPaused = await asUser(db, USER_A, "select paused_at is not null as paused from public.agent_connections where grant_id = 'grant-a'");
+    assert.equal(stillPaused[0]?.paused, true);
+    await db.exec("reset role");
+    const canDeleteSettings = await db.query<{ can_delete: boolean }>(
+      "select has_table_privilege('authenticated', 'public.account_settings', 'DELETE') as can_delete",
+    );
+    assert.equal(canDeleteSettings.rows[0]?.can_delete, false);
   });
 });
 

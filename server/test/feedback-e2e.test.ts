@@ -73,6 +73,7 @@ describe("two people, one rack", () => {
           category: "Tops",
           why_picked: "The cobalt is the one she wears.",
           source: "nightly",
+          image_url: "https://cdn.example/tee.jpg",
         }],
       });
       const itemId = written.items[0]?.id;
@@ -85,9 +86,10 @@ describe("two people, one rack", () => {
           category: "Tops",
           why_picked: "The cobalt is the one she wears.",
           source: "nightly",
+          image_url: "https://cdn.example/tee.jpg",
         }],
       });
-      assert.equal(again.items[0]?.id, itemId);
+      assert.equal(again.rejected[0]?.code, "duplicate");
       assert.equal(account.recommendationPiece({ id: itemId }).id, itemId);
 
       const storeA = await getStorefront(dbA);

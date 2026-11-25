@@ -44,6 +44,8 @@ export interface UserItem {
   agent_client_id?: string | null;
   /** Registered agent name, or the client id host. Null when unknown or the person added it. */
   agent_name?: string | null;
+  /** OAuth grant that wrote this pick. Null when unknown or the person added it. */
+  agent_grant_id?: string | null;
   created_at: string;
 }
 

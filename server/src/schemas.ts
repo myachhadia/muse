@@ -102,6 +102,7 @@ export const recommendationItemSchema = z.object({
 });
 
 export const addRecommendationsSchema = z.object({
+  contract_version: z.number().int().optional(),
   items: z.array(recommendationItemSchema.transform((item) => ({
     ...item,
     subcategory: storedSubcategory(item.category, item.subcategory),

@@ -11,15 +11,23 @@ import type {
   TasteSummary,
   UserItem,
 } from "../../supabase/types.ts";
+import { currentAgent } from "./agent-identity.ts";
 import { CATEGORY_LIST, canonicalCategory, canonicalSubcategory, inferSubcategory } from "./categories.ts";
 import { NotFoundError, type RecommendationWrite, type UserDb } from "./db.ts";
 import {
   FEEDBACK_READ_LIMIT,
   RACK_PAGE_SIZE,
   STOREFRONT_READ_LIMIT,
-  StorageFullError,
   storedItemCap,
 } from "./quota.ts";
+import {
+  SETTINGS_VERSION,
+  canonicalUrl,
+  effectiveSettings,
+  itemWriteCode,
+  writeErrorSentence,
+  type WriteErrorCode,
+} from "./settings.ts";
 import {
   normalizeLabel,
   type AddRecommendationsInput,
@@ -67,7 +75,27 @@ export async function getTasteSummary(db: UserDb, firstName?: string | null): Pr
   return { summary: row.taste_summary, updated_at: row.updated_at, first_name, learned };
 }
 
+export class NotLeadError extends Error {
+  readonly code = "not_lead" as const;
+  constructor() {
+    super(writeErrorSentence("not_lead"));
+    this.name = "NotLeadError";
+  }
+}
+
+export interface ItemRejection {
+  index: number;
+  url: string;
+  code: WriteErrorCode;
+  message: string;
+}
+
 export async function updateTasteSummary(db: UserDb, summary: string, firstName?: string | null): Promise<TasteSummary> {
+  const scoped = await currentAgent();
+  const grantId = scoped?.grantId ?? db.writerGrantId();
+  const account = await db.getAccountSettings();
+  if (grantId && account?.lead_grant_id && account.lead_grant_id !== grantId) throw new NotLeadError();
+  if (grantId && !account?.lead_grant_id) await db.saveAccountSettings({ lead_grant_id: grantId });
   const row = await db.upsertProfile(summary);
   const learned = await learnedPreferences(db);
   return { summary: row.taste_summary, updated_at: row.updated_at, first_name: firstName || null, learned };
@@ -224,35 +252,103 @@ async function makeRoom(db: UserDb, extra: number): Promise<void> {
   }
 }
 
+function rejectItem(index: number, url: string, code: WriteErrorCode): ItemRejection {
+  return { index, url, code, message: writeErrorSentence(code) };
+}
+
+function onRack(item: UserItem, dismissed: boolean, now: number): boolean {
+  if (dismissed) return false;
+  if (item.source === "user") return true;
+  if (!item.expires_at) return true;
+  const expiry = Date.parse(item.expires_at);
+  return Number.isNaN(expiry) || expiry > now;
+}
+
 export async function addRecommendations(
   db: UserDb,
   input: AddRecommendationsInput,
-): Promise<{ items: UserItem[] }> {
-  let incoming = 0;
-  for (const entry of input.items) {
-    if (!(await db.findItemByUrl(entry.url))) incoming += 1;
+): Promise<{ items: UserItem[]; rejected: ItemRejection[] }> {
+  const scoped = await currentAgent();
+  const grantId = scoped?.grantId ?? db.writerGrantId();
+  if (input.contract_version != null && input.contract_version !== SETTINGS_VERSION) {
+    return {
+      items: [],
+      rejected: input.items.map((entry, index) => rejectItem(index, entry.url, "stale_contract")),
+    };
   }
+  const account = await db.getAccountSettings();
+  const connection = grantId ? await db.getConnectionSettings(grantId) : null;
+  const settings = effectiveSettings({
+    account,
+    agent: connection?.settings ?? null,
+    pausedAt: connection?.paused_at ?? null,
+  });
+  if (settings.paused) {
+    return {
+      items: [],
+      rejected: input.items.map((entry, index) => rejectItem(index, entry.url, "paused")),
+    };
+  }
+  const attributed = Boolean(grantId);
+  const runLimit = attributed ? settings.picks_per_run : 25;
+  const budget = attributed || account?.weekly_budget != null ? settings.weekly_budget : Number.POSITIVE_INFINITY;
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  let used = await db.countBotItemsSince(since);
+  let stored = await db.countBotItems();
   const cap = storedItemCap();
-  const stored = await db.countBotItems();
-  if (stored + incoming > cap) {
-    await makeRoom(db, stored + incoming - cap);
-    if ((await db.countBotItems()) + incoming > cap) throw new StorageFullError();
-  }
   const items: UserItem[] = [];
+  const rejected: ItemRejection[] = [];
+  let acceptedRun = 0;
   let wrote = false;
-  for (const entry of input.items) {
-    const existing = await db.findItemByUrl(entry.url);
-    if (existing?.source === "user") {
-      items.push(existing);
+  const now = Date.now();
+  for (let index = 0; index < input.items.length; index += 1) {
+    const entry = input.items[index];
+    if (!entry) continue;
+    const early = itemWriteCode(entry, settings);
+    if (early) {
+      rejected.push(rejectItem(index, entry.url, early));
       continue;
     }
-    const write = recommendationWrite(entry, existing);
+    const canonical = canonicalUrl(entry.url);
+    if (!canonical) {
+      rejected.push(rejectItem(index, entry.url, "bad_link"));
+      continue;
+    }
+    const existing = (await db.findItemByCanonical(canonical)) ?? (await db.findItemByUrl(entry.url));
+    const dismissed = existing ? await db.isDismissed(existing.id) : false;
+    if (existing && onRack(existing, dismissed, now)) {
+      rejected.push(rejectItem(index, entry.url, "duplicate"));
+      continue;
+    }
+    if (acceptedRun >= runLimit) {
+      rejected.push(rejectItem(index, entry.url, "over_run"));
+      continue;
+    }
+    const isNew = !existing;
+    if (isNew && used >= budget) {
+      rejected.push(rejectItem(index, entry.url, "over_budget"));
+      continue;
+    }
+    if (isNew && stored >= cap) {
+      await makeRoom(db, 1);
+      stored = await db.countBotItems();
+      if (stored >= cap) {
+        rejected.push(rejectItem(index, entry.url, "rack_full"));
+        continue;
+      }
+    }
+    const write: RecommendationWrite = { ...recommendationWrite(entry, existing), canonical_url: canonical };
     const row = existing ? await db.updateRecommendation(existing.id, write) : await db.insertRecommendation(write);
     wrote = true;
+    acceptedRun += 1;
+    if (isNew) {
+      used += 1;
+      stored += 1;
+    }
     items.push(row);
   }
   if (wrote) await db.fulfillPendingScan(new Date().toISOString());
-  return { items };
+  return { items, rejected };
 }
 
 export async function markFeedbackLearned(
