@@ -50,6 +50,15 @@
   var PENDING_EMAIL_KEY = "muse.account.pending-email.v1";
   var PKCE_KEY = "muse.account.pkce.v1";
 
+  function browserOrigin() {
+    try {
+      if (root.location && typeof root.location.origin === "string" && root.location.origin && root.location.origin !== "null") {
+        return root.location.origin;
+      }
+    } catch (err) { /* no window */ }
+    return "";
+  }
+
   function cleanAuthHref(loc, flags) {
     var path = (loc && loc.pathname) || "/";
     var params = new URLSearchParams(String((loc && loc.search) || "").replace(/^\?/, ""));
@@ -402,6 +411,7 @@
     if (code === "over_email_send_rate_limit" || code === "over_request_rate_limit" || status === 429 || /email rate limit exceeded/i.test(msg)) return "Too many emails just now, try again in a few minutes.";
     if (code === "user_already_exists" || code === "email_exists") return "That email already has an account; sign in instead.";
     if (code === "weak_password") return msg || "That password is too weak.";
+    if (code === "provider_disabled" || /provider is not enabled|unsupported provider/i.test(msg)) return "Google sign-in isn't turned on yet.";
     if (msg && /token has expired|invalid otp|\botp\b/i.test(msg)) return "That code is wrong or expired.";
     if (msg) return "Supabase refused that. " + msg;
     return "Supabase refused that.";
@@ -1035,11 +1045,77 @@
           });
         });
       },
+      signInWithOAuth: function (credentials) {
+        var provider = credentials && credentials.provider;
+        var redirectTo = credentials && credentials.options && credentials.options.redirectTo;
+        if (!redirectTo) redirectTo = browserOrigin();
+        if (provider !== "google" || !redirectTo) {
+          return Promise.resolve({
+            data: { provider: provider || "", url: null },
+            error: { message: "provider is not enabled", code: "provider_disabled", status: 400 }
+          });
+        }
+        var url = new URL("/auth/v1/authorize", origin());
+        url.searchParams.set("provider", "google");
+        url.searchParams.set("redirect_to", redirectTo);
+        return fetchImpl(url, {
+          method: "GET",
+          redirect: "manual",
+          headers: { apikey: anonKey, accept: "application/json" }
+        }).then(function (response) {
+          return readPayload(response).then(function (payload) {
+            var location = "";
+            if (response.headers && response.headers.get) location = response.headers.get("location") || "";
+            var redirected = response.status === 302 || response.status === 303 || response.type === "opaqueredirect";
+            if (redirected && (location || response.type === "opaqueredirect")) {
+              return { data: { provider: "google", url: location || url.toString() }, error: null };
+            }
+            var message = payload && (payload.msg || payload.error_description || payload.message || payload.error) || "";
+            return {
+              data: { provider: "google", url: null },
+              error: { message: String(message || "provider is not enabled"), code: "provider_disabled", status: response.status || 400 }
+            };
+          });
+        }, function () {
+          return {
+            data: { provider: "google", url: null },
+            error: { message: "provider is not enabled", code: "provider_disabled", status: 400 }
+          };
+        });
+      },
+      signInWithGoogle: function () {
+        var redirectTo = browserOrigin();
+        return this.signInWithOAuth({ provider: "google", options: { redirectTo: redirectTo } }).then(function (result) {
+          if (!result || result.error) {
+            var error = result && result.error;
+            throw authFailure({
+              error_code: "provider_disabled",
+              msg: error && error.message
+            }, (error && error.status) || 400);
+          }
+          var next = result.data && result.data.url;
+          if (next && deps.assign) deps.assign(next);
+          else if (next && root.location && root.location.assign) root.location.assign(next);
+          return result.data;
+        });
+      },
       signOut: function () {
+        var token = session && session.accessToken;
         epoch += 1;
         session = null;
         refreshing = null;
         clearStoredState();
+        if (!token) return Promise.resolve();
+        return fetchImpl(new URL("/auth/v1/logout", origin()), {
+          method: "POST",
+          headers: {
+            apikey: anonKey,
+            authorization: "Bearer " + token,
+            accept: "application/json",
+            "content-type": "application/json"
+          },
+          body: "{}"
+        }).then(function () { return null; }, function () { return null; });
       },
       session: function () {
         if (!session) return null;
