@@ -9699,8 +9699,10 @@
     var safeUsed = typeof used === "number" ? used : 0;
     var safeCap = typeof cap === "number" ? cap : 0;
     var pct = safeCap > 0 ? Math.max(0, Math.min(100, Math.round((safeUsed / safeCap) * 100))) : 0;
-    row.appendChild(h("p", { class: "usage-label", text: label }));
-    row.appendChild(h("p", { class: "usage-count", text: safeUsed + " of " + safeCap }));
+    var head = h("div", { class: "usage-head" });
+    head.appendChild(h("p", { class: "usage-label", text: label }));
+    head.appendChild(h("p", { class: "usage-count", text: safeUsed + " of " + safeCap }));
+    row.appendChild(head);
     var track = h("div", { class: "usage-track", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(safeCap), "aria-valuenow": String(safeUsed), "aria-label": label });
     var fill = h("span", { class: "usage-fill" + (pct >= 80 ? " is-high" : "") });
     fill.style.width = pct + "%";
@@ -9770,10 +9772,10 @@
     });
     if (body.picks && body.picks.today) card.appendChild(usageBar("Picks today", body.picks.today.used, body.picks.today.cap));
     if (body.picks && body.picks.stored) card.appendChild(usageBar("Stored picks", body.picks.stored.used, body.picks.stored.cap));
-    var reset = localReset(body.resets_at);
-    if (reset) card.appendChild(h("p", { id: "profile-reset", text: reset }));
     if (body.upgrade) card.appendChild(h("p", { id: "profile-upgrade", text: "Upgrade · " + body.upgrade }));
     page.appendChild(card);
+    var reset = localReset(body.resets_at);
+    if (reset) page.appendChild(h("p", { id: "profile-reset", class: "profile-reset", text: reset }));
     page.appendChild(h("p", { class: "profile-redo" }, [h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Redo setup" })]));
     return page;
   }
