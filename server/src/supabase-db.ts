@@ -263,7 +263,7 @@ function one<T>(rows: T[]): T {
     const beforeClause = before ? `&created_at=lt.${encodeURIComponent(before)}` : "";
     try {
       return await rest<FeedbackRow[]>(
-        `feedback_events?select=${feedbackSelect},updated_at,agent_read_at,agent_grant_id&action=neq.context&order=created_at.desc${sinceClause}${beforeClause}${unread}&limit=101`,
+        `feedback_events?select=${feedbackSelect},updated_at,agent_read_at,agent_grant_id&action=neq.context&order=created_at.asc${sinceClause}${beforeClause}${unread}&limit=101`,
       );
     } catch (error) {
       if (!(error instanceof QueryError)) throw error;
@@ -284,10 +284,9 @@ function one<T>(rows: T[]): T {
   async function fetchUnreadForAgent(since: string | null, learned: Set<string>): Promise<FeedbackRow[]> {
     const collected: FeedbackRow[] = [];
     const seen = new Set<string>();
-    let older: string | null = null;
     let cursor = since;
     for (let round = 0; round < 8 && collected.length <= 100; round += 1) {
-      const rows = await fetchFeedbackRows(cursor, false, older);
+      const rows = await fetchFeedbackRows(cursor, false, null);
       if (!rows.length) break;
       for (const row of rows) {
         if (seen.has(row.id) || learned.has(row.id)) continue;
@@ -296,9 +295,8 @@ function one<T>(rows: T[]): T {
       }
       if (rows.length <= 100) break;
       const last = rows[rows.length - 1];
-      if (!last || last.created_at === older) break;
-      older = last.created_at;
-      cursor = null;
+      if (!last || last.created_at === cursor) break;
+      cursor = last.created_at;
     }
     return collected.slice(0, 101);
   }

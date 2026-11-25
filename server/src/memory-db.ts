@@ -275,7 +275,7 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
             return Date.parse(row.created_at) < older;
           })
           .map(stripUser)
-          .sort((left, right) => right.created_at.localeCompare(left.created_at));
+          .sort((left, right) => left.created_at.localeCompare(right.created_at));
       },
       async listAgentTitles() {
         const titles = [];

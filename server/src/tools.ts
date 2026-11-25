@@ -400,7 +400,6 @@ export async function listFeedback(
   sinceOrOptions?: string | { since?: string; before?: string; unreadOnly?: boolean },
 ): Promise<{
   cursor: string | null;
-  before: string | null;
   has_more: boolean;
   events: (FeedbackEvent & {
     title: string | null;
@@ -427,19 +426,17 @@ export async function listFeedback(
     db.listAgentTitles(),
   ]);
   const events = withSaveReasons(loaded.filter((event) => event.action !== "context"))
-    .sort((left, right) => right.created_at.localeCompare(left.created_at) || (right.updated_at ?? "").localeCompare(left.updated_at ?? ""));
+    .sort((left, right) => left.created_at.localeCompare(right.created_at) || (left.updated_at ?? "").localeCompare(right.updated_at ?? ""));
   const page = events.slice(0, FEEDBACK_READ_LIMIT);
   const items = await db.findItemsByIds(page.flatMap((event) => (event.item_id ? [event.item_id] : [])));
   const byId = new Map(items.map((item) => [item.id, item]));
   const titleByGrant = new Map(titles.map((row) => [row.grant_id, row.label || row.agent_name || null]));
-  const newest = page.reduce<string | null>((latest, event) => {
-    const stamp = [event.created_at, event.updated_at].filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
-    if (!stamp) return latest;
-    return !latest || stamp > latest ? stamp : latest;
-  }, null);
+  const last = page[page.length - 1];
+  const cursorStamp = last
+    ? [last.created_at, last.updated_at].filter((value): value is string => Boolean(value)).sort().at(-1) ?? null
+    : null;
   return {
-    cursor: newest ?? options.since ?? null,
-    before: page[page.length - 1]?.created_at ?? null,
+    cursor: cursorStamp ?? options.since ?? null,
     has_more: events.length > FEEDBACK_READ_LIMIT,
     events: page.map((event) => {
       const item = event.item_id ? byId.get(event.item_id) : undefined;

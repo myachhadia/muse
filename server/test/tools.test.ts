@@ -352,13 +352,13 @@ describe("recommendations and feedback", () => {
     const feedback = await listFeedback(db);
     assert.deepEqual(
       feedback.events.map((event) => event.action),
-      ["dismiss", "save"],
+      ["save", "dismiss"],
     );
-    assert.equal(feedback.events[0]?.item_id, itemId);
-    assert.deepEqual(feedback.events[0]?.reasons, ["Too expensive"]);
-    assert.equal(feedback.events[0]?.note, "Not at 48");
-    assert.equal(feedback.events[0]?.brand_name, "Vuori");
-    assert.equal(feedback.events[0]?.category, "Tops");
+    assert.equal(feedback.events[1]?.item_id, itemId);
+    assert.deepEqual(feedback.events[1]?.reasons, ["Too expensive"]);
+    assert.equal(feedback.events[1]?.note, "Not at 48");
+    assert.equal(feedback.events[1]?.brand_name, "Vuori");
+    assert.equal(feedback.events[1]?.category, "Tops");
     assert.equal(feedback.has_more, false);
     const next = await listFeedback(db, feedback.cursor ?? undefined);
     assert.deepEqual(next.events, []);
