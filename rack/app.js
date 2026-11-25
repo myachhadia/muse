@@ -87,6 +87,10 @@
     return window.MUSE_EMAIL_AUTH_MODE === "code" ? "code" : "link";
   }
 
+  function scanEnabled() {
+    return window.MUSE_SCAN_ENABLED === true;
+  }
+
   function mailShortcut(email) {
     var domain = String(email || "").split("@")[1] || "";
     domain = domain.toLowerCase();
@@ -861,6 +865,7 @@
   }
 
   function scanControlsVisible() {
+    if (!scanEnabled()) return false;
     var drawer = document.getElementById("drawer");
     if (drawer && drawer.open) return false;
     return currentView === "discover" && signedIn() && scanLink.connected === true;
@@ -5822,6 +5827,14 @@
       document.title = failed.length ? "SELFTEST FAIL " + failed.length : "SELFTEST PASS";
     }
     function text(sel) { var n = document.querySelector(sel); return n ? n.textContent : ""; }
+    function scanUiHidden() {
+      var labels = { "Scan for more": true, "Refresh": true, "Check for new picks": true };
+      var labeled = Array.prototype.some.call(document.querySelectorAll("button"), function (btn) {
+        return labels[btn.textContent] === true;
+      });
+      var scanDialog = document.getElementById("scan");
+      return !labeled && !document.getElementById("scan-row") && !document.querySelector("[data-action='open-scan'], [data-action='refresh-recommendations'], [data-action='reload-catalog']") && !(scanDialog && scanDialog.open);
+    }
     function drawerSections() {
       return Array.prototype.map.call(document.querySelectorAll("#drawer summary h3"), function (node) { return node.textContent; });
     }
@@ -5846,6 +5859,14 @@
       render();
       var landing = document.getElementById("landing");
       check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent.indexOf("picked by your agent") !== -1 && landing.textContent.indexOf("never in Muse") !== -1 && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && !landing.querySelector("img") && !!document.getElementById("how-it-works") && document.querySelectorAll("#landing .home-card").length === 4 && document.querySelectorAll("#landing .home-step").length === 3);
+      var support = document.getElementById("agent-support");
+      var supportSummary = support && support.querySelector("summary");
+      var supportCard = support && support.closest(".home-card");
+      var supportStartedClosed = !!support && !support.open;
+      if (supportSummary) supportSummary.click();
+      var supportText = support ? support.textContent : "";
+      var supportNames = ["Grok Bot", "Claude (claude.ai)", "Gemini CLI", "GitHub Copilot in VS Code", "ChatGPT"];
+      check("agent-support", currentView === "home" && supportStartedClosed && !!supportSummary && supportSummary.tagName === "SUMMARY" && supportSummary.textContent === AGENT_SUPPORT_LABEL && !!supportCard && supportCard.querySelector("h2").textContent === "Connect any agent" && support.open && support.querySelectorAll("li").length === AGENT_SUPPORT.length && supportNames.every(function (name) { return supportText.indexOf(name) !== -1; }) && supportText.indexOf("ChatGPT: Supported, including Free (add Muse as a custom connector).") !== -1 && supportText.indexOf(AGENT_SUPPORT_NOTE) !== -1);
       document.querySelector("#landing [data-action='get-started']").click();
       check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-lede").textContent === "Sign in or create an account" && document.getElementById("account-password-row").hidden && document.getElementById("account-name-row").hidden && !document.getElementById("account-create"));
       document.getElementById("account").close();
@@ -6245,8 +6266,10 @@
       scanLink.loading = false;
       scanLink.url = "";
       render();
-      check("hosted-shows-scan", !!document.querySelector("[data-action='open-scan']") && !!document.querySelector("[data-action='refresh-recommendations']") && !document.querySelector("[data-action='reload-catalog']") && document.getElementById("account-scan").hidden);
-      check("scan-pending-box", text("#scan-notice").indexOf("Your bot is looking for new picks") !== -1 && text("#scan-notice").indexOf("next time your bot runs") !== -1 && !!document.querySelector("#scan-notice .scan-spinner"));
+      if (scanEnabled()) {
+        check("hosted-shows-scan", !!document.querySelector("[data-action='open-scan']") && !!document.querySelector("[data-action='refresh-recommendations']") && !document.querySelector("[data-action='reload-catalog']") && document.getElementById("account-scan").hidden);
+        check("scan-pending-box", text("#scan-notice").indexOf("Your bot is looking for new picks") !== -1 && text("#scan-notice").indexOf("next time your bot runs") !== -1 && !!document.querySelector("#scan-notice .scan-spinner"));
+      }
       showRecommendationFeed([
         {
           id: "hosted-old",
@@ -6271,11 +6294,13 @@
       ]);
       state.scanRequest.fulfilled_at = "2026-11-23T01:00:01.000Z";
       render();
-      check("scan-new-picks", !!document.querySelector("[data-action='see-new-picks']") && !document.querySelector("#scan-notice .scan-spinner") && text("#scan-notice").indexOf("See new picks") !== -1);
-      document.querySelector("[data-action='see-new-picks']").click();
-      check("scan-new-filter", document.querySelectorAll("#grid .card").length === 1 && document.querySelector("#grid .card").getAttribute("data-product") === "hosted-new" && !!document.querySelector("[data-action='show-all-picks']"));
-      document.querySelector("[data-action='show-all-picks']").click();
-      check("scan-new-all", document.querySelectorAll("#grid .card").length === 2 && !ui.addedAfter);
+      if (scanEnabled()) {
+        check("scan-new-picks", !!document.querySelector("[data-action='see-new-picks']") && !document.querySelector("#scan-notice .scan-spinner") && text("#scan-notice").indexOf("See new picks") !== -1);
+        document.querySelector("[data-action='see-new-picks']").click();
+        check("scan-new-filter", document.querySelectorAll("#grid .card").length === 1 && document.querySelector("#grid .card").getAttribute("data-product") === "hosted-new" && !!document.querySelector("[data-action='show-all-picks']"));
+        document.querySelector("[data-action='show-all-picks']").click();
+        check("scan-new-all", document.querySelectorAll("#grid .card").length === 2 && !ui.addedAfter);
+      }
       catalogFeed = hostedFeed;
       ORDER = hostedOrder;
       recommendationPieces = hostedRec;
@@ -6355,8 +6380,34 @@
       var stackDrift = phoneLoop ? flowCenters.reduce(function (max, x) { return Math.max(max, Math.abs(x - columnMid)); }, 0) : 0;
       check("about-flow-centered", Math.abs(flowAxis - columnMid) <= 2 && stackDrift <= 2, Math.abs(flowAxis - columnMid).toFixed(2));
       check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
-      var scanPrompt = document.getElementById("about-scan-prompt");
-      check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1 && aboutText.indexOf("The routine must be on (Active). The key field takes only the secret, not the Bearer prefix.") !== -1 && aboutText.indexOf("If a scan doesn't start, or you ask again while one is going, check with your bot for its status.") !== -1 && document.getElementById("about-scan-signin").textContent === "Sign in to connect Scan." && !document.getElementById("about").contains(document.getElementById("account-scan")) && !document.getElementById("account").contains(document.getElementById("account-scan")));
+      if (scanEnabled()) {
+        var scanPrompt = document.getElementById("about-scan-prompt");
+        check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1 && aboutText.indexOf("The routine must be on (Active). The key field takes only the secret, not the Bearer prefix.") !== -1 && aboutText.indexOf("If a scan doesn't start, or you ask again while one is going, check with your bot for its status.") !== -1 && document.getElementById("about-scan-signin").textContent === "Sign in to connect Scan." && !document.getElementById("about").contains(document.getElementById("account-scan")) && !document.getElementById("account").contains(document.getElementById("account-scan")));
+        var aboutScanApi = window.__museSessionApi;
+        window.__museSessionApi = {
+          mode: "supabase",
+          session: function () { return { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
+        };
+        go("#about");
+        var aboutForm = document.getElementById("account-scan");
+        check("about-scan-webhook", !!aboutForm && document.getElementById("about").contains(aboutForm) && aboutForm.hidden === false && !!document.getElementById("scan-webhook-url") && !document.getElementById("about-scan-signin"));
+        window.__museSessionApi = aboutScanApi;
+        go("#about");
+      } else {
+        check("about-scan-off", aboutText.indexOf("Connect Scan") === -1 && aboutText.indexOf("Sign in to connect Scan") === -1 && !document.getElementById("about-scan-prompt") && !document.getElementById("about-copy-scan") && !document.getElementById("about-scan-signin") && !document.getElementById("about").contains(document.getElementById("account-scan")) && document.getElementById("account-scan").hidden);
+        var aboutScanApiOff = window.__museSessionApi;
+        window.__museSessionApi = {
+          mode: "supabase",
+          session: function () { return { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
+        };
+        scanLink.connected = true;
+        go("#about");
+        var setupOff = document.getElementById("about-setup");
+        check("about-scan-off-signed-in", !!setupOff && setupOff.textContent.indexOf("Connect Scan") === -1 && setupOff.textContent.indexOf("Sign in to connect Scan") === -1 && !document.getElementById("about").contains(document.getElementById("account-scan")) && document.getElementById("account-scan").hidden && !document.getElementById("scan").open);
+        window.__museSessionApi = aboutScanApiOff;
+        scanLink.connected = false;
+        go("#about");
+      }
       check("about-receipt-tip", aboutText.indexOf("Ask your agent to scan your email for past clothing receipts and add those pieces to your closet.") !== -1 && !!document.querySelector("#about-tips li"));
       go("#discover");
       check("landing-clean", text("#outlet").indexOf(staleLine) === -1 && text("#outlet").indexOf("Connect your bot") === -1 && text("#outlet").indexOf("Set up your bot") === -1 && text("#outlet").indexOf("Set up my agent") === -1 && text("#outlet").indexOf(MCP_URL) === -1 && text("#outlet").indexOf("Occasion tags are tentative") === -1 && text("#outlet").indexOf(PRIVACY_TEXT) === -1 && text(".site-footer").indexOf("Local rack") === -1 && text(".site-footer").indexOf("MUSE") === -1 && text(".site-footer").indexOf(PRIVACY_TEXT) === -1 && !document.getElementById("connect-bot") && !document.getElementById("about-setup") && !document.getElementById("rack-note"));
@@ -6390,10 +6441,25 @@
       scanLink.connected = false;
       render();
       check("scan-hidden-no-webhook", currentView === "discover" && signedIn() && !document.querySelector("[data-action='open-scan']") && !document.getElementById("scan-row"));
+      if (!scanEnabled()) check("scan-off-no-webhook", signedIn() && scanLink.connected === false && scanUiHidden());
       scanLink.connected = true;
       scanLink.url = "";
       render();
-      check("scan-shown-rack", !!document.querySelector("[data-action='open-scan']") && document.querySelector("[data-action='open-scan']").textContent === "Scan for more" && !!document.querySelector("[data-action='refresh-recommendations'], [data-action='reload-catalog']") && !!document.getElementById("scan-row"));
+      if (scanEnabled()) {
+        check("scan-shown-rack", !!document.querySelector("[data-action='open-scan']") && document.querySelector("[data-action='open-scan']").textContent === "Scan for more" && !!document.querySelector("[data-action='refresh-recommendations'], [data-action='reload-catalog']") && !!document.getElementById("scan-row"));
+      } else {
+        var scanFeed = catalogFeed;
+        catalogFeed = false;
+        render();
+        var hiddenRefresh = scanUiHidden();
+        catalogFeed = true;
+        render();
+        var hiddenCheck = scanUiHidden();
+        catalogFeed = scanFeed;
+        render();
+        openScan(document.body);
+        check("scan-off-with-webhook", signedIn() && scanLink.connected === true && hiddenRefresh && hiddenCheck && scanUiHidden());
+      }
       go("#style");
       check("scan-hidden-style", currentView === "style" && !document.querySelector("[data-action='open-scan']") && !document.querySelector("[data-action='refresh-recommendations']") && !document.getElementById("scan-row"));
       go("#saved");
@@ -6405,7 +6471,16 @@
       check("scan-hides-after-remove", !document.querySelector("[data-action='open-scan']") && !document.getElementById("scan-row"));
       scanLink.connected = true;
       render();
-      check("scan-shows-after-save", !!document.querySelector("[data-action='open-scan']"));
+      if (scanEnabled()) check("scan-shows-after-save", !!document.querySelector("[data-action='open-scan']"));
+      var scanFlagBefore = window.MUSE_SCAN_ENABLED;
+      window.MUSE_SCAN_ENABLED = true;
+      render();
+      var restoredScan = document.querySelector("[data-action='open-scan']");
+      var scanRestored = !!restoredScan && restoredScan.textContent === "Scan for more" && !!document.getElementById("scan-row") && !!document.querySelector("[data-action='refresh-recommendations'], [data-action='reload-catalog']");
+      if (scanFlagBefore === undefined) delete window.MUSE_SCAN_ENABLED;
+      else window.MUSE_SCAN_ENABLED = scanFlagBefore;
+      render();
+      check("scan-flag-restores", scanRestored && (scanEnabled() || scanUiHidden()));
       window.__museSessionApi = scanApiBefore;
       scanLink.connected = false;
       scanLink.loaded = false;
@@ -7501,6 +7576,7 @@
       var origFetch = window.fetch;
       var consoles = { log: console.log, info: console.info, warn: console.warn, error: console.error, debug: console.debug };
       var logs = [];
+      var scanSheetFlag = window.MUSE_SCAN_ENABLED;
       function noteLog() { logs.push(Array.prototype.join.call(arguments, " ")); }
       function restoreScanTest() {
         restoreScanHook = function () {};
@@ -7516,6 +7592,8 @@
         scanLink.loaded = false;
         scanLink.url = "";
         ui.scanOpener = null;
+        if (scanSheetFlag === undefined) delete window.MUSE_SCAN_ENABLED;
+        else window.MUSE_SCAN_ENABLED = scanSheetFlag;
         var scanDialog = document.getElementById("scan");
         if (scanDialog && scanDialog.open) scanDialog.close();
       }
@@ -7539,6 +7617,7 @@
       scanLink.loaded = true;
       scanLink.loading = false;
       scanLink.url = "";
+      window.MUSE_SCAN_ENABLED = true;
       go("#store/discover");
       var readyBtn = document.querySelector("[data-action='open-scan']");
       check("scan-enabled", !!readyBtn && !readyBtn.disabled && readyBtn.title.indexOf(secret) === -1 && readyBtn.title.indexOf("https://") === -1);
@@ -8108,11 +8187,33 @@
     ]);
   }
 
+  var AGENT_SUPPORT_LABEL = "Check if my AI subscription is supported";
+  var AGENT_SUPPORT = [
+    "Grok Bot: Supported. Add Muse as a custom connector.",
+    "Claude (claude.ai): Supported on Free and paid plans (Free allows one custom connector).",
+    "Gemini CLI: Supported (free).",
+    "GitHub Copilot in VS Code: Supported, including Copilot Free.",
+    "ChatGPT: Supported, including Free (add Muse as a custom connector)."
+  ];
+  var AGENT_SUPPORT_NOTE = "Any app that can add a custom MCP connector with sign-in can connect. Checked Nov 2026.";
+
   function homeCard(title, body) {
     return h("article", { class: "home-card" }, [
       h("h2", { text: title }),
       h("p", { text: body })
     ]);
+  }
+
+  function agentSupport() {
+    var details = h("details", { id: "agent-support", class: "home-support" });
+    details.appendChild(h("summary", { text: AGENT_SUPPORT_LABEL }));
+    var list = h("ul", { class: "home-support-list" });
+    AGENT_SUPPORT.forEach(function (line) {
+      list.appendChild(h("li", { text: line }));
+    });
+    details.appendChild(list);
+    details.appendChild(h("p", { class: "home-support-note", text: AGENT_SUPPORT_NOTE }));
+    return details;
   }
 
   function homeView() {
@@ -8137,7 +8238,11 @@
       ["Connect any agent", "Any shopping bot or assistant that can call a webhook or MCP."],
       ["A storefront that's yours", "The rack shows the picks your agent writes for you."],
       ["Learns from every save and dismiss", "The reasons you leave feed the next picks."]
-    ].forEach(function (card) { features.appendChild(homeCard(card[0], card[1])); });
+    ].forEach(function (card) {
+      var node = homeCard(card[0], card[1]);
+      if (card[0] === "Connect any agent") node.appendChild(agentSupport());
+      features.appendChild(node);
+    });
     page.appendChild(features);
 
     var how = h("section", { id: "how-it-works", class: "home-block" });
@@ -8207,19 +8312,21 @@
     setup.appendChild(h("div", { class: "about-copy-row" }, [
       h("button", { type: "button", class: "btn-secondary", id: "about-copy", "data-action": "copy-prompt", text: "Copy" })
     ]));
-    setup.appendChild(h("h3", { class: "about-scan-title", text: "Connect Scan to your bot" }));
-    setup.appendChild(h("p", { text: "In your bot, create a routine with a webhook trigger. Paste the POST URL and the sender key here. Muse stores the key on the server and does not show it again. Without that webhook, Scan for more waits until the next time your bot runs." }));
-    setup.appendChild(h("p", { text: "The routine must be on (Active). The key field takes only the secret, not the Bearer prefix." }));
-    setup.appendChild(h("p", { text: "If a scan doesn't start, or you ask again while one is going, check with your bot for its status." }));
-    setup.appendChild(h("pre", { id: "about-scan-prompt", class: "about-prompt", text: SCAN_ROUTINE_PROMPT }));
-    setup.appendChild(h("div", { class: "about-copy-row" }, [
-      h("button", { type: "button", class: "btn-secondary", id: "about-copy-scan", "data-action": "copy-scan-prompt", text: "Copy" })
-    ]));
-    if (signedIn() && accountApi() && accountApi().mode !== "fixture") {
-      var scanConnect = document.getElementById("account-scan");
-      if (scanConnect) setup.appendChild(scanConnect);
-    } else {
-      setup.appendChild(h("p", { id: "about-scan-signin", text: "Sign in to connect Scan." }));
+    if (scanEnabled()) {
+      setup.appendChild(h("h3", { class: "about-scan-title", text: "Connect Scan to your bot" }));
+      setup.appendChild(h("p", { text: "In your bot, create a routine with a webhook trigger. Paste the POST URL and the sender key here. Muse stores the key on the server and does not show it again. Without that webhook, Scan for more waits until the next time your bot runs." }));
+      setup.appendChild(h("p", { text: "The routine must be on (Active). The key field takes only the secret, not the Bearer prefix." }));
+      setup.appendChild(h("p", { text: "If a scan doesn't start, or you ask again while one is going, check with your bot for its status." }));
+      setup.appendChild(h("pre", { id: "about-scan-prompt", class: "about-prompt", text: SCAN_ROUTINE_PROMPT }));
+      setup.appendChild(h("div", { class: "about-copy-row" }, [
+        h("button", { type: "button", class: "btn-secondary", id: "about-copy-scan", "data-action": "copy-scan-prompt", text: "Copy" })
+      ]));
+      if (signedIn() && accountApi() && accountApi().mode !== "fixture") {
+        var scanConnect = document.getElementById("account-scan");
+        if (scanConnect) setup.appendChild(scanConnect);
+      } else {
+        setup.appendChild(h("p", { id: "about-scan-signin", text: "Sign in to connect Scan." }));
+      }
     }
     page.appendChild(setup);
     var tips = aboutSection("about-tips", "Tips and tricks");
@@ -8964,7 +9071,7 @@
     var section = document.getElementById("account-scan");
     if (!section) return;
     var api = accountApi();
-    var show = signedIn() && api && api.mode !== "fixture" && !!section.closest("#about");
+    var show = scanEnabled() && signedIn() && api && api.mode !== "fixture" && !!section.closest("#about");
     section.hidden = !show;
     if (!show) return;
     var form = document.getElementById("account-scan-form");
