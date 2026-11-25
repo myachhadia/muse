@@ -15,6 +15,7 @@ const feedbackContext = readFileSync(new URL("../../supabase/migrations/20261122
 const itemSubcategory = readFileSync(new URL("../../supabase/migrations/20261122240000_item_subcategory.sql", import.meta.url), "utf8");
 const itemAvailability = readFileSync(new URL("../../supabase/migrations/20261125020000_item_availability.sql", import.meta.url), "utf8");
 const multiAgent = readFileSync(new URL("../../supabase/migrations/20261125040000_multi_agent.sql", import.meta.url), "utf8");
+const agentSignals = readFileSync(new URL("../../supabase/migrations/20261125120000_agent_signals.sql", import.meta.url), "utf8");
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const tables = ["profiles", "brands", "styles", "items", "saves", "dismissals", "purchase_records", "closet_items"];
@@ -108,6 +109,24 @@ describe("migration text", () => {
     assert.match(multiAgent, /grant select, insert, delete on public\.feedback_agent_reads to authenticated/);
     assert.doesNotMatch(multiAgent, /service_role|SUPABASE_SERVICE_ROLE|payment_intent|stripe/i);
     assert.doesNotMatch(multiAgent, /grant [^;]* to anon/i);
+    assert.match(agentSignals, /create table if not exists public\.agent_connections/);
+    assert.match(agentSignals, /create table if not exists public\.agent_signals/);
+    assert.match(agentSignals, /primary key \(user_id, grant_id\)/);
+    assert.match(agentSignals, /char_length\(label\) between 1 and 40/);
+    assert.match(agentSignals, /create index if not exists agent_signals_user_grant_created_idx/);
+    assert.match(agentSignals, /offset 20/);
+    assert.match(agentSignals, /key not in \('tool', 'has_image', 'item_id'\)/);
+    assert.match(agentSignals, /alter table public\.agent_connections enable row level security/);
+    assert.match(agentSignals, /alter table public\.agent_connections force row level security/);
+    assert.match(agentSignals, /alter table public\.agent_signals enable row level security/);
+    assert.match(agentSignals, /alter table public\.agent_signals force row level security/);
+    assert.match(agentSignals, /create policy agent_connections_owner on public\.agent_connections[\s\S]*for all to authenticated[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(agentSignals, /create policy agent_signals_owner on public\.agent_signals[\s\S]*for all to authenticated[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
+    assert.match(agentSignals, /revoke all on public\.agent_connections from anon, public/);
+    assert.match(agentSignals, /revoke all on public\.agent_signals from anon, public/);
+    assert.match(agentSignals, /has_image is true only when/);
+    assert.doesNotMatch(agentSignals, /service_role|SUPABASE_SERVICE_ROLE|sb_secret|payment_intent|stripe/i);
+    assert.doesNotMatch(agentSignals, /grant [^;]* to anon/i);
     for (const match of migration.matchAll(/create table public\.\w+ \(([\s\S]*?)\n\);/g)) {
       assert.doesNotMatch(match[1] ?? "", /\bstock\b|\brating\b|\breviews?\b|\bstripe\b|\bpayment_/i);
     }
@@ -391,6 +410,73 @@ describe("platform daily ceiling", () => {
       "select table_name as name from information_schema.tables where table_schema = 'public' and table_name = 'usage_daily'",
     );
     assert.equal(tables.rows[0]?.name, "usage_daily");
+  });
+});
+
+describe("agent signals", () => {
+  it("keeps the newest 20, overwrites a forged user id, and hides the other account", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      create schema if not exists auth;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid
+      language sql stable
+      as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create role anon nologin;
+      create role authenticated nologin;
+    `);
+    await db.exec(migration);
+    await db.exec(agentSignals);
+    await db.exec(`
+      grant authenticated to current_user;
+      grant anon to current_user;
+      grant usage on schema auth to authenticated, anon;
+      grant execute on function auth.uid() to authenticated, anon;
+      insert into auth.users (id) values ('${USER_A}'), ('${USER_B}');
+    `);
+
+    await asUser(
+      db,
+      USER_A,
+      `insert into public.agent_connections (user_id, grant_id, client_id, agent_name, agent_type)
+       values ('${USER_B}', 'grant-a', 'https://chatgpt.example/client', 'ChatGPT', 'ChatGPT')`,
+    );
+    const owned = await asUser(db, USER_A, "select user_id::text, grant_id from public.agent_connections");
+    assert.deepEqual(owned, [{ user_id: USER_A, grant_id: "grant-a" }]);
+    assert.deepEqual(await asUser(db, USER_B, "select grant_id from public.agent_connections"), []);
+    await assert.rejects(() => asUser(
+      db,
+      USER_A,
+      `insert into public.agent_connections (grant_id, client_id, agent_name, agent_type, label)
+       values ('grant-long', 'https://chatgpt.example/client', 'ChatGPT', 'ChatGPT', '${"x".repeat(41)}')`,
+    ));
+
+    for (let i = 0; i < 21; i += 1) {
+      await asUser(
+        db,
+        USER_A,
+        `select public.record_agent_signal(
+          'grant-a',
+          'https://chatgpt.example/client',
+          'ChatGPT',
+          'ChatGPT',
+          'write_ok',
+          '{"tool":"add_recommendations","has_image":true}'::jsonb
+        )`,
+      );
+    }
+    const counted = await asUser(db, USER_A, "select count(*)::int as n, max(write_count) as writes, max(image_write_count) as images from public.agent_signals s join public.agent_connections c using (user_id, grant_id) where c.grant_id = 'grant-a'");
+    assert.equal(counted[0]?.n, 20);
+    assert.equal(Number(counted[0]?.writes), 21);
+    assert.equal(Number(counted[0]?.images), 21);
+    await assert.rejects(() => asUser(
+      db,
+      USER_A,
+      `select public.record_agent_signal('grant-a', 'https://chatgpt.example/client', 'ChatGPT', 'ChatGPT', 'write_ok', '{"token":"secret"}'::jsonb)`,
+    ));
+    assert.deepEqual(await asUser(db, USER_B, "select id from public.agent_signals"), []);
+    await assert.rejects(() => db.exec("set role anon; select * from public.agent_signals"));
+    await db.exec("reset role");
   });
 });
 

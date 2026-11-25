@@ -6,9 +6,11 @@ import {
   OAuthResourceServer,
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
-import { runWithAgentRequest } from "./agent-identity.ts";
+import { currentAgent, runWithAgentRequest, storedAgent } from "./agent-identity.ts";
 import { handleAgentsRequest } from "./agents-api.ts";
-import { mcpHandler, needsWrite, runWithEnv } from "./mcp.ts";
+import { agentTypeFromClient, grantIdFromAccessToken, itemIdFromValue, signalFromWrite } from "./agent-signals.ts";
+import { createAgentSignalStore, recordAgentSignalQuietly } from "./agent-signal-store.ts";
+import { mcpHandler, needsWrite, runWithEnv, writeToolCalls } from "./mcp.ts";
 import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformAuthError, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "./platform.ts";
 import { dailyCapsEnabled } from "./quota.ts";
 import { handleScanRequest } from "./scan-api.ts";
@@ -39,7 +41,11 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
             jwtSecret: options.env.SUPABASE_JWT_SECRET,
             props,
           });
+          await noteRefresh(options, props.supabaseAccessToken, "token_refreshed");
         } catch (error) {
+          if (!(error instanceof OAuthError)) {
+            await noteRefresh(options, props.supabaseAccessToken, "refresh_failed");
+          }
           if (error instanceof OAuthError) throw error;
           console.error(JSON.stringify({ message: "supabase refresh failed", error: error instanceof Error ? error.message : "error" }));
           throw new OAuthError("invalid_grant", { description: "Supabase session is no longer valid" });
@@ -64,21 +70,31 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
           const allowed = await consumePlatformQuota(workerEnv, props.supabaseAccessToken, { requests: 1, kvWrites: 0 });
           if (!allowed) return busyResponse();
         }
+        let writeCalls: { name: string; args: unknown }[] = [];
         if (request.method === "POST") {
           const body = await readLimitedJson(request);
           if (body === "too-big") return new Response("Payload too large", { status: 413 });
+          writeCalls = writeToolCalls(body);
           if (needsWrite(body) && !ctx.auth.scope.includes("muse:write")) {
             return insufficientScope(ctx.auth, ["muse:read", "muse:write"]);
           }
         }
         const clientId = ctx.auth.clientId;
+        const grantId = ctx.auth.userId ? grantIdFromAccessToken(ctx.auth.token, ctx.auth.userId) : null;
         return runWithEnv(workerEnv, () =>
           runWithAgentRequest(
             {
               clientId,
               lookupClient: (id) => auth.getOAuthApi(workerEnv).lookupClient(id),
             },
-            () => mcpHandler(request, workerEnv, ctx),
+            async () => {
+              const response = await mcpHandler(request, workerEnv, ctx);
+              const call = writeCalls.length === 1 ? writeCalls[0] : undefined;
+              if (call && props?.supabaseAccessToken && grantId && clientId) {
+                await noteWrite(workerEnv, props.supabaseAccessToken, grantId, clientId, call, response.clone());
+              }
+              return response;
+            },
           ),
         );
       },
@@ -86,6 +102,69 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
   });
   servers = { auth, resource };
   return servers;
+}
+
+async function noteRefresh(
+  options: { env: Env; clientId: string; grantId: string },
+  accessToken: string | undefined,
+  kind: "token_refreshed" | "refresh_failed",
+): Promise<void> {
+  if (!accessToken) return;
+  try {
+    const client = await getServers(options.env).auth.getOAuthApi(options.env).lookupClient(options.clientId);
+    const stamp = storedAgent({ clientId: options.clientId, name: client?.clientName });
+    if (!stamp) return;
+    await recordAgentSignalQuietly(options.env, accessToken, {
+      grantId: options.grantId,
+      clientId: stamp.clientId,
+      agentName: stamp.name,
+      agentType: agentTypeFromClient(stamp.clientId, client?.clientName),
+      kind,
+      detail: {},
+    });
+  } catch {
+    console.error(JSON.stringify({ message: "agent signal failed" }));
+  }
+}
+
+async function noteWrite(
+  env: Env,
+  accessToken: string,
+  grantId: string,
+  clientId: string,
+  call: { name: string; args: unknown },
+  response: Response,
+): Promise<void> {
+  const outcome = await toolOutcome(response);
+  if (!outcome) return;
+  const agent = await currentAgent();
+  const stamp = agent ?? storedAgent({ clientId, name: null });
+  if (!stamp) return;
+  await recordAgentSignalQuietly(env, accessToken, signalFromWrite({
+    grantId,
+    clientId: stamp.clientId,
+    agentName: stamp.name,
+    agentType: agentTypeFromClient(stamp.clientId, stamp.name),
+    tool: call.name,
+    input: call.args,
+    ok: outcome.ok,
+    itemId: outcome.itemId,
+  }));
+}
+
+async function toolOutcome(response: Response): Promise<{ ok: boolean; itemId: string | null } | null> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return null;
+  }
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as { error?: unknown; result?: { isError?: boolean; structuredContent?: unknown } };
+  if (record.error) return { ok: false, itemId: null };
+  if (!record.result) return null;
+  if (record.result.isError) return { ok: false, itemId: null };
+  return { ok: true, itemId: itemIdFromValue(record.result.structuredContent) };
 }
 
 function busyResponse(): Response {
@@ -109,10 +188,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     return handleScanRequest(request, env);
   }
   if (path === "/agents" || path.startsWith("/agents/")) {
+    const store = createAgentSignalStore({ supabaseUrl: env.SUPABASE_URL, anonKey: env.SUPABASE_ANON_KEY });
     return handleAgentsRequest(request, env, {
       listUserGrants: (userId, options) => auth.getOAuthApi(guarded).listUserGrants(userId, options),
       revokeGrant: (grantId, userId) => auth.getOAuthApi(guarded).revokeGrant(grantId, userId),
       lookupClient: (clientId) => auth.getOAuthApi(guarded).lookupClient(clientId),
+      loadHealth: (accessToken) => store.load(accessToken),
+      recordSignal: (accessToken, event) => store.record(accessToken, event),
+      setLabel: (accessToken, row) => store.setLabel(accessToken, row),
     });
   }
   if (path === "/mcp" || path.startsWith("/.well-known/oauth-protected-resource")) {
