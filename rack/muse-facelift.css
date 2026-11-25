@@ -232,7 +232,7 @@ dialog::backdrop, #drawer::backdrop { background: rgba(22, 22, 22, .42); backdro
 #account .form-row label { font: var(--text-label); letter-spacing: 0; text-transform: none; color: var(--color-ink); }
 #account input { border-radius: var(--radius-sm); border-color: var(--color-border-strong); box-shadow: var(--shadow-xs); }
 #account input:focus { border-color: var(--color-focus); box-shadow: 0 0 0 3px var(--color-accent-soft); }
-#account input.code-box { border-radius: var(--radius-sm); font: 400 22px/46px var(--font-mono); height: 48px; }
+#account input.code-box { border-radius: var(--radius-sm); font: 400 22px/48px var(--font-mono); height: 48px; }
 #account .stack .btn-primary { min-height: 48px; }
 .account-close { border-radius: var(--radius-full); }
 
@@ -1355,3 +1355,58 @@ button.account-nav[aria-current="page"]:hover {
   .panel { padding: var(--space-5); }
   .rrow { grid-template-columns: 48px minmax(0, 1fr); }
   .rlist { padding: 0 var(--space-4); }
+}
+
+/* D4 focus, keyboard, and reduced motion.
+   The phone query above was missing its closing brace. It is closed here so these
+   rules are not trapped inside max-width: 720px. No other D4 PR edits that query.
+   This block does not edit the root focus-visible rule or the card hover rule.
+   Under reduced motion the query below cancels scale(1.025), so the photo does not jump.
+   Skeleton shimmer is turned off in the empty-filters block, in its own query.
+   The code-box line-height above is 48px. Other off-scale values in this file are
+   D3 sizes (36px chips and discs, landing float offsets) and are left as they are. */
+html.keyboard .about-nav button:focus,
+html.keyboard .about-nav button:focus-visible,
+html.keyboard #first-run button:focus,
+html.keyboard #first-run button:focus-visible,
+html.keyboard #first-run input:focus,
+html.keyboard #first-run input:focus-visible,
+html.keyboard .empty button:focus,
+html.keyboard .empty button:focus-visible,
+html.keyboard #empty button:focus,
+html.keyboard #empty button:focus-visible,
+html.keyboard .subcat:focus,
+html.keyboard .subcat:focus-visible,
+html.keyboard .chip:focus,
+html.keyboard .chip:focus-visible,
+html.keyboard .agent-banner a:focus,
+html.keyboard .agent-banner a:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+.about-nav button:active { background: var(--color-border-subtle); }
+#first-run [data-action="setup-chip"]:hover:not([aria-pressed="true"]) { border-color: var(--color-ink); }
+#first-run [data-action="setup-chip"]:active:not([aria-pressed="true"]) { background: var(--color-well); }
+#first-run [data-action="setup-next"]:active:not(:disabled) { background: var(--color-accent-hover); }
+.subcat:hover:not([aria-disabled="true"]):not([aria-pressed="true"]),
+.chip:hover:not([aria-pressed="true"]) { border-color: var(--color-ink); }
+.subcat:active:not([aria-disabled="true"]):not([aria-pressed="true"]),
+.chip:active:not([aria-pressed="true"]) { background: var(--color-well); }
+.empty button:active, #empty button:active { background: var(--color-well); }
+#first-run button:disabled,
+#first-run input:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 720px) {
+  .subcat, .chip,
+  #first-run [data-action="setup-chip"],
+  .about-nav button,
+  .empty button, #empty button,
+  .agent-banner a, #agent-banner a,
+  #first-run input[type="text"],
+  #first-run input[type="number"] { min-height: 44px; }
+  .subcat, .chip, #first-run [data-action="setup-chip"] { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card .photo-btn img,
+  .card .photo-btn.is-hot img { transform: none; }
+}
