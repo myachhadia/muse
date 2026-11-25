@@ -6,9 +6,9 @@ import {
   OAuthResourceServer,
 } from "@cloudflare/workers-oauth-provider";
 import { handleAuthorize, handleCallback, handleLogin } from "./auth-pages.ts";
-import { currentAgent, runWithAgentRequest, storedAgent } from "./agent-identity.ts";
+import { currentAgent, newestGrantId, runWithAgentRequest, storedAgent } from "./agent-identity.ts";
 import { handleAgentsRequest } from "./agents-api.ts";
-import { agentTypeFromClient, grantIdFromAccessToken, itemIdFromValue, signalFromWrite } from "./agent-signals.ts";
+import { agentTypeFromClient, itemIdFromValue, signalFromWrite } from "./agent-signals.ts";
 import { createAgentSignalStore, recordAgentSignalQuietly } from "./agent-signal-store.ts";
 import { mcpHandler, needsWrite, runWithEnv, writeToolCalls } from "./mcp.ts";
 import { consumePlatformQuota, guardKvWrites, PLATFORM_BUSY_MESSAGE, PlatformAuthError, PlatformBusyError, rememberPlatformToken, runWithPlatformToken } from "./platform.ts";
@@ -70,7 +70,7 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
           const allowed = await consumePlatformQuota(workerEnv, props.supabaseAccessToken, { requests: 1, kvWrites: 0 });
           if (!allowed) return busyResponse();
         }
-        let writeCalls: { name: string; args: unknown }[] = [];
+        let writeCalls: { id: unknown; name: string; args: unknown }[] = [];
         if (request.method === "POST") {
           const body = await readLimitedJson(request);
           if (body === "too-big") return new Response("Payload too large", { status: 413 });
@@ -80,18 +80,34 @@ function getServers(env: Env): { auth: OAuthAuthorizationServer<Env>; resource: 
           }
         }
         const clientId = ctx.auth.clientId;
-        const grantId = ctx.auth.userId ? grantIdFromAccessToken(ctx.auth.token, ctx.auth.userId) : null;
+        let grantId: string | undefined;
+        if (writeCalls.length > 0 && ctx.auth.userId && clientId) {
+          try {
+            grantId = (await newestGrantId(
+              (userId, options) => auth.getOAuthApi(workerEnv).listUserGrants(userId, options),
+              ctx.auth.userId,
+              clientId,
+            )) ?? undefined;
+          } catch {
+            console.error(JSON.stringify({ message: "agent grant lookup failed" }));
+          }
+        }
+        const accessToken = props?.supabaseAccessToken;
         return runWithEnv(workerEnv, () =>
           runWithAgentRequest(
             {
               clientId,
+              grantId,
               lookupClient: (id) => auth.getOAuthApi(workerEnv).lookupClient(id),
             },
             async () => {
               const response = await mcpHandler(request, workerEnv, ctx);
-              const call = writeCalls.length === 1 ? writeCalls[0] : undefined;
-              if (call && props?.supabaseAccessToken && grantId && clientId) {
-                await noteWrite(workerEnv, props.supabaseAccessToken, grantId, clientId, call, response.clone());
+              if (writeCalls.length > 0 && accessToken && grantId && clientId) {
+                try {
+                  await noteWrites(workerEnv, accessToken, grantId, clientId, writeCalls, response.clone());
+                } catch {
+                  console.error(JSON.stringify({ message: "agent signal failed" }));
+                }
               }
               return response;
             },
@@ -127,44 +143,59 @@ async function noteRefresh(
   }
 }
 
-async function noteWrite(
+async function noteWrites(
   env: Env,
   accessToken: string,
   grantId: string,
   clientId: string,
-  call: { name: string; args: unknown },
+  calls: { id: unknown; name: string; args: unknown }[],
   response: Response,
 ): Promise<void> {
-  const outcome = await toolOutcome(response);
-  if (!outcome) return;
-  const agent = await currentAgent();
-  const stamp = agent ?? storedAgent({ clientId, name: null });
-  if (!stamp) return;
-  await recordAgentSignalQuietly(env, accessToken, signalFromWrite({
-    grantId,
-    clientId: stamp.clientId,
-    agentName: stamp.name,
-    agentType: agentTypeFromClient(stamp.clientId, stamp.name),
-    tool: call.name,
-    input: call.args,
-    ok: outcome.ok,
-    itemId: outcome.itemId,
-  }));
-}
-
-async function toolOutcome(response: Response): Promise<{ ok: boolean; itemId: string | null } | null> {
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
-    return null;
+    return;
   }
-  if (!payload || typeof payload !== "object") return null;
-  const record = payload as { error?: unknown; result?: { isError?: boolean; structuredContent?: unknown } };
-  if (record.error) return { ok: false, itemId: null };
+  const messages = Array.isArray(payload) ? payload : [payload];
+  const lone = calls.length === 1 && messages.length === 1 ? messages[0] : undefined;
+  const agent = await currentAgent();
+  const stamp = agent ?? storedAgent({ clientId, name: null });
+  if (!stamp) return;
+  for (const call of calls) {
+    const message = lone ?? messages.find((item) => {
+      const id = rpcId(item);
+      return id !== undefined && id === call.id;
+    });
+    const outcome = toolOutcome(message);
+    if (!outcome) continue;
+    await recordAgentSignalQuietly(env, accessToken, signalFromWrite({
+      grantId,
+      clientId: stamp.clientId,
+      agentName: stamp.name,
+      agentType: agentTypeFromClient(stamp.clientId, stamp.name),
+      tool: call.name,
+      input: call.args,
+      ok: outcome.ok,
+      itemId: outcome.itemId,
+    }));
+  }
+}
+
+function toolOutcome(message: unknown): { ok: boolean; itemId: string | null } | null {
+  if (!message || typeof message !== "object") return null;
+  const record = message as { error?: unknown; result?: { isError?: boolean; structuredContent?: unknown } };
+  if ("error" in record && record.error) return { ok: false, itemId: null };
   if (!record.result) return null;
   if (record.result.isError) return { ok: false, itemId: null };
   return { ok: true, itemId: itemIdFromValue(record.result.structuredContent) };
+}
+
+function rpcId(message: unknown): string | number | undefined {
+  if (!message || typeof message !== "object" || !("id" in message)) return undefined;
+  const id = (message as { id?: unknown }).id;
+  if (typeof id === "string" || typeof id === "number") return id;
+  return undefined;
 }
 
 function busyResponse(): Response {

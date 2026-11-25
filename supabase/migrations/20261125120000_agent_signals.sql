@@ -218,7 +218,6 @@ begin
     end,
     disconnected_at = case
       when p_kind = 'disconnected' then now()
-      when p_kind = 'grant_created' then null
       else public.agent_connections.disconnected_at
     end,
     refresh_failed_at = case
@@ -271,7 +270,7 @@ create policy agent_signals_owner on public.agent_signals
 
 revoke all on public.agent_connections from anon, public;
 revoke all on public.agent_signals from anon, public;
-grant select, insert, update, delete on public.agent_connections to authenticated;
+grant select, insert, update on public.agent_connections to authenticated;
 grant select, insert, delete on public.agent_signals to authenticated;
 
 revoke all on function public.agent_signals_keep_latest() from public, anon;
