@@ -16,6 +16,7 @@ PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg"}
 PUBLISHED = {
     "index.html",
     "app.css",
+    "muse-facelift.css",
     "app.js",
     "account-client.js",
     "taxonomy.js",
