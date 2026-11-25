@@ -2284,6 +2284,10 @@
     if (view === "purchased") return { view: "closet", category: "All", subcategory: "" };
     if (view === "add-piece" || view === "add" || view === "add-a-piece") return { view: "closet", category: "All", subcategory: "", openAdd: true };
     if (view === "dismissed") return { view: "style", category: "All", subcategory: "" };
+    if (view === "help") return { view: "about", category: "All", subcategory: "" };
+    if (view === "bag" || view === "delivery" || view === "payment" || view === "review" || view === "progress" || view === "confirmed") {
+      return { view: "discover", category: "All", subcategory: "" };
+    }
     if (view !== "discover") return { view: view, category: "All", subcategory: "" };
     var entry = parts[1] ? categoryBySlug(parts[1]) : null;
     if (!entry) return { view: "discover", category: "All", subcategory: "" };
@@ -2718,6 +2722,8 @@
   function shopOutlet() {
     if (currentView === "home") return homeView();
     if (currentView === "about") return aboutView();
+    if (currentView === "agents") return agentsPage();
+    if (currentView === "profile") return profilePlaceholder();
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       return gridView(visibleProducts(), emptyCopy());
     }
@@ -3829,7 +3835,7 @@
       navButton("saved", "Saved ", "saved-count"),
       navButton("closet", "Closet ", "closet-count"),
       navButton("style", "Style"),
-      h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", text: "About" }),
+      navButton("agents", "Agents"),
       accountNavButton()
     );
     menu.appendChild(nav);
@@ -4034,6 +4040,7 @@
 
   function renderStore(view) {
     view = gate(view);
+    if (view !== "agents") agentsPageStarted = false;
     currentView = view;
     var mode = view === "home" ? "home" : (["bag", "delivery", "payment", "review", "progress", "confirmed"].indexOf(view) !== -1 ? "check" : "shop");
     if (mode === "check") dismissDrawer();
@@ -5946,17 +5953,16 @@
       });
       personName = "Mya";
       catalogFeed = false;
-      go("#discover");
-      click("[data-action='open-account']");
-      click("[data-action='open-agents']");
+      go("#agents");
+      click("#agents-page [data-action='open-agents']");
       wait(60).then(function () {
         var body = document.getElementById("agents-body");
         var emptyText = body ? body.textContent : "";
         check("agents-empty", emptyText.indexOf("No agents connected yet") !== -1 && !!body.querySelector("[data-action='add-connector']"));
         mode = "roster";
         click("[data-action='close-agents']");
-        click("[data-action='open-account']");
-        click("[data-action='open-agents']");
+        go("#agents");
+        click("#agents-page [data-action='open-agents']");
         return wait(60);
       }).then(function () {
         var body = document.getElementById("agents-body");
@@ -5970,8 +5976,8 @@
         var finish = stepNode();
         check("agents-finish", !!finish && finish.getAttribute("data-step") === "3" && finish.textContent.indexOf("Claude") !== -1 && finish.textContent.indexOf("add_recommendations") !== -1 && finish.textContent.indexOf("is Configured") === -1);
         click("[data-action='close-agents']");
-        click("[data-action='open-account']");
-        click("[data-action='open-agents']");
+        go("#agents");
+        click("#agents-page [data-action='open-agents']");
         return wait(60);
       }).then(function () {
         click("[data-grant='grant-claude'] [data-action='agent-disconnect']");
@@ -6599,7 +6605,7 @@
       scanLink.loaded = false;
       scanLink.url = "";
       render();
-      check("about-link", !!document.querySelector("#store-nav [data-view='about']") && document.querySelector("#store-nav [data-view='about']").textContent === "About");
+      check("about-link", !!document.querySelector("#store-nav [data-view='agents']") && document.querySelector("#store-nav [data-view='agents']").textContent === "Agents" && !document.querySelector("#store-nav [data-view='about']"));
       go("#about");
       var aboutFlow = document.getElementById("about-flow");
       var aboutText = text("#about");
@@ -6640,7 +6646,7 @@
       var faqQuestion = document.querySelector("#about-faq .about-q h3");
       var faqAnswer = document.querySelector("#about-faq .about-q p");
       check("about-faq-underline", !!faqQuestion && !!faqAnswer && getComputedStyle(faqQuestion).textDecorationLine === "underline" && getComputedStyle(faqAnswer).textDecorationLine === "none" && document.querySelectorAll("#about-faq .about-q h3").length >= 11);
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "About Muse" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("Your bot learns from your feedback for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("You decide what stays.") === -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
+      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "Help" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("Your bot learns from your feedback for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("You decide what stays.") === -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
       document.getElementById("about-what").open = true;
       var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
       var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
@@ -6879,8 +6885,12 @@
       check("app-menu-closet", currentView === "closet" && !document.querySelector(".shop-bar").classList.contains("menu-open") && document.querySelector("[data-action='toggle-menu']").getAttribute("aria-expanded") === "false" && document.scrollingElement.scrollTop === 0 && document.querySelector("#store-nav [data-view='closet']").getAttribute("aria-current") === "page" && document.querySelector("#store-nav [data-view='discover']").getAttribute("aria-current") !== "page");
       document.scrollingElement.scrollTop = 600;
       document.querySelector("[data-action='toggle-menu']").click();
-      document.querySelector("#app-menu [data-view='about']").click();
-      check("app-menu-about", currentView === "about" && !document.querySelector(".shop-bar").classList.contains("menu-open") && document.scrollingElement.scrollTop === 0 && document.querySelector("#store-nav [data-view='about']").getAttribute("aria-current") === "page");
+      document.querySelector("#app-menu [data-view='agents']").click();
+      check("app-menu-about", currentView === "agents" && !document.querySelector(".shop-bar").classList.contains("menu-open") && document.scrollingElement.scrollTop === 0 && document.querySelector("#store-nav [data-view='agents']").getAttribute("aria-current") === "page");
+      go("#bag");
+      check("checkout-redirect", currentView === "discover" && (location.hash || "").indexOf("bag") === -1);
+      go("#help");
+      check("help-route", currentView === "about" && document.querySelector("#about h1").textContent === "Help");
       document.querySelector("[data-action='toggle-menu']").click();
       document.querySelector("#app-menu [data-action='open-account']").click();
       check("app-menu-account", !document.querySelector(".shop-bar").classList.contains("menu-open") && document.getElementById("account").open && document.querySelector("[data-action='toggle-menu']").getAttribute("aria-expanded") === "false");
@@ -8191,7 +8201,8 @@
     copy.appendChild(h("p", { class: "account-menu-email", text: email }));
     head.appendChild(copy);
     menu.appendChild(head);
-    menu.appendChild(h("button", { type: "button", class: "texty account-menu-agents", "data-action": "open-agents", role: "menuitem", text: "Connected agents" }));
+    menu.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "profile", role: "menuitem", text: "Profile" }));
+    menu.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", role: "menuitem", text: "Help" }));
     menu.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "sign-out", role: "menuitem", text: "Sign out" }));
   }
 
@@ -9538,10 +9549,108 @@
     return box;
   }
 
+  var agentsPageStarted = false;
+
+  function loadLimitsFile() {
+    if (window.__museAgentCap || !window.fetch) return;
+    fetch("limits.json", { cache: "no-store" }).then(function (response) {
+      if (!response.ok) return null;
+      return response.json();
+    }).then(function (data) {
+      var cap = data && data.agents_per_account;
+      if (typeof cap === "number") window.__museAgentCap = cap;
+      if (currentView === "agents") render();
+    }, function () {});
+  }
+
+  function loadAgentsForPage() {
+    var api = accountApi();
+    if (!api || !api.session || !api.session()) {
+      agentListLoading = false;
+      agentGrants = [];
+      agentListNote = "Sign in to see connected agents.";
+      return;
+    }
+    agentListLoading = true;
+    agentListNote = "";
+    var agentsPromise = api.listAgents ? api.listAgents() : Promise.resolve({ agents: [] });
+    Promise.all([agentsPromise]).then(function (rows) {
+      agentGrants = (rows[0] && rows[0].agents) || [];
+      agentListLoading = false;
+      agentListNote = "";
+      if (currentView === "agents") render();
+    }, function () {
+      agentListLoading = false;
+      agentListNote = "Connected agents did not load.";
+      if (currentView === "agents") render();
+    });
+  }
+
+  function lastUsedText(grant) {
+    var iso = grant && (grant.last_seen_at || grant.last_write_at || grant.created_at);
+    var when = formatConnected(iso);
+    if (!when) return "";
+    if (grant.last_seen_at) return "Last used " + when.replace("Connected ", "");
+    if (grant.last_write_at) return "Last write " + when.replace("Connected ", "");
+    return when;
+  }
+
+  function agentsPage() {
+    if (!agentsPageStarted) {
+      agentsPageStarted = true;
+      loadLimitsFile();
+      loadAgentsForPage();
+    }
+    var page = h("article", { id: "agents-page", class: "about" });
+    page.appendChild(h("h1", { text: "Agents" }));
+    var cap = window.__museAgentCap;
+    var used = agentGrants.filter(function (grant) { return grant && grant.status !== "disconnected"; }).length;
+    page.appendChild(h("p", { id: "agents-cap", text: typeof cap === "number" ? (used + " of " + cap + " connected.") : "Loading the account cap." }));
+    if (agentListLoading) page.appendChild(h("p", { id: "agent-loading", text: "Loading connected agents." }));
+    else if (agentListNote) page.appendChild(h("p", { id: "agent-error", role: "alert", text: agentListNote }));
+    else if (!agentGrants.length) page.appendChild(h("p", { id: "agent-empty", text: "No agents connected yet." }));
+    else {
+      var list = h("ul", { id: "agents-list", class: "agent-list" });
+      agentGrants.forEach(function (grant) {
+        var row = h("li", { class: "agent-row" });
+        row.appendChild(h("p", { class: "agent-name", text: agentTitle(grant) || grant.name || "Agent" }));
+        var usedLine = lastUsedText(grant);
+        if (usedLine) row.appendChild(h("p", { class: "agent-meta", text: usedLine }));
+        list.appendChild(row);
+      });
+      page.appendChild(list);
+    }
+    page.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "open-agents", text: "Set up a connection" }));
+    page.appendChild(h("h2", { text: "Connect an agent" }));
+    var steps = [
+      ["ChatGPT", "In ChatGPT, open Settings, then Apps or Connectors, and add a custom connector. Paste the Muse connector URL. Free accounts can add one."],
+      ["Claude", "In Claude, open Settings, then Connectors, and add a custom connector. A free account can add one. Paste the Muse connector URL."],
+      ["OpenRouter", "In OpenRouter, add Muse as a custom MCP connector and paste the Muse connector URL. Sign in with this Muse account when it asks."]
+    ];
+    steps.forEach(function (step) {
+      var block = h("section", {});
+      block.appendChild(h("h3", { text: step[0] }));
+      block.appendChild(h("p", { text: step[1] }));
+      page.appendChild(block);
+    });
+    var urlRow = h("div", { class: "about-url-row" });
+    urlRow.appendChild(h("code", { id: "agents-connector", class: "about-connector", text: MCP_URL }));
+    urlRow.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "copy-connector", text: "Copy" }));
+    page.appendChild(urlRow);
+    return page;
+  }
+
+  function profilePlaceholder() {
+    var page = h("article", { id: "profile", class: "about" });
+    page.appendChild(h("h1", { text: "Profile" }));
+    page.appendChild(h("p", { text: "Account details will show here." }));
+    return page;
+  }
+
   function aboutView() {
     var page = h("article", { id: "about", class: "about" });
     var title = h("header", { class: "about-title" });
-    title.appendChild(h("h1", { text: "About Muse" }));
+    title.appendChild(h("h1", { text: "Help" }));
     page.appendChild(title);
     var nav = h("nav", { class: "about-nav", "aria-label": "On this page" });
     nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "home", text: "Home" }));
