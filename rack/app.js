@@ -303,6 +303,9 @@
       path("M7 7l1 13h8l1-13");
       path("M10 11v6M14 11v6");
     }
+    else if (name === "garment") {
+      path("M9 6.2 7.2 7.3 4.4 9.4 6.5 11.5 8.2 10.5V19.4h7.6V10.5l1.7 1 2.1-2.1-2.8-2.1L15 6.2c-1.3 1.7-4.7 1.7-6 0Z");
+    }
     return svg;
   }
 
@@ -1677,8 +1680,13 @@
   function showTypeCard(frame, p, compact) {
     frame.className = (compact ? "thumb" : "frame") + " type-card";
     frame.replaceChildren();
-    frame.appendChild(h("span", { class: "type-mark", text: (p && (p.brand || p.source_name)) || "Muse" }));
-    if (!compact) frame.appendChild(h("span", { class: "type-name", text: (p && p.name) || "Photo hidden" }));
+    var mark = icon("garment");
+    mark.classList.add("type-icon");
+    frame.appendChild(mark);
+    var copy = h("span", { class: "type-copy" });
+    copy.appendChild(h("span", { class: "type-mark", text: (p && (p.brand || p.source_name)) || "Muse" }));
+    copy.appendChild(h("span", { class: "type-name", text: (p && p.name) || "Photo hidden" }));
+    frame.appendChild(copy);
   }
 
   function typePlate(p, compact) {
@@ -1693,7 +1701,7 @@
     img.alt = alt || imageAlt(p);
     img.addEventListener("load", function () { fitRetailImg(img); });
     img.addEventListener("error", function () {
-      img.replaceWith(h("div", { class: "photo-fallback", text: alt || "Photo unavailable" }));
+      showTypeCard(frame, p, compact);
     });
     img.src = imageSrc(p.id);
     frame.appendChild(img);
@@ -1836,7 +1844,8 @@
       local.alt = shot.alt || imageAlt(p);
       local.src = shot.url;
       local.addEventListener("error", function () {
-        local.replaceWith(h("div", { class: "photo-fallback", text: shot.alt || "Photo unavailable" }));
+        var host = local.closest(".frame");
+        if (host) showTypeCard(host, p, false);
       });
       return local;
     })();
@@ -8180,13 +8189,6 @@
     return shell;
   }
 
-  function homeTile(label, tone) {
-    return h("div", { class: "home-tile tone-" + tone }, [
-      h("span", { class: "home-tile-swatch", "aria-hidden": "true" }),
-      h("span", { class: "home-tile-label", text: label })
-    ]);
-  }
-
   var AGENT_SUPPORT_LABEL = "Check if my AI subscription is supported";
   var AGENT_SUPPORT = [
     "Grok Bot: Supported. Add Muse as a custom connector.",
@@ -8197,11 +8199,48 @@
   ];
   var AGENT_SUPPORT_NOTE = "Any app that can add a custom MCP connector with sign-in can connect. Checked Nov 2026.";
 
-  function homeCard(title, body) {
-    return h("article", { class: "home-card" }, [
-      h("h2", { text: title }),
-      h("p", { text: body })
-    ]);
+  function homeCard(title, body, kicker) {
+    var card = h("article", { class: "home-card" });
+    if (kicker) card.appendChild(h("p", { class: "home-kicker", text: kicker }));
+    card.appendChild(h("h2", { text: title }));
+    card.appendChild(h("p", { text: body }));
+    return card;
+  }
+
+  function homeLogo(name, tone) {
+    var widths = { Grok: 86, Claude: 118, Gemini: 148, Copilot: 136, ChatGPT: 148 };
+    var width = widths[name] || 140;
+    var svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "home-logo tone-" + tone);
+    svg.setAttribute("viewBox", "0 0 " + width + " 36");
+    svg.setAttribute("width", String(width));
+    svg.setAttribute("height", "36");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", name);
+    var text = document.createElementNS(NS, "text");
+    text.setAttribute("x", "0");
+    text.setAttribute("y", "26");
+    text.setAttribute("fill", "currentColor");
+    text.textContent = tone === "gemini" ? "GEMINI" : name;
+    svg.appendChild(text);
+    return svg;
+  }
+
+  function homeWorks() {
+    var block = h("div", { class: "home-works" });
+    block.appendChild(h("p", { class: "home-works-label", text: "Works with" }));
+    var row = h("div", { class: "home-logos" });
+    [
+      ["Grok", "grok"],
+      ["Claude", "claude"],
+      ["Gemini", "gemini"],
+      ["Copilot", "copilot"],
+      ["ChatGPT", "chatgpt"]
+    ].forEach(function (pair) {
+      row.appendChild(homeLogo(pair[0], pair[1]));
+    });
+    block.appendChild(row);
+    return block;
   }
 
   function agentSupport() {
@@ -8219,34 +8258,34 @@
   function homeView() {
     var page = h("div", { id: "landing", class: "home" });
     var hero = h("header", { class: "home-hero" });
+    hero.appendChild(h("p", { class: "home-eyebrow", text: "A rack only your agent writes" }));
     hero.appendChild(h("h1", { text: "Your own storefront, picked by your agent." }));
-    hero.appendChild(h("p", { class: "home-lead", text: "Purchases happen on retailer sites, never in Muse." }));
+    hero.appendChild(h("p", { class: "home-lead", text: "Your agent finds the pieces and they land on your rack. You buy on the retailer site, never in Muse." }));
     var cta = h("div", { class: "home-cta" });
-    cta.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Get started" }));
+    cta.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Create account" }));
     cta.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "about-jump", "data-target": "how-it-works", text: "See how it works" }));
     hero.appendChild(cta);
-    var tiles = h("div", { class: "home-tiles", "aria-hidden": "true" });
-    [["Knit", "a"], ["Trouser", "b"], ["Coat", "c"]].forEach(function (pair) {
-      tiles.appendChild(homeTile(pair[0], pair[1]));
-    });
-    hero.appendChild(tiles);
+    hero.appendChild(homeWorks());
     page.appendChild(hero);
 
-    var features = h("section", { class: "home-features", "aria-label": "What you get" });
+    var featureBlock = h("section", { class: "home-feature-block" });
+    featureBlock.appendChild(h("h2", { class: "home-section-title", text: "From one prompt to a rack of picks" }));
+    var features = h("div", { class: "home-features", "aria-label": "What you get" });
     [
-      ["One-prompt setup", "Paste one prompt into your bot and you're live."],
-      ["Connect any agent", "Any shopping bot or assistant that can call a webhook or MCP."],
-      ["A storefront that's yours", "The rack shows the picks your agent writes for you."],
-      ["Learns from every save and dismiss", "The reasons you leave feed the next picks."]
+      ["Setup", "Connect in a minute", "Create an account and paste one prompt into your agent. That is the setup."],
+      ["Use", "Picks land on your rack", "Your agent looks for pieces and writes them here. The rack shows only those picks."],
+      ["Agents", "Connect any agent", "Claude, ChatGPT, Gemini, Copilot, Grok, and any app that can add a custom connector with sign-in."],
+      ["Taste", "It learns what you keep", "Save what you want. Dismiss what you don't, and leave a reason. Those notes shape the next picks."]
     ].forEach(function (card) {
-      var node = homeCard(card[0], card[1]);
-      if (card[0] === "Connect any agent") node.appendChild(agentSupport());
+      var node = homeCard(card[1], card[2], card[0]);
+      if (card[1] === "Connect any agent") node.appendChild(agentSupport());
       features.appendChild(node);
     });
-    page.appendChild(features);
+    featureBlock.appendChild(features);
+    page.appendChild(featureBlock);
 
     var how = h("section", { id: "how-it-works", class: "home-block" });
-    how.appendChild(h("h2", { text: "How it works" }));
+    how.appendChild(h("h2", { class: "home-section-title", text: "How it works" }));
     how.appendChild(h("p", { class: "home-lead", text: "Save what you want. Dismiss what you don't. Your agent learns from your feedback." }));
     var diagram = h("div", { class: "about home-diagram" });
     diagram.appendChild(aboutFlow());
@@ -8255,20 +8294,22 @@
 
     var steps = h("ol", { class: "home-steps" });
     [
-      "Create an account",
-      "Paste the one prompt into your agent",
-      "Your rack fills with picks"
+      ["Create an account", "Sign in with your email. Muse is free."],
+      ["Paste the one prompt into your agent", "Add Muse as a connector and use the same account."],
+      ["Your rack fills with picks", "Save, dismiss, or open the retailer page. Opening it is not a purchase."]
     ].forEach(function (step, index) {
       steps.appendChild(h("li", { class: "home-step" }, [
         h("span", { class: "home-step-num", text: String(index + 1) }),
-        h("p", { text: step })
+        h("p", { class: "home-step-title", text: step[0] }),
+        h("p", { class: "home-step-body", text: step[1] })
       ]));
     });
     page.appendChild(steps);
 
     var band = h("section", { class: "home-band" });
     band.appendChild(h("h2", { text: "Start with one prompt." }));
-    band.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Get started" }));
+    band.appendChild(h("p", { class: "home-band-lead", text: "Create an account, connect your agent, and the picks show up on your rack." }));
+    band.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Create account" }));
     page.appendChild(band);
 
     var footer = h("footer", { class: "home-footer" });

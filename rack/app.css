@@ -232,12 +232,25 @@ h1, .store-title {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
+  align-items: flex-start;
   box-sizing: border-box;
   padding: 16px;
-  background: var(--well);
+  overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 50% 0%, rgba(255, 255, 255, .72), transparent 58%),
+    var(--well);
+  color: var(--ink);
 }
-.frame.type-card, .thumb.type-card { aspect-ratio: 4 / 5; width: 100%; }
-.type-mark, .type-name { display: block; margin: 0; }
+.frame.type-card, .thumb.type-card { aspect-ratio: 4 / 5; width: 100%; min-width: 0; }
+.type-icon {
+  width: 44px;
+  height: 44px;
+  margin: 18px auto auto;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.type-copy { display: block; width: 100%; min-width: 0; }
+.type-mark, .type-name { display: block; margin: 0; max-width: 100%; overflow-wrap: anywhere; }
 .type-mark {
   color: var(--muted);
   font-size: 12px;
@@ -248,10 +261,15 @@ h1, .store-title {
 .type-name {
   margin-top: 8px;
   color: var(--ink);
+  font-family: var(--serif);
   font-size: 20px;
   line-height: 26px;
   font-weight: 500;
 }
+.thumb.type-card { padding: 8px; }
+.thumb.type-card .type-icon { width: 22px; height: 22px; }
+.thumb.type-card .type-mark { font-size: 9px; line-height: 12px; letter-spacing: .08em; }
+.thumb.type-card .type-name { margin-top: 4px; font-size: 12px; line-height: 15px; }
 .card-link {
   display: inline-flex;
   align-items: center;
@@ -263,6 +281,7 @@ h1, .store-title {
   text-underline-offset: 3px;
 }
 .drawer-photo .type-card { height: 100%; aspect-ratio: auto; padding: 32px; }
+.drawer-photo .type-icon { width: 56px; height: 56px; }
 .drawer-photo .type-name { font-size: 32px; line-height: 38px; }
 .photo-fallback {
   width: 100%;
@@ -2044,16 +2063,19 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   grid-template-columns: none;
 }
 .home {
-  max-width: 40rem;
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 48px 0 32px;
+  padding: 28px 0 16px;
   text-align: center;
 }
 .home h1 {
-  margin: 0 0 12px;
-  font-size: 40px;
-  line-height: 46px;
-  font-weight: 500;
+  max-width: 14em;
+  margin: 0 auto 20px;
+  font-family: var(--serif);
+  font-size: clamp(40px, 6.4vw, 68px);
+  line-height: 1.02;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 .home h2 {
@@ -2062,55 +2084,133 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   line-height: 28px;
   font-weight: 500;
 }
-.home-lead {
-  max-width: 32rem;
-  margin: 0 auto 24px;
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 24px;
+.home-eyebrow {
+  margin: 0 0 16px;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
 }
-.home-cta, .home-tiles, .home-footer {
+.home-lead {
+  max-width: 36rem;
+  margin: 0 auto 28px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 28px;
+}
+.home-cta, .home-footer {
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 12px;
 }
 .home-cta { flex-wrap: wrap; }
-.home-tiles { margin-top: 40px; }
-.home-tile {
+.home .btn-primary, .home .btn-secondary {
+  min-height: 48px;
+  padding: 0 22px;
+  font-size: 15px;
+}
+.home-works { margin: 56px auto 0; max-width: 920px; }
+.home-works-label {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.home-logos {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  width: 120px;
-  aspect-ratio: 4 / 5;
-  padding: 12px;
-  border-radius: 4px;
-  background: var(--well);
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 14px 32px;
 }
-.home-tile-swatch {
-  flex: 1 1 auto;
-  margin: 0 8px 12px;
-  border-radius: 2px;
-  background: var(--surface);
+.home-logo {
+  display: block;
+  height: 32px;
+  width: auto;
+  max-width: 100%;
+  color: var(--ink);
+  overflow: hidden;
 }
-.home-tile.tone-b .home-tile-swatch { background: #E7E2D8; }
-.home-tile.tone-c .home-tile-swatch { background: #D5D8E2; }
-.home-tile-label { font-size: 14px; line-height: 20px; }
+.home-logo text {
+  font-size: 26px;
+  font-family: var(--serif);
+  font-weight: 500;
+}
+.home-logo.tone-grok text {
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  font-size: 28px;
+}
+.home-logo.tone-claude text {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 500;
+  font-size: 28px;
+}
+.home-logo.tone-gemini text {
+  font-family: var(--sans);
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: .18em;
+}
+.home-logo.tone-copilot text {
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  font-size: 24px;
+}
+.home-logo.tone-chatgpt text {
+  font-family: var(--serif);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-size: 26px;
+}
+.home-feature-block { margin: 80px 0 72px; }
+.home-section-title {
+  max-width: 16em;
+  margin: 0 auto 28px;
+  font-family: var(--serif);
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
 .home-features {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
-  margin: 64px 0;
+  margin: 0;
   text-align: left;
 }
 .home-card {
   margin: 0;
-  padding: 16px;
+  min-width: 0;
+  padding: 24px 22px 22px;
   border: 1px solid var(--rule);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--surface);
 }
-.home-card h2 { margin: 0 0 8px; font-size: 16px; line-height: 22px; }
+.home-card .home-kicker {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.home-card h2 {
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 500;
+}
 .home-card p { margin: 0; font-size: 15px; line-height: 22px; }
 .home-support { margin: 10px 0 0; }
 .home-support > summary {
@@ -2141,7 +2241,8 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   line-height: 18px;
 }
 .home-block { margin: 0 0 64px; }
-.home-diagram.about { max-width: none; margin: 0; padding: 0; }
+.home-diagram.about { max-width: none; margin: 0; padding: 0; overflow: hidden; }
+.home-support-list { overflow-wrap: anywhere; }
 .home-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2150,27 +2251,54 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   padding: 0;
   list-style: none;
 }
-.home-step { margin: 0; }
+.home-step { margin: 0; min-width: 0; text-align: left; }
 .home-step-num {
   display: block;
   margin: 0 0 8px;
   color: var(--accent);
-  font-size: 16px;
-  line-height: 22px;
+  font-family: var(--serif);
+  font-size: 28px;
+  line-height: 32px;
   font-weight: 500;
 }
-.home-step p { margin: 0; font-size: 15px; line-height: 22px; }
+.home-step-title { margin: 0 0 6px; font-size: 16px; line-height: 22px; font-weight: 500; }
+.home-step-body { margin: 0; color: var(--muted); font-size: 15px; line-height: 22px; }
 .home-band {
-  padding: 48px 0;
-  border-top: 1px solid var(--rule);
+  margin-top: 8px;
+  padding: 56px 28px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--surface);
 }
-.home-footer { padding: 8px 0 0; }
+.home-band h2 {
+  max-width: 14em;
+  margin: 0 auto 12px;
+  color: var(--surface);
+  font-family: var(--serif);
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.15;
+  font-weight: 500;
+}
+.home-band-lead {
+  max-width: 32rem;
+  margin: 0 auto 24px;
+  color: rgba(255, 255, 255, .78);
+  font-size: 16px;
+  line-height: 24px;
+}
+.home-band .btn-primary { background: var(--surface); color: var(--ink); }
+.home-footer { padding: 20px 0 0; }
 @media (max-width: 720px) {
-  .home { padding-top: 32px; }
-  .home h1 { font-size: 28px; line-height: 34px; }
-  .home-tile { width: 88px; }
-  .home-features, .home-steps { grid-template-columns: 1fr; }
-  .home-features, .home-block, .home-steps { margin-bottom: 48px; }
+  .home { padding-top: 8px; }
+  .home h1 { font-size: 40px; line-height: 44px; }
+  .home-lead { font-size: 16px; line-height: 24px; }
+  .home-works { margin-top: 40px; }
+  .home-logos { gap: 12px 22px; }
+  .home-feature-block { margin: 56px 0 48px; }
+  .home-features, .home-steps { grid-template-columns: minmax(0, 1fr); }
+  .home-block, .home-steps { margin-bottom: 48px; }
+  .home-card h2 { font-size: 22px; line-height: 28px; }
+  .home-band { padding: 40px 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
