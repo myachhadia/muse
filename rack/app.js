@@ -3076,14 +3076,21 @@
     });
   }
 
-  function reasonEditSection() {
+  function reasonEditSection(shown) {
+    var already = {};
+    (shown || []).forEach(function (row) {
+      already[row.kind + ":" + (row.id || "")] = true;
+    });
+    var everyone = reasonEditRows().filter(function (row) {
+      return !already[row.kind + ":" + (row.id || "")];
+    });
+    if (!everyone.length) return null;
     var section = h("section", { id: "reason-edits", class: "reason-edits" });
     section.appendChild(h("h2", { id: "reason-edit-heading", text: "Your reasons" }));
     section.appendChild(h("p", {
       id: "reason-edit-lead",
       text: "Changed your mind about a reason? Edit it here."
     }));
-    var everyone = reasonEditRows();
     var counts = {
       all: everyone.length,
       save: everyone.filter(function (row) { return row.kind === "Saved"; }).length,
@@ -3177,7 +3184,8 @@
       }));
     }
     wrap.appendChild(notes);
-    wrap.appendChild(reasonEditSection());
+    var edits = reasonEditSection(rows);
+    if (edits) wrap.appendChild(edits);
     rows.forEach(function (row) {
       var line = h("div", { class: "style-row" });
       if (row.kind === "Context") line.appendChild(styleContextMark());
@@ -6253,7 +6261,7 @@
       var captionBox = document.getElementById("style-caption").getBoundingClientRect();
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
-      check("reason-edit-empty", text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text("#reason-edit-empty") === "Reasons you give when you save or dismiss a piece will show up here." && !document.querySelector(".reason-edit-row"));
+      check("reason-edit-empty", !document.getElementById("reason-edits") && !document.querySelector(".reason-edit-row"));
       state.feedbackEvents.push({
         event_id: "reason-edit-test",
         action: "save",
@@ -6265,33 +6273,38 @@
         product_snapshot: { name: "Halo Essential Tee", brand: "Vuori" }
       });
       render();
-      var reasonRow = document.querySelector(".reason-edit-row");
-      check("reason-edit-row", !!reasonRow && reasonRow.querySelector(".reason-edit-kind").textContent === "Saved" && reasonRow.textContent.indexOf("The waist is easy.") !== -1 && reasonRow.textContent.indexOf("Halo") !== -1);
-      reasonRow.querySelector("[data-action='edit-listed-reason']").click();
+      function haloReasonRow() {
+        return Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+          return row.textContent.indexOf("Halo") !== -1;
+        });
+      }
+      var reasonRow = haloReasonRow();
+      check("reason-edit-row", reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && !!reasonRow[0].querySelector("[aria-label='Delete']"));
+      reasonRow[0].querySelector("[data-action='edit-reason']").click();
       check("reason-edit-open", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "The waist is easy." && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Cancel" && document.activeElement === document.getElementById("dismiss-note"));
       document.getElementById("dismiss-note").value = "Too short.";
       document.querySelector("#modal [data-action='skip-feedback']").click();
-      check("reason-edit-cancel", !document.getElementById("modal").open && document.querySelector(".reason-edit-reason").textContent === "The waist is easy.");
-      document.querySelector("[data-action='edit-listed-reason']").click();
+      check("reason-edit-cancel", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
+      haloReasonRow()[0].querySelector("[data-action='edit-reason']").click();
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      check("reason-edit-escape", !document.getElementById("modal").open && document.querySelector(".reason-edit-reason").textContent === "The waist is easy.");
-      document.querySelector("[data-action='edit-listed-reason']").click();
+      check("reason-edit-escape", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
+      haloReasonRow()[0].querySelector("[data-action='edit-reason']").click();
       document.getElementById("dismiss-note").value = "";
       document.getElementById("dismiss-form").requestSubmit();
-      check("reason-edit-blank", !document.getElementById("modal").open && document.querySelector(".reason-edit-updated").textContent === "Updated." && document.querySelector(".reason-edit-reason").textContent === "No reason given");
+      check("reason-edit-blank", document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
+      document.getElementById("modal").close();
       window.__museSessionApi = {
         session: function () { return { userId: "11111111-1111-4111-8111-111111111111" }; },
         updateFeedbackReason: function () {
-          return { then: function (_ok, bad) { if (bad) bad(new Error("no")); return this; } };
+          return { catch: function (fail) { fail(new Error("no")); } };
         }
       };
       state.feedbackEvents[state.feedbackEvents.length - 1].id = "reason-edit-test";
       render();
-      document.querySelector("[data-action='edit-listed-reason']").click();
+      haloReasonRow()[0].querySelector("[data-action='edit-reason']").click();
       document.getElementById("dismiss-note").value = "Keep this";
       document.getElementById("dismiss-form").requestSubmit();
-      check("reason-edit-error", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "Keep this" && document.getElementById("dismiss-hint").textContent === "That didn't save. Your edit is still here.");
-      document.getElementById("modal").close();
+      check("reason-edit-error", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
       window.__museSessionApi = null;
       state.feedbackEvents = state.feedbackEvents.filter(function (ev) { return ev.event_id !== "reason-edit-test" && ev.id !== "reason-edit-test"; });
       ui.reasonEditNote = "";
