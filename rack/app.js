@@ -2862,6 +2862,7 @@
     Object.keys(state.dismissed || {}).forEach(function (id) {
       if (state.historyHidden && state.historyHidden[id]) return;
       var dismissEvent = dismissHistoryEvent(id);
+      if (dismissEvent && dismissEvent.actor_grant_id) return;
       if (accountSignals && !dismissEvent) return;
       if (signalRead(dismissEvent)) return;
       var piece = byId(id);
@@ -2878,7 +2879,7 @@
       });
     });
     styleSignalPool().forEach(function (ev) {
-      if (!ev) return;
+      if (!ev || ev.actor_grant_id) return;
       var productId = ev.product_id || ev.item_id;
       if (ev.type === "purchase" || (accountSignals && ev.action === "purchase")) {
         if (signalRead(ev)) return;
@@ -3015,7 +3016,7 @@
     var pool = [];
     var seen = {};
     function add(ev) {
-      if (!ev || (ev.action !== "save" && ev.action !== "dismiss")) return;
+      if (!ev || ev.actor_grant_id || (ev.action !== "save" && ev.action !== "dismiss")) return;
       var key = feedbackKey(ev);
       if (!key) key = ev.action + ":" + (ev.product_id || ev.item_id || "") + ":" + (ev.at || ev.created_at || "");
       if (seen[key]) return;
@@ -3025,6 +3026,10 @@
     (state.feedbackEvents || []).forEach(add);
     if (styleReadsOn() && Array.isArray(state.accountEvents)) state.accountEvents.forEach(add);
     Object.keys(state.dismissed || {}).forEach(function (id) {
+      var agentWrote = (state.feedbackEvents || []).concat(state.accountEvents || []).some(function (ev) {
+        return ev && ev.actor_grant_id && ev.action === "dismiss" && (ev.product_id || ev.item_id) === id;
+      });
+      if (agentWrote) return;
       var already = pool.some(function (ev) {
         return ev.action === "dismiss" && (ev.product_id || ev.item_id) === id;
       });
@@ -6228,6 +6233,19 @@
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
       check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All 0") !== -1 && text(".reason-edit-tabs").indexOf("Saved 0") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed 0") !== -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
+      state.feedbackEvents.push({
+        event_id: "agent-made",
+        action: "save",
+        product_id: "real-halo-tee",
+        actor_grant_id: "grant-a",
+        reason: "The agent wrote this.",
+        note: "The agent wrote this.",
+        at: "2026-11-20T12:00:00-08:00",
+        product_snapshot: { name: "Halo Essential Tee", brand: "Vuori" }
+      });
+      go("#style");
+      check("agent-reason-hidden", text("#style").indexOf("The agent wrote this.") === -1 && !document.querySelector(".style-row"));
+      state.feedbackEvents = state.feedbackEvents.filter(function (ev) { return ev.event_id !== "agent-made"; });
       state.feedbackEvents.push({
         event_id: "reason-edit-test",
         action: "save",
