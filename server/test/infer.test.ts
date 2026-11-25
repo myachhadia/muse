@@ -15,6 +15,7 @@ function recommendation(title: string, category: string, subcategory?: string) {
     why_picked: "The cut.",
     source: "nightly",
     price: null,
+    image_url: "https://cdn.example/tee.jpg",
   };
 }
 
@@ -43,14 +44,14 @@ describe("subcategory inference", () => {
     assert.equal(inferred.items[0]?.subcategory, "Vests");
     assert.equal(inferred.items[0]?.source, "bot");
     const explicit = await addRecommendations(db, {
-      items: [recommendation("Cropped puffer vest", "Outerwear", "Jackets")],
+      items: [{ ...recommendation("Wool blazer", "Outerwear", "Jackets"), url: "https://shop.example/blazer" }],
     });
-    assert.equal(explicit.items[0]?.id, inferred.items[0]?.id);
     assert.equal(explicit.items[0]?.subcategory, "Jackets");
     const kept = await addRecommendations(db, {
       items: [recommendation("Cropped puffer vest", "Outerwear")],
     });
-    assert.equal(kept.items[0]?.subcategory, "Jackets");
+    assert.equal(kept.rejected[0]?.code, "duplicate");
+    assert.equal((await db.findItemByUrl(inferred.items[0]?.url ?? ""))?.subcategory, "Vests");
     const added = await db.insertItem({
       url: "https://shop.example/mine-vest",
       title: "Cropped puffer vest",
@@ -63,10 +64,11 @@ describe("subcategory inference", () => {
     const untouched = await addRecommendations(db, {
       items: [{ ...recommendation("Ignored title", "Jeans"), url: "https://shop.example/mine-vest" }],
     });
-    assert.equal(untouched.items[0]?.id, added.id);
-    assert.equal(untouched.items[0]?.source, "user");
-    assert.equal(untouched.items[0]?.subcategory, null);
-    assert.equal(untouched.items[0]?.category, "Outerwear");
+    assert.equal(untouched.items.length, 0);
+    assert.equal(untouched.rejected[0]?.code, "duplicate");
+    assert.equal((await db.findItemById(added.id))?.source, "user");
+    assert.equal((await db.findItemById(added.id))?.subcategory, null);
+    assert.equal((await db.findItemById(added.id))?.category, "Outerwear");
     const store = await getStorefront(db);
     assert.equal(store.items.some((item) => item.id === added.id && item.user_added === true), true);
   });

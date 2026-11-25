@@ -10,6 +10,12 @@ import type {
   UserItem,
 } from "../../supabase/types.ts";
 import { storedAgent, type AgentStamp } from "./agent-identity.ts";
+import {
+  emptyAccount,
+  parseAccountSettings,
+  parseAgentSettings,
+  type ConnectionStored,
+} from "./settings.ts";
 import { boundFetch } from "./bound-fetch.ts";
 import {
   NotFoundError,
@@ -42,6 +48,8 @@ interface ItemRow {
   availability_confirmed_at?: string | null;
   agent_client_id?: string | null;
   agent_name?: string | null;
+  agent_grant_id?: string | null;
+  canonical_url?: string | null;
   created_at: string;
 }
 
@@ -58,13 +66,14 @@ interface FeedbackRow {
 }
 
 const itemSelect =
-  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,subcategory,why_picked,recommendation_source,expires_at,created_at,available_size,available_color,availability_confirmed_at,agent_client_id,agent_name";
+  "id,source,external_id,url,title,price_amount,price_currency,image_url,image_urls,brand_name,category,subcategory,why_picked,recommendation_source,expires_at,created_at,available_size,available_color,availability_confirmed_at,agent_client_id,agent_name,agent_grant_id,canonical_url";
 
 /** Columns added after the first deploy. A missing one is dropped so older databases still read and write. */
 const LEGACY_ITEM_COLUMNS = ["image_urls", "subcategory"] as const;
 const AVAILABILITY_COLUMNS = ["available_size", "available_color", "availability_confirmed_at"] as const;
 const AGENT_COLUMNS = ["agent_client_id", "agent_name"] as const;
-const OPTIONAL_ITEM_COLUMNS = [...LEGACY_ITEM_COLUMNS, ...AVAILABILITY_COLUMNS, ...AGENT_COLUMNS] as const;
+const GRANT_COLUMNS = ["agent_grant_id", "canonical_url"] as const;
+const OPTIONAL_ITEM_COLUMNS = [...LEGACY_ITEM_COLUMNS, ...AVAILABILITY_COLUMNS, ...AGENT_COLUMNS, ...GRANT_COLUMNS] as const;
 
 /** PostgREST and Postgres codes for a column or table that Mya has not migrated yet. */
 const MISSING_RELATION = new Set(["PGRST204", "PGRST205", "42P01", "42703"]);
@@ -81,7 +90,7 @@ function columnsToDrop(path: string, body: unknown, detail: string): string[] {
   const named = present.filter((column) => detail.includes(column));
   if (!named.length) return [...present];
   const drop = new Set<string>(named);
-  for (const group of [LEGACY_ITEM_COLUMNS, AVAILABILITY_COLUMNS, AGENT_COLUMNS]) {
+  for (const group of [LEGACY_ITEM_COLUMNS, AVAILABILITY_COLUMNS, AGENT_COLUMNS, GRANT_COLUMNS]) {
     if (!named.some((column) => (group as readonly string[]).includes(column))) continue;
     for (const column of group) {
       if (present.includes(column)) drop.add(column);
@@ -126,13 +135,14 @@ export interface SupabaseDbOptions {
   accessToken: string;
   fetchImpl?: typeof fetch;
   /** From the OAuth grant. Tool arguments cannot set this. */
-  agent?: { clientId: string; name?: string | null } | null;
+  agent?: { clientId: string; name?: string | null; grantId?: string | null } | null;
 }
 
 export function createSupabaseDb(options: SupabaseDbOptions): UserDb {
   const base = options.supabaseUrl.replace(/\/$/, "");
   const fetchImpl = boundFetch(options.fetchImpl);
   const agent: AgentStamp | null = storedAgent(options.agent);
+  const writerGrantId = options.agent?.grantId?.trim() || null;
 
   async function rest<T>(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}, retries = 4): Promise<T> {
     const headers = new Headers();
@@ -517,7 +527,7 @@ function one<T>(rows: T[]): T {
     },
     async insertRecommendation(input) {
       const rows = await rest<ItemRow[]>("items", {
-        body: recommendationBody(input, agent),
+        body: recommendationBody(input, agent, writerGrantId),
         prefer: "return=representation",
       });
       return toItem(one(rows));
@@ -525,7 +535,7 @@ function one<T>(rows: T[]): T {
     async updateRecommendation(id, input) {
       const rows = await rest<ItemRow[]>(`items?id=eq.${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: recommendationBody(input, agent),
+        body: recommendationBody(input, agent, writerGrantId),
         prefer: "return=representation",
       });
       return toItem(one(rows));
@@ -754,7 +764,91 @@ function one<T>(rows: T[]): T {
         throw error;
       }
     },
+    writerGrantId() {
+      return writerGrantId;
+    },
+    async getAccountSettings() {
+      try {
+        const rows = await rest<Record<string, unknown>[]>("account_settings?select=weekly_budget,lead_grant_id,price_band,categories,brands_prefer,brands_avoid,currency,region,setup_step,setup_app,setup_updated_at&limit=1");
+        return rows[0] ? parseAccountSettings(rows[0]) : null;
+      } catch (error) {
+        if (missingSettingsStore(error)) return null;
+        throw error;
+      }
+    },
+    async saveAccountSettings(patch) {
+      const current = (await this.getAccountSettings()) ?? emptyAccount();
+      const next = parseAccountSettings({ ...current, ...patch });
+      if (!next) throw new QueryError(400, "bad_settings");
+      try {
+        await rest("account_settings?on_conflict=user_id", {
+          body: next,
+          prefer: "resolution=merge-duplicates,return=minimal",
+        });
+      } catch (error) {
+        if (missingSettingsStore(error)) return current;
+        throw error;
+      }
+      return next;
+    },
+    async getConnectionSettings(grantId) {
+      try {
+        const rows = await rest<{ settings?: unknown; paused_at?: string | null }[]>(
+          `agent_connections?select=settings,paused_at&grant_id=eq.${encodeURIComponent(grantId)}&limit=1`,
+        );
+        const row = rows[0];
+        if (!row) return null;
+        return { settings: parseAgentSettings(row.settings), paused_at: row.paused_at ?? null };
+      } catch (error) {
+        if (missingSettingsStore(error)) return null;
+        throw error;
+      }
+    },
+    async saveConnectionSettings(grantId, patch) {
+      const current = (await this.getConnectionSettings(grantId)) ?? { settings: null, paused_at: null };
+      const settings = patch.settings === undefined ? current.settings : parseAgentSettings(patch.settings);
+      if (patch.settings != null && settings == null) throw new QueryError(400, "bad_settings");
+      const next: ConnectionStored = {
+        settings,
+        paused_at: patch.paused_at === undefined ? current.paused_at : patch.paused_at,
+      };
+      try {
+        await rest(`agent_connections?grant_id=eq.${encodeURIComponent(grantId)}`, {
+          method: "PATCH",
+          body: { settings: next.settings, paused_at: next.paused_at },
+          prefer: "return=minimal",
+        });
+      } catch (error) {
+        if (missingSettingsStore(error)) return current;
+        throw error;
+      }
+      return next;
+    },
+    async countBotItemsSince(since) {
+      const page = await restPage<{ id: string }>(
+        `items?select=id&source=eq.bot&created_at=gte.${encodeURIComponent(since)}&limit=1`,
+        { prefer: "count=exact" },
+      );
+      return parseTotal(page.range);
+    },
+    async findItemByCanonical(canonical) {
+      try {
+        const rows = await rest<ItemRow[]>(`items?select=${itemSelect}&canonical_url=eq.${encodeURIComponent(canonical)}&limit=1`);
+        return rows[0] ? toItem(rows[0]) : null;
+      } catch (error) {
+        if (missingSettingsStore(error)) return null;
+        throw error;
+      }
+    },
+    async isDismissed(itemId) {
+      const rows = await rest<{ item_id: string }[]>(`dismissals?select=item_id&item_id=eq.${encodeURIComponent(itemId)}&limit=1`);
+      return rows.length > 0;
+    },
   };
+}
+
+function missingSettingsStore(error: unknown): boolean {
+  return error instanceof QueryError && (MISSING_RELATION.has(error.code) || error.status === 404);
 }
 
 interface ScanRequestRow {
@@ -804,7 +898,7 @@ function itemBody(input: NewItem): Record<string, unknown> {
   };
 }
 
-function recommendationBody(input: RecommendationWrite, agent: AgentStamp | null): Record<string, unknown> {
+function recommendationBody(input: RecommendationWrite, agent: AgentStamp | null, grantId: string | null): Record<string, unknown> {
   return {
     source: "bot",
     external_id: null,
@@ -822,6 +916,8 @@ function recommendationBody(input: RecommendationWrite, agent: AgentStamp | null
     available_color: input.available_color ?? null,
     availability_confirmed_at: input.availability_confirmed_at ?? null,
     ...(agent ? { agent_client_id: agent.clientId, agent_name: agent.name } : {}),
+    ...(grantId ? { agent_grant_id: grantId } : {}),
+    ...(input.canonical_url ? { canonical_url: input.canonical_url } : {}),
     ...priceColumns(input.price),
   };
 }
@@ -878,6 +974,7 @@ function toItem(row: ItemRow): UserItem {
     availability_confirmed_at: row.availability_confirmed_at ?? null,
     agent_client_id: row.agent_client_id ?? null,
     agent_name: row.agent_name ?? null,
+    agent_grant_id: row.agent_grant_id ?? null,
     created_at: row.created_at,
   };
 }

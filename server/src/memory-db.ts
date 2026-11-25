@@ -12,12 +12,22 @@ import {
   type UserDb,
 } from "./db.ts";
 import { DAILY_RECOMMENDATION_ITEM_LIMIT, DAILY_TOOL_CALL_LIMIT } from "./quota.ts";
+import {
+  canonicalUrl,
+  emptyAccount,
+  parseAccountSettings,
+  parseAgentSettings,
+  type AccountStored,
+  type ConnectionStored,
+} from "./settings.ts";
 
 interface MemoryData {
+  accounts: Map<string, AccountStored>;
+  connections: Map<string, ConnectionStored>;
   profiles: Map<string, { taste_summary: string; updated_at: string }>;
   brands: (Brand & { userId: string })[];
   styles: (Style & { userId: string })[];
-  items: (UserItem & { userId: string })[];
+  items: (UserItem & { userId: string; canonical_url?: string | null })[];
   saves: { userId: string; item_id: string; created_at: string }[];
   dismissals: (Dismissal & { userId: string })[];
   purchases: (PurchaseRecordRow & { userId: string })[];
@@ -38,8 +48,10 @@ interface MemoryScan extends PendingScanRow {
   fulfilled_at: string | null;
 }
 
-export function createMemoryDatabase(): { forUser(userId: string, agent?: { clientId: string; name?: string | null }): UserDb } {
+export function createMemoryDatabase(): { forUser(userId: string, agent?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb } {
   const data: MemoryData = {
+    accounts: new Map(),
+    connections: new Map(),
     profiles: new Map(),
     brands: [],
     styles: [],
@@ -55,8 +67,10 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
   const usage = new Map<string, UsageRow>();
   const scans = new Map<string, MemoryScan>();
 
-  function forUser(userId: string, agentInput?: { clientId: string; name?: string | null }): UserDb {
+  function forUser(userId: string, agentInput?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb {
     const agent: AgentStamp | null = storedAgent(agentInput);
+    const writerGrantId = agentInput?.grantId?.trim() || null;
+    const connectionKey = (grantId: string) => `${userId}\n${grantId}`;
     const learnedByThisAgent = (eventId: string) =>
       Boolean(agent && data.agentReads.some((row) => row.userId === userId && row.eventId === eventId && row.clientId === agent.clientId));
     return {
@@ -168,14 +182,15 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         return stripUser(row);
       },
       async insertRecommendation(input: RecommendationWrite) {
-        const row = recommendationRow(userId, crypto.randomUUID(), input, agent);
+        const row = recommendationRow(userId, crypto.randomUUID(), input, agent, writerGrantId);
         data.items.push(row);
         return stripUser(row);
       },
       async updateRecommendation(id, input: RecommendationWrite) {
         const row = data.items.find((item) => item.userId === userId && item.id === id);
         if (!row) throw new NotFoundError("Item");
-        const next = recommendationRow(userId, row.id, input, agent);
+        const next = recommendationRow(userId, row.id, input, agent, writerGrantId);
+        if (!writerGrantId) next.agent_grant_id = row.agent_grant_id ?? null;
         next.created_at = row.created_at;
         Object.assign(row, next);
         return stripUser(row);
@@ -442,6 +457,43 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         row.fulfilled_at = fulfilledAt;
         return true;
       },
+      writerGrantId() {
+        return writerGrantId;
+      },
+      async getAccountSettings() {
+        return data.accounts.get(userId) ?? null;
+      },
+      async saveAccountSettings(patch) {
+        const current = data.accounts.get(userId) ?? emptyAccount();
+        const next = parseAccountSettings({ ...current, ...patch });
+        if (!next) throw new Error("bad_settings");
+        data.accounts.set(userId, next);
+        return next;
+      },
+      async getConnectionSettings(grantId) {
+        return data.connections.get(connectionKey(grantId)) ?? null;
+      },
+      async saveConnectionSettings(grantId, patch) {
+        const current = data.connections.get(connectionKey(grantId)) ?? { settings: null, paused_at: null };
+        const settings = patch.settings === undefined ? current.settings : parseAgentSettings(patch.settings);
+        if (patch.settings != null && settings == null) throw new Error("bad_settings");
+        const next: ConnectionStored = {
+          settings,
+          paused_at: patch.paused_at === undefined ? current.paused_at : patch.paused_at,
+        };
+        data.connections.set(connectionKey(grantId), next);
+        return next;
+      },
+      async countBotItemsSince(since) {
+        return data.items.filter((row) => row.userId === userId && row.source === "bot" && row.created_at >= since).length;
+      },
+      async findItemByCanonical(canonical) {
+        const row = data.items.find((item) => item.userId === userId && (item.canonical_url === canonical || canonicalUrl(item.url) === canonical));
+        return row ? stripUser(row) : null;
+      },
+      async isDismissed(itemId) {
+        return data.dismissals.some((row) => row.userId === userId && row.item_id === itemId);
+      },
     };
   }
 
@@ -453,7 +505,8 @@ function recommendationRow(
   id: string,
   input: RecommendationWrite,
   agent: AgentStamp | null,
-): UserItem & { userId: string } {
+  grantId: string | null,
+): UserItem & { userId: string; canonical_url: string | null } {
   return {
     id,
     userId,
@@ -475,6 +528,8 @@ function recommendationRow(
     availability_confirmed_at: input.availability_confirmed_at ?? null,
     agent_client_id: agent?.clientId ?? null,
     agent_name: agent?.name ?? null,
+    ...(grantId ? { agent_grant_id: grantId } : {}),
+    canonical_url: input.canonical_url ?? null,
     created_at: new Date().toISOString(),
   };
 }
@@ -493,6 +548,7 @@ function scanView(row: MemoryScan): PendingScanRow {
 function stripUser<T extends { userId: string }>(row: T): Omit<T, "userId"> {
   const { userId, ...rest } = row;
   void userId;
+  if ("canonical_url" in rest) delete (rest as { canonical_url?: unknown }).canonical_url;
   return rest;
 }
 

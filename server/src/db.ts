@@ -9,6 +9,7 @@ import type {
   Style,
   UserItem,
 } from "../../supabase/types.ts";
+import type { AccountStored, AgentSettings, ConnectionStored } from "./settings.ts";
 
 export class QueryError extends Error {
   constructor(
@@ -59,6 +60,8 @@ export interface RecommendationWrite {
   why_picked: string;
   recommendation_source: string;
   expires_at: string | null;
+  /** Canonical retailer link used to spot the same piece. */
+  canonical_url?: string | null;
   /** Null when this pick did not confirm a size. Omit to store null. */
   available_size?: string | null;
   /** Null when this pick did not confirm a color. Omit to store null. */
@@ -158,4 +161,13 @@ export interface UserDb {
   savePendingScan(input: PendingScanRow): Promise<PendingScanRow>;
   /** Mark the open scan answered. Returns false when nothing was pending. */
   fulfillPendingScan(fulfilledAt: string): Promise<boolean>;
+  /** Grant id of the connection using this database, when the request has one. */
+  writerGrantId(): string | null;
+  getAccountSettings(): Promise<AccountStored | null>;
+  saveAccountSettings(patch: Partial<AccountStored>): Promise<AccountStored>;
+  getConnectionSettings(grantId: string): Promise<ConnectionStored | null>;
+  saveConnectionSettings(grantId: string, patch: { settings?: AgentSettings | null; paused_at?: string | null }): Promise<ConnectionStored>;
+  countBotItemsSince(since: string): Promise<number>;
+  findItemByCanonical(canonical: string): Promise<UserItem | null>;
+  isDismissed(itemId: string): Promise<boolean>;
 }

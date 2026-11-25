@@ -48,6 +48,7 @@ function recommendation(overrides: { url?: string; title?: string; brand?: strin
     title: overrides.title ?? "Cobalt mock neck",
     brand: overrides.brand ?? "Vuori",
     price: overrides.price === undefined ? null : overrides.price,
+    image_url: "https://cdn.example/tee.jpg",
     category: "Tops",
     why_picked: "The cobalt is the color she wears.",
     source: "nightly",
@@ -204,14 +205,12 @@ describe("recommendations and feedback", () => {
     const again = await addRecommendations(db, {
       items: [recommendation({ url: "https://shop.example/tee", title: "Cobalt tee" })],
     });
-    assert.equal(again.items[0]?.id, written.items[0]?.id);
-    assert.equal(again.items[0]?.available_size, null);
-    assert.equal(again.items[0]?.available_color, null);
-    assert.equal(again.items[0]?.availability_confirmed_at, null);
-    const cleared = (await db.findItemByUrl("https://shop.example/tee"));
-    assert.equal(cleared?.available_size, null);
-    assert.equal(cleared?.available_color, null);
-    assert.equal(cleared?.availability_confirmed_at, null);
+    assert.equal(again.items.length, 0);
+    assert.equal(again.rejected[0]?.code, "duplicate");
+    const kept = await db.findItemByUrl("https://shop.example/tee");
+    assert.equal(kept?.available_size, "M");
+    assert.equal(kept?.available_color, "Cobalt");
+    assert.equal(kept?.availability_confirmed_at, confirmedAt);
   });
 
   it("stores Accessories and a subcategory on recommendations and saved items", async () => {
@@ -239,7 +238,8 @@ describe("recommendations and feedback", () => {
         category: "Accessories",
       }],
     });
-    assert.equal(again.items[0]?.subcategory, "Hats");
+    assert.equal(again.rejected[0]?.code, "duplicate");
+    assert.equal((await db.findItemByUrl("https://shop.example/hat"))?.subcategory, "Hats");
     const denim = await addRecommendations(db, {
       items: [{
         ...recommendation({ url: "https://shop.example/jean", title: "Loose jean" }),
@@ -256,8 +256,8 @@ describe("recommendations and feedback", () => {
         subcategory: "bootcut",
       }],
     });
-    assert.equal(retag.items[0]?.id, denim.items[0]?.id);
-    assert.equal(retag.items[0]?.subcategory, "Bootcut");
+    assert.equal(retag.rejected[0]?.code, "duplicate");
+    assert.equal((await db.findItemByUrl("https://shop.example/jean"))?.subcategory, "Wide Leg");
   });
 
   it("shows a piece the person added and does not let a recommendation overwrite it", async () => {
@@ -284,11 +284,8 @@ describe("recommendations and feedback", () => {
         subcategory: "Skinny",
       }],
     });
-    assert.equal(again.items[0]?.id, added.id);
-    assert.equal(again.items[0]?.source, "user");
-    assert.equal(again.items[0]?.title, "My jean");
-    assert.equal(again.items[0]?.subcategory, "Bootcut");
-    assert.equal(again.items[0]?.why_picked, null);
+    assert.equal(again.items.length, 0);
+    assert.equal(again.rejected[0]?.code, "duplicate");
     const after = await getStorefront(db);
     const still = after.items.find((item) => item.url === "https://shop.example/mine");
     assert.equal(still?.source, "user");
@@ -303,8 +300,9 @@ describe("recommendations and feedback", () => {
     const second = await addRecommendations(db, {
       items: [recommendation({ title: "Cobalt mock neck, updated" })],
     });
-    assert.equal(second.items[0]?.id, first.items[0]?.id);
-    assert.equal(second.items[0]?.title, "Cobalt mock neck, updated");
+    assert.equal(second.items.length, 0);
+    assert.equal(second.rejected[0]?.code, "duplicate");
+    assert.equal((await db.listItems())[0]?.title, "Cobalt mock neck");
     assert.equal((await db.listItems()).length, 1);
 
     const cleared = await clearRecommendations(db);

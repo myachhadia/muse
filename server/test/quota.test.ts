@@ -15,6 +15,7 @@ function recommendation(url: string) {
     title: "Cobalt mock neck",
     brand: "Vuori",
     price: null,
+    image_url: "https://cdn.example/tee.jpg",
     category: "Tops",
     why_picked: "The cobalt is the color she wears.",
     source: "nightly",
