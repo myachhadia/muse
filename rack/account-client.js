@@ -1179,6 +1179,11 @@
           });
         });
       },
+      addLabels: function (table, names) {
+        var rows = (names || []).map(function (name) { return { name: String(name || "").trim() }; }).filter(function (row) { return row.name && row.name.length <= 80; });
+        if (!rows.length || (table !== "brands" && table !== "styles")) return Promise.resolve([]);
+        return rest(table, { body: rows, prefer: "return=representation" });
+      },
       saveOwnWords: function (words) {
         var text = String(words || "").replace(/\s+/g, " ").trim();
         if (text.length > 280 || /[<>]/.test(text)) return Promise.reject(new Error("words"));

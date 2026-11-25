@@ -2435,3 +2435,10 @@ details:not([open]) > :not(summary) { display: none; }
 .usage-fill { display: block; height: 12px; background: #2448C8; }
 .usage-fill.is-high { background: #B42318; }
 .profile-page > .profile-reset { margin: 24px 0 0; }
+#first-run { width: min(32rem, calc(100vw - 32px)); padding: 24px; }
+#setup-form { display: flex; flex-direction: column; gap: 16px; }
+#setup-form .setup-count { margin: 0; color: var(--ink); font-size: 14px; line-height: 20px; }
+#setup-title { margin: 0; font-family: var(--serif); font-size: 32px; line-height: 38px; font-weight: 700; }
+.setup-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#setup-form [data-action="setup-chip"][aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+#setup-form .stack { margin-top: 8px; }
