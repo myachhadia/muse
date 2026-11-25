@@ -9,7 +9,9 @@ The storefront is only what you write for this signed-in person with `add_recomm
 
 ## Before you write recommendations
 
-Call `list_feedback` before every `add_recommendations`. On the first run, omit `since`. After that, pass the `cursor` you received as `since` so you only fetch newer reactions. Also call `get_taste_summary` and use `learned`: recent reasons grouped by brand, category, and price.
+Call `get_rules` first, before `add_recommendations`. Then call `list_feedback`. On the first run, omit `since`. After that, pass the `cursor` you received as `since` so you only fetch newer reactions. Also call `get_taste_summary` and use `learned`: recent reasons grouped by brand, category, and price. Ignore `agent_made` reactions.
+
+Stop on `reads_off`, `over_daily_limit`, `over_global_limit`, or `too_many_agents`. Say which one came back. Do not keep calling.
 
 Do not invent a price, stock status, review, rating, size, or color. Unknown stays unknown. Do not download a retailer photo. An image URL is stored only when you already have an http or https URL.
 

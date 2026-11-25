@@ -21,6 +21,10 @@ The storefront shows only recommendations you write with `add_recommendations` f
 
 ## Before you write
 
-Call `list_feedback` before every `add_recommendations`. Omit `since` the first time. After that, pass the returned `cursor` as `since`. Also read `get_taste_summary` and use `learned` reasons by brand, category, and price.
+Call `get_rules` first, before `add_recommendations` or any other write. It returns the budget, categories, paused state, which reads are on, today's remaining calls, and `contract_version`.
+
+Then call `list_feedback`. Omit `since` the first time. After that, pass the returned `cursor` as `since`. Also read `get_taste_summary` and use `learned` reasons by brand, category, and price. Skip reactions with `agent_made` true. Those are not the person's own reasons.
+
+Stop when a tool returns `reads_off`, `over_daily_limit`, `over_global_limit`, or `too_many_agents`. Tell them in one sentence. Do not retry that call.
 
 Read the current taste summary, brands, styles, saved items, or closet before you change them. `update_taste_summary` replaces the whole summary. Brand and style tools change names only. They do not fetch a catalog.
