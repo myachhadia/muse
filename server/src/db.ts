@@ -76,6 +76,14 @@ export interface NewFeedback {
   reason: string;
   note: string;
   reasons: string[];
+  /** Grant that wrote the piece. Null when the person added it. */
+  agent_grant_id?: string | null;
+}
+
+export interface AgentTitle {
+  grant_id: string;
+  label: string | null;
+  agent_name: string;
 }
 
 export interface NewClosetItem {
@@ -109,8 +117,9 @@ export interface PendingScanRow {
 
 /** Per-user data access. Implementations must not bypass row level security. */
 export interface UserDb {
-  getProfile(): Promise<{ taste_summary: string; updated_at: string } | null>;
-  upsertProfile(summary: string): Promise<{ taste_summary: string; updated_at: string }>;
+  getProfile(): Promise<{ taste_summary: string; own_words: string | null; updated_at: string } | null>;
+  upsertProfile(summary: string): Promise<{ taste_summary: string; own_words: string | null; updated_at: string }>;
+  saveOwnWords(words: string | null): Promise<string | null>;
   listBrands(): Promise<Brand[]>;
   insertBrand(name: string): Promise<Brand>;
   deleteBrand(id: string): Promise<boolean>;
@@ -136,7 +145,8 @@ export interface UserDb {
   insertFeedback(input: NewFeedback): Promise<FeedbackEvent>;
   /** Rewrite the reason text on one of this person's rows. Does not change the action. */
   updateFeedbackReason(id: string, reason: string): Promise<FeedbackEvent>;
-  listFeedbackEvents(since: string | null, unreadOnly?: boolean): Promise<FeedbackEvent[]>;
+  listFeedbackEvents(since: string | null, unreadOnly?: boolean, before?: string | null): Promise<FeedbackEvent[]>;
+  listAgentTitles(): Promise<AgentTitle[]>;
   markFeedbackLearned(input: {
     ids?: string[];
     until?: string;
@@ -166,7 +176,12 @@ export interface UserDb {
   getAccountSettings(): Promise<AccountStored | null>;
   saveAccountSettings(patch: Partial<AccountStored>): Promise<AccountStored>;
   getConnectionSettings(grantId: string): Promise<ConnectionStored | null>;
-  saveConnectionSettings(grantId: string, patch: { settings?: AgentSettings | null; paused_at?: string | null }): Promise<ConnectionStored>;
+  saveConnectionSettings(grantId: string, patch: {
+    settings?: AgentSettings | null;
+    paused_at?: string | null;
+    label?: string | null;
+    agent_name?: string | null;
+  }): Promise<ConnectionStored>;
   countBotItemsSince(since: string): Promise<number>;
   findItemByCanonical(canonical: string): Promise<UserItem | null>;
   isDismissed(itemId: string): Promise<boolean>;

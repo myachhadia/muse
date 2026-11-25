@@ -61,7 +61,7 @@ describe("bounded reads", () => {
     const page = await listFeedback(db);
     assert.equal(page.events.length, FEEDBACK_READ_LIMIT);
     assert.equal(page.has_more, true);
-    const next = await listFeedback(db, page.cursor ?? undefined);
+    const next = await listFeedback(db, { before: page.before ?? undefined });
     assert.equal(next.events.length, 5);
     assert.equal(next.has_more, false);
   });

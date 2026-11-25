@@ -219,8 +219,9 @@ describe("tool input schemas", () => {
     assert.match(toolDescriptions.get_taste_summary, /brand, category, and price/);
     assert.match(toolDescriptions.get_taste_summary, /one or two sentences/);
     assert.match(toolDescriptions.get_taste_summary, /first_name/);
-    assert.match(toolDescriptions.list_feedback, /kind is context/);
-    assert.match(toolDescriptions.list_feedback, /item is null/);
+    assert.match(toolDescriptions.list_feedback, /reason_text/);
+    assert.match(toolDescriptions.list_feedback, /picked_by_you/);
+    assert.match(toolDescriptions.list_feedback, /weigh reason_text most/);
     assert.match(toolDescriptions.update_taste_summary, /what you consider when picking/);
     assert.match(toolDescriptions.clear_recommendations, /expired/);
   });

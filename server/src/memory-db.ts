@@ -24,7 +24,7 @@ import {
 interface MemoryData {
   accounts: Map<string, AccountStored>;
   connections: Map<string, ConnectionStored>;
-  profiles: Map<string, { taste_summary: string; updated_at: string }>;
+  profiles: Map<string, { taste_summary: string; own_words: string | null; updated_at: string }>;
   brands: (Brand & { userId: string })[];
   styles: (Style & { userId: string })[];
   items: (UserItem & { userId: string; canonical_url?: string | null })[];
@@ -78,9 +78,24 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         return data.profiles.get(userId) ?? null;
       },
       async upsertProfile(summary) {
-        const row = { taste_summary: summary, updated_at: new Date().toISOString() };
+        const current = data.profiles.get(userId);
+        const row = {
+          taste_summary: summary,
+          own_words: current?.own_words ?? null,
+          updated_at: new Date().toISOString(),
+        };
         data.profiles.set(userId, row);
         return row;
+      },
+      async saveOwnWords(words) {
+        const current = data.profiles.get(userId);
+        const row = {
+          taste_summary: current?.taste_summary ?? "",
+          own_words: words,
+          updated_at: new Date().toISOString(),
+        };
+        data.profiles.set(userId, row);
+        return words;
       },
       async listBrands() {
         return data.brands.filter((row) => row.userId === userId).map(stripUser);
@@ -205,9 +220,8 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         return cleared;
       },
       async insertFeedback(input: NewFeedback) {
-        if (input.action === "context") {
-          if (input.item_id) throw new NotFoundError("Item");
-        } else if (!input.item_id || !data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
+        if (input.action === "context") throw new NotFoundError("Feedback");
+        if (!input.item_id || !data.items.some((item) => item.userId === userId && item.id === input.item_id)) {
           throw new NotFoundError("Item");
         }
         const row = {
@@ -218,6 +232,7 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
           reason: input.reason,
           reasons: input.reasons,
           note: input.note,
+          agent_grant_id: input.agent_grant_id ?? null,
           created_at: nextStamp(),
           updated_at: nextStamp(),
           agent_read_at: null,
@@ -238,10 +253,12 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         data.agentReads = data.agentReads.filter((read) => !(read.userId === userId && read.eventId === id));
         return stripUser(row);
       },
-      async listFeedbackEvents(since, unreadOnly = false) {
+      async listFeedbackEvents(since, unreadOnly = false, before = null) {
         const cutoff = since ? Date.parse(since) : null;
+        const older = before ? Date.parse(before) : null;
         return data.feedback
           .filter((row) => row.userId === userId)
+          .filter((row) => row.action !== "context")
           .filter((row) => {
             if (!unreadOnly) return true;
             if (agent) return !learnedByThisAgent(row.id);
@@ -253,8 +270,24 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
             const updated = Date.parse(row.updated_at || row.created_at);
             return created > cutoff || updated > cutoff;
           })
+          .filter((row) => {
+            if (older === null || Number.isNaN(older)) return true;
+            return Date.parse(row.created_at) < older;
+          })
           .map(stripUser)
-          .sort((left, right) => left.created_at.localeCompare(right.created_at));
+          .sort((left, right) => right.created_at.localeCompare(left.created_at));
+      },
+      async listAgentTitles() {
+        const titles = [];
+        for (const [key, row] of data.connections) {
+          if (!key.startsWith(`${userId}\n`)) continue;
+          titles.push({
+            grant_id: key.slice(userId.length + 1),
+            label: row.label ?? null,
+            agent_name: row.agent_name ?? "",
+          });
+        }
+        return titles.filter((row) => row.grant_id);
       },
       async markFeedbackLearned(input) {
         const until = input.until ? Date.parse(input.until) : null;
@@ -267,7 +300,7 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         });
         if (!chosen.length) return { marked: 0, event_ids: [], item_ids: [], learned_at: null };
         for (const row of chosen) {
-          if (!row.agent_read_at) row.agent_read_at = input.learnedAt;
+          if (!agent && !row.agent_read_at) row.agent_read_at = input.learnedAt;
           if (agent) {
             data.agentReads.push({
               userId,
@@ -480,6 +513,8 @@ export function createMemoryDatabase(): { forUser(userId: string, agent?: { clie
         const next: ConnectionStored = {
           settings,
           paused_at: patch.paused_at === undefined ? current.paused_at : patch.paused_at,
+          label: patch.label === undefined ? current.label ?? null : patch.label,
+          agent_name: patch.agent_name === undefined ? current.agent_name ?? null : patch.agent_name,
         };
         data.connections.set(connectionKey(grantId), next);
         return next;

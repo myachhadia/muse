@@ -71,8 +71,8 @@ function storedSubcategory(category: string | null | undefined, value: string | 
 export async function getTasteSummary(db: UserDb, firstName?: string | null): Promise<TasteSummary> {
   const [row, learned] = await Promise.all([db.getProfile(), learnedPreferences(db)]);
   const first_name = firstName || null;
-  if (!row) return { summary: "", updated_at: null, first_name, learned };
-  return { summary: row.taste_summary, updated_at: row.updated_at, first_name, learned };
+  if (!row) return { summary: "", own_words: null, updated_at: null, first_name, learned };
+  return { summary: row.taste_summary, own_words: row.own_words, updated_at: row.updated_at, first_name, learned };
 }
 
 export class NotLeadError extends Error {
@@ -98,7 +98,7 @@ export async function updateTasteSummary(db: UserDb, summary: string, firstName?
   if (grantId && !account?.lead_grant_id) await db.saveAccountSettings({ lead_grant_id: grantId });
   const row = await db.upsertProfile(summary);
   const learned = await learnedPreferences(db);
-  return { summary: row.taste_summary, updated_at: row.updated_at, first_name: firstName || null, learned };
+  return { summary: row.taste_summary, own_words: row.own_words, updated_at: row.updated_at, first_name: firstName || null, learned };
 }
 
 export async function listBrands(db: UserDb): Promise<Brand[]> {
@@ -163,7 +163,14 @@ export async function saveItem(db: UserDb, input: SaveItemInput): Promise<{ item
         subcategory: storedSubcategory(storedCategory(input.category ?? null) ?? null, input.subcategory ?? null),
       });
   await db.insertSave(item.id);
-  await db.insertFeedback({ item_id: item.id, action: "save", reason: "", note: "", reasons: [] });
+  await db.insertFeedback({
+    item_id: item.id,
+    action: "save",
+    reason: "",
+    note: "",
+    reasons: [],
+    agent_grant_id: item.agent_grant_id ?? null,
+  });
   return { item, saved: true };
 }
 
@@ -179,6 +186,7 @@ export async function dismissItem(
     reason: input.reason,
     note: input.note ?? "",
     reasons: input.reasons ?? [],
+    agent_grant_id: item.agent_grant_id ?? null,
   });
   return { item_id: dismissal.item_id, reason: dismissal.reason, dismissed: true };
 }
@@ -363,11 +371,36 @@ export async function clearRecommendations(db: UserDb): Promise<{ cleared: numbe
   return { cleared };
 }
 
+function reactionName(action: string): "saved" | "bought" | "dismissed" | null {
+  if (action === "save" || action === "like") return "saved";
+  if (action === "purchase") return "bought";
+  if (action === "dismiss") return "dismissed";
+  return null;
+}
+
+function personWords(event: FeedbackEvent): string | null {
+  const note = event.note.trim();
+  if (note && note !== "No reason given") return note;
+  const reason = event.reason.trim();
+  if (reason && reason !== "No reason given") return reason;
+  return null;
+}
+
+function retailerOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function listFeedback(
   db: UserDb,
-  sinceOrOptions?: string | { since?: string; unreadOnly?: boolean },
+  sinceOrOptions?: string | { since?: string; before?: string; unreadOnly?: boolean },
 ): Promise<{
   cursor: string | null;
+  before: string | null;
   has_more: boolean;
   events: (FeedbackEvent & {
     title: string | null;
@@ -375,34 +408,74 @@ export async function listFeedback(
     brand_name: string | null;
     category: string | null;
     price: Money | null;
+    reaction: "saved" | "bought" | "dismissed" | null;
+    reason_text: string | null;
+    reacted_at: string;
+    picked_by_you: boolean;
+    picked_by_label: string | null;
+    your_pick_note: string | null;
   })[];
 }> {
   const options =
     typeof sinceOrOptions === "string" || sinceOrOptions == null
-      ? { since: sinceOrOptions ?? undefined, unreadOnly: false }
+      ? { since: sinceOrOptions ?? undefined, before: undefined, unreadOnly: false }
       : sinceOrOptions;
-  const events = withSaveReasons(await db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true));
+  const scoped = await currentAgent();
+  const grantId = scoped?.grantId ?? db.writerGrantId();
+  const [loaded, titles] = await Promise.all([
+    db.listFeedbackEvents(options.since ?? null, options.unreadOnly === true, options.before ?? null),
+    db.listAgentTitles(),
+  ]);
+  const events = withSaveReasons(loaded.filter((event) => event.action !== "context"))
+    .sort((left, right) => right.created_at.localeCompare(left.created_at) || (right.updated_at ?? "").localeCompare(left.updated_at ?? ""));
   const page = events.slice(0, FEEDBACK_READ_LIMIT);
   const items = await db.findItemsByIds(page.flatMap((event) => (event.item_id ? [event.item_id] : [])));
   const byId = new Map(items.map((item) => [item.id, item]));
-  const last = page[page.length - 1];
-  const cursorStamp = last ? [last.created_at, last.updated_at].filter((stamp): stamp is string => Boolean(stamp)).sort().at(-1) : null;
+  const titleByGrant = new Map(titles.map((row) => [row.grant_id, row.label || row.agent_name || null]));
+  const newest = page.reduce<string | null>((latest, event) => {
+    const stamp = [event.created_at, event.updated_at].filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+    if (!stamp) return latest;
+    return !latest || stamp > latest ? stamp : latest;
+  }, null);
   return {
-    cursor: cursorStamp ?? options.since ?? null,
+    cursor: newest ?? options.since ?? null,
+    before: page[page.length - 1]?.created_at ?? null,
     has_more: events.length > FEEDBACK_READ_LIMIT,
     events: page.map((event) => {
       const item = event.item_id ? byId.get(event.item_id) : undefined;
-      const context = event.action === "context";
+      const grant = item?.agent_grant_id ?? event.agent_grant_id ?? null;
+      const yours = Boolean(grantId && grant && grant === grantId);
+      const addedByPerson = item?.source === "user";
+      const reaction = reactionName(event.action);
+      const piece = item
+        ? {
+            title: item.title,
+            brand: item.brand_name,
+            retailer: retailerOf(item.url),
+            category: item.category,
+            subcategory: item.subcategory,
+            colors: item.available_color ? [item.available_color] : null,
+            price: item.price?.amount ?? null,
+            currency: item.price?.currency ?? null,
+            url: item.url,
+            image_url: item.image_url,
+          }
+        : null;
       return {
         ...event,
-        item_id: context ? null : event.item_id,
-        kind: context ? "context" : event.action,
-        item: context || !item ? null : { id: item.id, title: item.title, url: item.url },
-        title: context ? null : (item?.title ?? null),
-        url: context ? null : (item?.url ?? null),
-        brand_name: context ? null : (item?.brand_name ?? null),
-        category: context ? null : (item?.category ?? null),
-        price: context ? null : (item?.price ?? null),
+        kind: event.action,
+        item: piece && item ? { id: item.id, ...piece } : null,
+        title: item?.title ?? null,
+        url: item?.url ?? null,
+        brand_name: item?.brand_name ?? null,
+        category: item?.category ?? null,
+        price: item?.price ?? null,
+        reaction,
+        reason_text: personWords(event),
+        reacted_at: event.created_at,
+        picked_by_you: yours,
+        picked_by_label: addedByPerson ? "You" : yours ? null : (grant ? titleByGrant.get(grant) ?? item?.agent_name ?? null : null),
+        your_pick_note: yours ? item?.why_picked ?? null : null,
       };
     }),
   };
@@ -452,6 +525,7 @@ export async function recordPurchase(db: UserDb, input: RecordPurchaseInput): Pr
     reason: "",
     note: input.note ?? "",
     reasons: [],
+    agent_grant_id: item.agent_grant_id ?? null,
   });
   return {
     ...row,

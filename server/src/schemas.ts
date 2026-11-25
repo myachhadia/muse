@@ -119,6 +119,7 @@ export const clearRecommendationsSchema = z.object({});
 
 export const listFeedbackSchema = z.object({
   since: isoTimestamp.optional(),
+  before: isoTimestamp.optional(),
   unread_only: z.boolean().optional(),
 });
 
