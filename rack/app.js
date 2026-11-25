@@ -6180,7 +6180,7 @@
           read: { cap: 400, used: 10, remaining: 390 },
           write: { cap: 40, used: 0, remaining: 40 },
           learn: { cap: 80, used: 1, remaining: 79 },
-          user_edit: { cap: 40, used: 0, remaining: 40 }
+          user_edit: { cap: 40, used: 32, remaining: 8 }
         },
         picks: { today: { cap: 60, used: 2, remaining: 58 }, stored: { cap: 12, used: 4, remaining: 8 } },
         resets_at: "2026-11-26T00:00:00.000Z"
@@ -6189,7 +6189,7 @@
       profileLoad = 1;
       go("#profile");
       var usageText = text("#usage-card");
-      check("profile-usage", document.getElementById("profile-email").textContent === "ada@example.com" && document.getElementById("profile-plan").textContent.indexOf("free") !== -1 && document.getElementById("profile-agents").textContent === "Agents · 1 of 3" && usageText.indexOf("read · 10 of 400") !== -1 && usageText.indexOf("stored picks · 4 of 12") !== -1 && !!document.getElementById("profile-reset") && !document.getElementById("profile-upgrade"));
+      check("profile-usage", document.getElementById("profile-email").textContent === "ada@example.com" && document.getElementById("profile-plan").textContent.indexOf("free") !== -1 && document.getElementById("profile-agents").textContent === "Agents · 1 of 3" && usageText.indexOf("Agent reads") !== -1 && usageText.indexOf("10 of 400") !== -1 && usageText.indexOf("Picks & saves written") !== -1 && usageText.indexOf("Learning updates") !== -1 && usageText.indexOf("Your edits") !== -1 && usageText.indexOf("Picks today") !== -1 && usageText.indexOf("Stored picks") !== -1 && usageText.indexOf("4 of 12") !== -1 && usageText.indexOf("user_edit") === -1 && document.querySelectorAll("#usage-card .usage-fill").length === 6 && document.querySelector("#usage-card .usage-fill.is-high") && document.getElementById("profile-reset").textContent.indexOf("Resets in ") === 0 && document.getElementById("profile-reset").textContent.indexOf("h (") !== -1 && !document.getElementById("profile-upgrade") && !!document.querySelector("#profile [data-action='redo-setup']"));
       window.__museUsageStatus = "error";
       render();
       check("profile-error", document.getElementById("profile-error") && document.getElementById("profile-error").getAttribute("role") === "alert");
@@ -9585,10 +9585,11 @@
     var row = h("div", { class: "usage-row" });
     var safeUsed = typeof used === "number" ? used : 0;
     var safeCap = typeof cap === "number" ? cap : 0;
-    row.appendChild(h("p", { class: "usage-label", text: label + " · " + safeUsed + " of " + safeCap }));
-    var track = h("div", { class: "usage-track" });
-    var fill = h("span", { class: "usage-fill" });
     var pct = safeCap > 0 ? Math.max(0, Math.min(100, Math.round((safeUsed / safeCap) * 100))) : 0;
+    row.appendChild(h("p", { class: "usage-label", text: label }));
+    row.appendChild(h("p", { class: "usage-count", text: safeUsed + " of " + safeCap }));
+    var track = h("div", { class: "usage-track", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(safeCap), "aria-valuenow": String(safeUsed), "aria-label": label });
+    var fill = h("span", { class: "usage-fill" + (pct >= 80 ? " is-high" : "") });
     fill.style.width = pct + "%";
     track.appendChild(fill);
     row.appendChild(track);
@@ -9598,18 +9599,29 @@
   function localReset(iso) {
     var date = new Date(iso || "");
     if (isNaN(date.getTime())) return "";
-    return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    var hours = Math.max(0, Math.round((date.getTime() - Date.now()) / 3600000));
+    var local = date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return "Resets in " + hours + "h (" + local + ")";
   }
 
+  var USAGE_LABELS = {
+    read: "Agent reads",
+    write: "Picks & saves written",
+    learn: "Learning updates",
+    user_edit: "Your edits"
+  };
+
   function profileView() {
-    var page = h("article", { id: "profile", class: "about" });
+    var page = h("article", { id: "profile", class: "about profile-page" });
     page.appendChild(h("h1", { text: "Profile" }));
     var session = accountSession();
     if (!session) {
       page.appendChild(h("p", { id: "profile-empty", text: "Sign in to see your plan and usage." }));
       return page;
     }
-    page.appendChild(h("p", { id: "profile-email", text: session.email || "" }));
+    var account = h("section", { class: "profile-account" });
+    account.appendChild(h("p", { id: "profile-email", text: session.email || "" }));
+    page.appendChild(account);
     var body = window.__museUsage;
     var status = window.__museUsageStatus || "";
     if (!profileLoad && status !== "ready") {
@@ -9635,20 +9647,21 @@
       page.appendChild(h("p", { id: "profile-loading", text: "Loading usage." }));
       return page;
     }
-    page.appendChild(h("p", { id: "profile-plan", text: "Plan · " + (body.plan || "") }));
-    if (body.agents) page.appendChild(h("p", { id: "profile-agents", text: "Agents · " + body.agents.used + " of " + body.agents.cap }));
+    account.appendChild(h("p", { id: "profile-plan", text: "Plan · " + (body.plan || "") }));
+    if (body.agents) account.appendChild(h("p", { id: "profile-agents", text: "Agents · " + body.agents.used + " of " + body.agents.cap }));
     var card = h("section", { id: "usage-card", class: "usage-card" });
     card.appendChild(h("h2", { text: "Usage" }));
     ["read", "write", "learn", "user_edit"].forEach(function (name) {
       var row = body.classes && body.classes[name];
-      if (row) card.appendChild(usageBar(name, row.used, row.cap));
+      if (row) card.appendChild(usageBar(USAGE_LABELS[name], row.used, row.cap));
     });
-    if (body.picks && body.picks.today) card.appendChild(usageBar("picks today", body.picks.today.used, body.picks.today.cap));
-    if (body.picks && body.picks.stored) card.appendChild(usageBar("stored picks", body.picks.stored.used, body.picks.stored.cap));
+    if (body.picks && body.picks.today) card.appendChild(usageBar("Picks today", body.picks.today.used, body.picks.today.cap));
+    if (body.picks && body.picks.stored) card.appendChild(usageBar("Stored picks", body.picks.stored.used, body.picks.stored.cap));
     var reset = localReset(body.resets_at);
-    if (reset) card.appendChild(h("p", { id: "profile-reset", text: "Resets " + reset }));
+    if (reset) card.appendChild(h("p", { id: "profile-reset", text: reset }));
     if (body.upgrade) card.appendChild(h("p", { id: "profile-upgrade", text: "Upgrade · " + body.upgrade }));
     page.appendChild(card);
+    page.appendChild(h("p", { class: "profile-redo" }, [h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Redo setup" })]));
     return page;
   }
 
