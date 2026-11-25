@@ -19,7 +19,7 @@ Single writer: the design bot and its cloud agents. Chase reads this file and ne
 
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 |---|---|---|---|---|---|
-| Design bot | D0 baseline screenshots and audit | `muse/design/d0-audit` | opening | 10:14 AM Nov 25 | |
+| Design bot | D0 baseline screenshots and audit | `muse/design/d0-audit` | #82 | 10:14 AM Nov 25 | |
 
 ## FREEZE windows (rack/ closed to Chase)
 
