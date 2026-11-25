@@ -307,6 +307,17 @@ export async function addRecommendations(
     };
   }
   const attributed = Boolean(grantId);
+  if (grantId) {
+    const connections = await db.countConnections();
+    const room = agentRoom(connections.count, loadLimits().agents_per_account, connections.grantIds.includes(grantId));
+    const roomCode = room.code;
+    if (roomCode) {
+      return {
+        items: [],
+        rejected: input.items.map((entry, index) => rejectItem(index, entry.url, roomCode)),
+      };
+    }
+  }
   const runLimit = attributed ? settings.picks_per_run : 25;
   const budget = attributed || account?.weekly_budget != null ? settings.weekly_budget : Number.POSITIVE_INFINITY;
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -507,6 +518,13 @@ export async function prepareRead(db: UserDb, name: string): Promise<{ hidePurch
   return { hidePurchases: name === "list_feedback" && !settings.context_reads.purchases };
 }
 
+const PROMPT_VERSION = 1;
+const FIRST_RUN_NOTE = "Write 3 real picks with photos. This account has no accepted photo pick yet.";
+
+function hasAcceptedPhotoPick(items: UserItem[]): boolean {
+  return items.some((item) => item.source === "bot" && typeof item.image_url === "string" && item.image_url.startsWith("https://"));
+}
+
 export async function getRules(db: UserDb) {
   const limits = loadLimits();
   const grantId = (await currentAgent())?.grantId ?? db.writerGrantId();
@@ -577,6 +595,18 @@ export async function getRules(db: UserDb) {
       used: row.used,
       remaining: row.remaining,
     }])),
+    plan: "free" as const,
+    upgrade: null,
+    prompt_version: PROMPT_VERSION,
+    run: {
+      picks_this_run: settings.picks_per_run,
+      photo_required: true,
+      currency: settings.currency,
+      region: settings.region,
+      categories: settings.focus_categories,
+      paused: settings.paused,
+      first_run: hasAcceptedPhotoPick(items) ? null : FIRST_RUN_NOTE,
+    },
     global_calls: {
       cap: limits.mcp_calls_per_day,
       used: globalUsed,

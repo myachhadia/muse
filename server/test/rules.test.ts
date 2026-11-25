@@ -63,7 +63,49 @@ describe("get_rules", () => {
     assert.equal(rules.classes.read.cap, limits.calls.read);
     assert.equal(rules.classes.read.used, 0);
     assert.equal(rules.global_calls.cap, limits.mcp_calls_per_day);
+    assert.equal(rules.plan, "free");
+    assert.equal(rules.upgrade, null);
+    assert.equal(rules.prompt_version, 1);
+    assert.equal(rules.run.photo_required, true);
+    assert.equal(rules.run.picks_this_run, rules.picks_per_run);
+    assert.equal(rules.run.currency, rules.currency);
+    assert.equal(rules.run.region, rules.region);
+    assert.equal(rules.run.paused, false);
+    assert.equal(rules.run.first_run, "Write 3 real picks with photos. This account has no accepted photo pick yet.");
+    assert.equal(rules.classes.write.used, 0);
+    assert.equal(rules.classes.learn.remaining, limits.calls.learn);
+    assert.equal(rules.classes.user_edit.cap, limits.calls.user_edit);
     assert.deepEqual(rules.blocked, []);
+    console.log(JSON.stringify(rules, null, 2));
+  });
+
+  it("asks for the first photo picks only before one has been accepted", async () => {
+    const db = createMemoryDatabase().forUser(USER);
+    const before = await getRules(db);
+    assert.ok(before.run.first_run);
+    const written = await addRecommendations(db, { items: [pick("https://shop.example/first")] });
+    assert.equal(written.items.length, 1);
+    const after = await getRules(db);
+    assert.equal(after.run.first_run, null);
+  });
+
+  it("refuses a fourth new grant and still accepts a pick from a connected one", async () => {
+    const database = createMemoryDatabase();
+    for (const grantId of ["grant-1", "grant-2", "grant-3"]) {
+      await database.forUser(USER, { clientId: "https://example.com", grantId }).saveConnectionSettings(grantId, { label: grantId });
+    }
+    const fourth = database.forUser(USER, { clientId: "https://example.com", grantId: "grant-4" });
+    const blocked = await getRules(fourth);
+    assert.equal(blocked.blocked.includes("too_many_agents"), true);
+    const refused = await addRecommendations(fourth, { items: [pick("https://shop.example/fourth")] });
+    assert.deepEqual(refused.items, []);
+    assert.equal(refused.rejected[0]?.code, "too_many_agents");
+
+    const connected = database.forUser(USER, { clientId: "https://example.com", grantId: "grant-1" });
+    const open = await getRules(connected);
+    assert.equal(open.blocked.includes("too_many_agents"), false);
+    const accepted = await addRecommendations(connected, { items: [pick("https://shop.example/kept")] });
+    assert.equal(accepted.items.length, 1);
   });
 });
 
@@ -115,8 +157,10 @@ describe("class caps", () => {
     assert.equal(under.used, 2);
     assert.equal(onCap.allowed, false);
     assert.equal(onCap.code, "over_daily_limit");
-    assert.equal(agentRoom(4, 4, false).code, "too_many_agents");
-    assert.equal(agentRoom(3, 4, false).allowed, true);
-    assert.equal(agentRoom(4, 4, true).allowed, true);
+    const cap = loadLimits().agents_per_account;
+    assert.equal(cap, 3);
+    assert.equal(agentRoom(cap, cap, false).code, "too_many_agents");
+    assert.equal(agentRoom(cap - 1, cap, false).allowed, true);
+    assert.equal(agentRoom(cap, cap, true).allowed, true);
   });
 });
