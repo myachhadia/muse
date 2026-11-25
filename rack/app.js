@@ -2753,6 +2753,31 @@
     return who + " added it" + (when ? " " + when : "") + ".";
   }
 
+  function coachSeenKey() {
+    var session = accountSession();
+    var userId = session && session.userId ? String(session.userId) : "local";
+    return "muse.coach.seen.v1." + userId;
+  }
+
+  function coachSeenId() {
+    try { return localStorage.getItem(coachSeenKey()) || ""; }
+    catch (err) { return ""; }
+  }
+
+  function markCoachSeen(id) {
+    if (!id) return;
+    try { localStorage.setItem(coachSeenKey(), id); }
+    catch (err) {}
+  }
+
+  function coachFresh(p) {
+    if (!p || state.dismissed[p.id]) return false;
+    if (coachSeenId() === p.id) return false;
+    var at = writtenAt(p);
+    if (at != null && Date.now() - at > 7 * 86400000) return false;
+    return true;
+  }
+
   function coachRow(p) {
     var row = h("div", { class: "coach", role: "status" });
     var lead = h("div", { class: "coach-lead" });
@@ -2766,13 +2791,22 @@
     }
     lead.appendChild(copy);
     row.appendChild(lead);
-    row.appendChild(h("button", {
+    var actions = h("div", { class: "coach-actions" });
+    actions.appendChild(h("button", {
       type: "button",
       class: "btn-secondary",
       "data-action": "see-why",
       "data-id": p.id,
       text: "See why"
     }));
+    actions.appendChild(h("button", {
+      type: "button",
+      class: "coach-dismiss",
+      "data-action": "dismiss-coach",
+      "data-id": p.id,
+      "aria-label": "Dismiss"
+    }, [icon("close")]));
+    row.appendChild(actions);
     return row;
   }
 
@@ -4701,7 +4735,7 @@
     var loc = parseLocation(location.hash);
     if (loc.view !== "saved") ui.passHold = "";
     var pick = firstPick();
-    firstPickId = pick ? pick.id : "";
+    firstPickId = pick && coachFresh(pick) ? pick.id : "";
     if (loc.view === "discover") {
       ui.category = loc.category;
       ui.subcategory = loc.subcategory;
@@ -5336,6 +5370,7 @@
     }
     appendFeedback(id, "dismiss", [], "");
     syncDismiss(id);
+    if (firstPick() && firstPick().id === id) markCoachSeen(id);
     say("Dismissed " + piece.name + ".");
   }
 
@@ -5654,6 +5689,7 @@
       }
       remember("Saved " + savedPiece.name);
       state.saved[id] = true;
+      if (firstPick() && firstPick().id === id) markCoachSeen(id);
       if (pageTotals.account) pageTotals.saves += 1;
       appendFeedback(id, "save", [], "");
       syncSave(id, true);
@@ -5667,8 +5703,13 @@
       }
       openFeedbackSheet("save", id, document.querySelector("[data-action='save'][data-id='" + id + "']") || t);
     } else if (action === "see-why") {
+      markCoachSeen(id);
       ui.openReason = true;
       openDrawer(id, t);
+      render();
+    } else if (action === "dismiss-coach") {
+      markCoachSeen(id);
+      render();
     } else if (action === "undo-pass") {
       undoPass(id);
     } else if (action === "saved-cat") {
@@ -8814,20 +8855,51 @@
           check("card-passed", !!passedCard && passedCard.classList.contains("is-passed") && passedCard.textContent.indexOf("Passed") !== -1 && !!undoPassBtn && undoPassBtn.textContent === "Undo");
           undoPassBtn.click();
           check("card-undo", !state.dismissed["real-sander-trouser"] && !document.querySelector("#grid [data-product='real-sander-trouser'].is-passed"));
-          var coachOlder = { id: "coach-old", name: "Older pick", relationship: "bot_recommendation", source: "bot", added_at: "2026-11-01T00:00:00Z", agent_name: "Closet scout", agent_client_id: "https://claude.example/coach", why_muse_picked: "The older one.", product_url: "https://shop.example/older", source_name: "Reformation" };
-          var coachNewer = { id: "coach-new", name: "Newer pick", relationship: "bot_recommendation", source: "bot", added_at: "2026-11-20T00:00:00Z", agent_name: "Weekend", why_muse_picked: "The newer one.", product_url: "https://shop.example/newer", source_name: "COS" };
+          function clearCoachSeen() {
+            var keys = [];
+            for (var i = 0; i < localStorage.length; i += 1) {
+              var key = localStorage.key(i);
+              if (key && key.indexOf("muse.coach.seen.v1.") === 0) keys.push(key);
+            }
+            keys.forEach(function (key) { localStorage.removeItem(key); });
+          }
+          var coachDay = 86400000;
+          var coachOlder = { id: "coach-old", name: "Older pick", relationship: "bot_recommendation", source: "bot", added_at: new Date(Date.now() - coachDay).toISOString(), agent_name: "Closet scout", agent_client_id: "https://claude.example/coach", why_muse_picked: "The older one.", product_url: "https://shop.example/older", source_name: "Reformation" };
+          var coachNewer = { id: "coach-new", name: "Newer pick", relationship: "bot_recommendation", source: "bot", added_at: new Date(Date.now() - 3600000).toISOString(), agent_name: "Weekend", why_muse_picked: "The newer one.", product_url: "https://shop.example/newer", source_name: "COS" };
           FACTS[coachOlder.id] = coachOlder;
           FACTS[coachNewer.id] = coachNewer;
           ORDER.unshift(coachNewer.id, coachOlder.id);
           agentGrants.push({ client_id: "https://claude.example/coach", label: "Closet scout", agent_type: "Claude", name: "Claude", status: "healthy" });
+          clearCoachSeen();
           go("#store/discover");
           var firstCard = document.querySelector("#grid .card.is-first");
           var coach = document.querySelector(".coach");
           check("first-pick", firstPick().id === "coach-old" && !!firstCard && firstCard.getAttribute("data-product") === "coach-old" && firstCard.querySelector(".newtag").textContent === "New" && !document.querySelector("#grid [data-product='coach-new'] .newtag"));
-          check("coach-row", !!coach && coach.textContent.indexOf("Your first pick is in.") !== -1 && coach.textContent.indexOf("Closet scout on Claude added it") !== -1 && coach.querySelector("[data-action='see-why']").textContent === "See why");
+          check("coach-row", !!coach && coach.textContent.indexOf("Your first pick is in.") !== -1 && coach.textContent.indexOf("Closet scout on Claude added it") !== -1 && coach.querySelector("[data-action='see-why']").textContent === "See why" && coach.querySelector("[data-action='dismiss-coach']").getAttribute("aria-label") === "Dismiss");
           coach.querySelector("[data-action='see-why']").click();
           var whyOpen = document.querySelector("#drawer details[open] > summary h3");
           check("see-why", document.getElementById("drawer").open && !!whyOpen && whyOpen.textContent === "Why this piece" && text("#drawer").indexOf("The older one.") !== -1);
+          check("coach-seen", !document.querySelector(".coach") && !document.querySelector(".newtag") && coachSeenId() === "coach-old");
+          clearCoachSeen();
+          go("#store/discover");
+          document.querySelector("[data-action='dismiss-coach']").click();
+          check("coach-dismiss", !document.querySelector(".coach") && !document.querySelector(".newtag") && coachSeenId() === "coach-old");
+          clearCoachSeen();
+          delete state.saved["coach-old"];
+          go("#store/discover");
+          document.querySelector("#grid [data-product='coach-old'] [data-action='save']").click();
+          document.querySelector("#modal [data-action='skip-feedback']").click();
+          check("coach-save", !document.querySelector(".coach") && !document.querySelector(".newtag") && coachSeenId() === "coach-old");
+          delete state.saved["coach-old"];
+          clearCoachSeen();
+          state.dismissed["coach-old"] = { reasons: [], note: "" };
+          go("#store/discover");
+          check("coach-passed", !document.querySelector(".coach") && !document.querySelector(".card.is-first") && !document.querySelector(".newtag") && coachSeenId() === "");
+          delete state.dismissed["coach-old"];
+          coachOlder.added_at = new Date(Date.now() - 8 * coachDay).toISOString();
+          go("#store/discover");
+          check("coach-stale", firstPick().id === "coach-old" && !document.querySelector(".coach") && !document.querySelector(".newtag"));
+          clearCoachSeen();
           var backOpener = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
           ui.drawerOpener = backOpener;
           ui.focusKey = "open-real-alpine-vest";
