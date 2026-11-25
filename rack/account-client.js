@@ -1103,27 +1103,13 @@
           });
         });
       },
-      updateContext: function (id, note) {
-        var text = String(note || "").replace(/\s+/g, " ").trim();
-        if (!id || !text || text.length > 500 || /[<>]/.test(text)) return Promise.reject(new Error("context"));
+      saveOwnWords: function (words) {
+        var text = String(words || "").replace(/\s+/g, " ").trim();
+        if (text.length > 280 || /[<>]/.test(text)) return Promise.reject(new Error("words"));
         return ensureSession().then(function () {
-          return rest("feedback_events?id=eq." + encodeURIComponent(id), {
-            method: "PATCH",
-            body: { note: text },
-            prefer: "return=minimal"
-          });
-        });
-      },
-      addContext: function (note) {
-        var text = String(note || "").replace(/\s+/g, " ").trim();
-        if (!text || text.length > 500) return Promise.reject(new Error("context"));
-        if (/[<>]/.test(text)) return Promise.reject(new Error("context"));
-        return ensureSession().then(function () {
-          return rest("feedback_events", {
-            body: { item_id: null, action: "context", reason: "", note: text, reason_chips: [] },
-            prefer: "return=representation"
-          }).then(function (rows) {
-            return rows && rows[0] ? rows[0] : { note: text };
+          return rest("profiles?on_conflict=user_id", {
+            body: { own_words: text || null },
+            prefer: "resolution=merge-duplicates,return=minimal"
           });
         });
       },
@@ -1466,10 +1452,10 @@
       },
       listState: function () {
         function events() {
-          return bounded("feedback_events?select=" + EVENT_SELECT_READS + "&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
+          return bounded("feedback_events?select=" + EVENT_SELECT_READS + "&action=neq.context&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
             return { rows: page.rows, reads: true };
           }, function () {
-            return bounded("feedback_events?select=" + EVENT_SELECT + "&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
+            return bounded("feedback_events?select=" + EVENT_SELECT + "&action=neq.context&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
               return { rows: page.rows, reads: false };
             }, function () {
               return { rows: [], reads: false };
@@ -1483,10 +1469,14 @@
           bounded("purchase_records?select=id,item_id,note,recorded_at,kind&order=recorded_at.desc", PAGE, 0),
           bounded("closet_items?select=id,item_id,purchase_record_id,title,url,note,created_at&order=created_at.desc", PAGE, 0),
           events(),
-          rest("profiles?select=taste_summary,updated_at").then(function (rows) {
+          rest("profiles?select=taste_summary,own_words,updated_at").then(function (rows) {
             return rows || [];
           }, function () {
-            return [];
+            return rest("profiles?select=taste_summary,updated_at").then(function (rows) {
+              return rows || [];
+            }, function () {
+              return [];
+            });
           }),
           rest("learning_batches?select=learned_at,event_count,event_ids,item_ids&order=learned_at.desc&limit=1").then(function (rows) {
             return rows || [];
@@ -1521,10 +1511,13 @@
             closet: closetPack.rows || [],
             closet_total: closetPack.total,
             taste_summary: profile && typeof profile.taste_summary === "string" ? profile.taste_summary : "",
+            own_words: profile && typeof profile.own_words === "string" ? profile.own_words : "",
             style_reads: eventPack.reads === true,
             learning_batch: batch,
             scan_request: normalizeScan(rows[8]),
-            events: (eventPack.rows || []).map(function (row) {
+            events: (eventPack.rows || []).filter(function (row) {
+              return row.action !== "context";
+            }).map(function (row) {
               return {
                 id: row.id,
                 item_id: row.item_id,
