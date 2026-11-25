@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { agentTypeFromClient, deriveStatus, grantIdFromAccessToken, normalizeLabel, signalFromWrite } from "../src/agent-signals.ts";
+import { newestGrantId } from "../src/agent-identity.ts";
+import { agentTypeFromClient, applyConnection, blankConnection, deriveStatus, normalizeLabel, signalFromWrite } from "../src/agent-signals.ts";
 import { createAgentSignalStore } from "../src/agent-signal-store.ts";
 
 const GRANT = "grantChatGPT01";
@@ -64,7 +65,41 @@ describe("agent status", () => {
     });
     assert.equal(rejected.kind, "write_rejected");
     assert.equal(rejected.detail.has_image, false);
-    assert.equal(deriveStatus({ grantActive: true, refreshFailed: false, disconnected: false, imageWriteCount: 0 }), "needs_setup");
+    const afterReject = applyConnection(blankConnection(), { kind: "write_rejected", at: "2026-01-01T00:00:00.000Z", hasImage: true });
+    assert.equal(afterReject.imageWriteCount, 0);
+    assert.equal(afterReject.writeCount, 0);
+    assert.equal(deriveStatus({
+      grantActive: true,
+      refreshFailed: Boolean(afterReject.refreshFailedAt),
+      disconnected: Boolean(afterReject.disconnectedAt),
+      imageWriteCount: afterReject.imageWriteCount,
+    }), "needs_setup");
+
+    const angles = signalFromWrite({
+      grantId: GRANT,
+      clientId: CLIENT,
+      agentName: "ChatGPT",
+      agentType: "ChatGPT",
+      tool: "add_recommendations",
+      input: { items: [{ image_url: null, image_urls: ["side.jpg"] }] },
+      ok: true,
+    });
+    assert.equal(angles.detail.has_image, true);
+    const healthy = applyConnection(blankConnection(), { kind: "write_ok", at: "2026-01-01T00:00:00.000Z", hasImage: true });
+    assert.equal(deriveStatus({
+      grantActive: true,
+      refreshFailed: false,
+      disconnected: false,
+      imageWriteCount: healthy.imageWriteCount,
+    }), "healthy");
+    const plain = applyConnection(blankConnection(), { kind: "write_ok", at: "2026-01-01T00:00:00.000Z", hasImage: false });
+    assert.equal(plain.imageWriteCount, 0);
+    assert.equal(deriveStatus({
+      grantActive: true,
+      refreshFailed: false,
+      disconnected: false,
+      imageWriteCount: plain.imageWriteCount,
+    }), "needs_setup");
   });
 
   it("normalizes a title and names the app from the OAuth client", () => {
@@ -81,8 +116,18 @@ describe("agent status", () => {
     assert.equal(agentTypeFromClient("https://grok.example/oauth/client", "Grok Bot"), "Grok");
     assert.equal(agentTypeFromClient("https://named.example/client", "Named"), "Named");
     assert.equal(agentTypeFromClient("not-a-url", null), "Agent");
-    assert.equal(grantIdFromAccessToken(`${USER}:${GRANT}:secret`, USER), GRANT);
-    assert.equal(grantIdFromAccessToken(`${USER}:evil:secret`, "someone-else"), null);
+    assert.equal(agentTypeFromClient("https://x.ai/oauth", null), "Grok");
+  });
+
+  it("uses the newest grant for the client, not a name from the tool", async () => {
+    const grantId = await newestGrantId(async () => ({
+      items: [
+        { id: "old", clientId: CLIENT, createdAt: 10 },
+        { id: "new", clientId: CLIENT, createdAt: 20 },
+        { id: "other", clientId: "https://claude.example/oauth", createdAt: 30 },
+      ],
+    }), USER, CLIENT);
+    assert.equal(grantId, "new");
   });
 });
 

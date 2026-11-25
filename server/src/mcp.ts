@@ -103,15 +103,15 @@ export function needsWrite(body: unknown): boolean {
 }
 
 /** Write tool calls in one JSON-RPC body. The name is the method, not a field from the arguments. */
-export function writeToolCalls(body: unknown): { name: string; args: unknown }[] {
+export function writeToolCalls(body: unknown): { id: unknown; name: string; args: unknown }[] {
   const messages = Array.isArray(body) ? body : [body];
-  const calls: { name: string; args: unknown }[] = [];
+  const calls: { id: unknown; name: string; args: unknown }[] = [];
   for (const message of messages) {
     if (!message || typeof message !== "object") continue;
-    const record = message as { method?: unknown; params?: { name?: unknown; arguments?: unknown } };
+    const record = message as { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: unknown } };
     if (record.method !== "tools/call" || typeof record.params?.name !== "string") continue;
     if (!WRITE_TOOLS.has(record.params.name)) continue;
-    calls.push({ name: record.params.name, args: record.params.arguments });
+    calls.push({ id: record.id, name: record.params.name, args: record.params.arguments });
   }
   return calls;
 }

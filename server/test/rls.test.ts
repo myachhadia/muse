@@ -124,6 +124,9 @@ describe("migration text", () => {
     assert.match(agentSignals, /create policy agent_signals_owner on public\.agent_signals[\s\S]*for all to authenticated[\s\S]*using \(user_id = auth\.uid\(\)\)[\s\S]*with check \(user_id = auth\.uid\(\)\)/);
     assert.match(agentSignals, /revoke all on public\.agent_connections from anon, public/);
     assert.match(agentSignals, /revoke all on public\.agent_signals from anon, public/);
+    const revokeDelete = agentSignals.indexOf("revoke delete on public.agent_connections from authenticated;");
+    const grantConnections = agentSignals.indexOf("grant select, insert, update on public.agent_connections to authenticated;");
+    assert.equal(revokeDelete >= 0 && grantConnections > revokeDelete, true);
     assert.match(agentSignals, /has_image is true only when/);
     assert.doesNotMatch(agentSignals, /service_role|SUPABASE_SERVICE_ROLE|sb_secret|payment_intent|stripe/i);
     assert.doesNotMatch(agentSignals, /grant [^;]* to anon/i);
@@ -475,6 +478,17 @@ describe("agent signals", () => {
       `select public.record_agent_signal('grant-a', 'https://chatgpt.example/client', 'ChatGPT', 'ChatGPT', 'write_ok', '{"token":"secret"}'::jsonb)`,
     ));
     assert.deepEqual(await asUser(db, USER_B, "select id from public.agent_signals"), []);
+    await db.exec("reset role");
+    await db.exec("grant delete on public.agent_connections to authenticated");
+    const granted = await db.query<{ can_delete: boolean }>(
+      "select has_table_privilege('authenticated', 'public.agent_connections', 'DELETE') as can_delete",
+    );
+    assert.equal(granted.rows[0]?.can_delete, true);
+    await db.exec(agentSignals);
+    const revoked = await db.query<{ can_delete: boolean }>(
+      "select has_table_privilege('authenticated', 'public.agent_connections', 'DELETE') as can_delete",
+    );
+    assert.equal(revoked.rows[0]?.can_delete, false);
     await assert.rejects(() => db.exec("set role anon; select * from public.agent_signals"));
     await db.exec("reset role");
   });

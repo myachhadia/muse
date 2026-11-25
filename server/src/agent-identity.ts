@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export interface AgentStamp {
   clientId: string;
   name: string;
+  grantId?: string;
 }
 
 export interface AgentLookup {
@@ -56,6 +57,7 @@ export function storedAgent(input: { clientId: string; name?: string | null } | 
 
 interface AgentScope {
   clientId?: string;
+  grantId?: string;
   lookupClient?: (clientId: string) => Promise<AgentLookup | null>;
   /** One lookup for every tool call in this request. */
   resolved?: Promise<AgentStamp | null>;
@@ -64,21 +66,52 @@ interface AgentScope {
 const agentStorage = new AsyncLocalStorage<AgentScope>();
 
 export function runWithAgentRequest<T>(
-  scope: { clientId?: string; lookupClient?: AgentScope["lookupClient"] },
+  scope: { clientId?: string; grantId?: string; lookupClient?: AgentScope["lookupClient"] },
   fn: () => T,
 ): T {
-  return agentStorage.run({ clientId: scope.clientId, lookupClient: scope.lookupClient }, fn);
+  return agentStorage.run({
+    clientId: scope.clientId,
+    grantId: scope.grantId,
+    lookupClient: scope.lookupClient,
+  }, fn);
 }
 
 /** The grant's client, with its name resolved at most once for this request. */
 export function currentAgent(): Promise<AgentStamp | null> {
   const scope = agentStorage.getStore();
   if (!scope?.clientId?.trim()) return Promise.resolve(null);
-  scope.resolved ??= resolveAgent(scope.clientId, scope.lookupClient);
+  scope.resolved ??= resolveAgent(scope.clientId, scope.grantId, scope.lookupClient);
   return scope.resolved;
 }
 
-async function resolveAgent(clientId: string, lookup?: AgentScope["lookupClient"]): Promise<AgentStamp | null> {
+/** Newest grant for this client. The resource auth context has a client id and no grant id. */
+export async function newestGrantId(
+  list: (
+    userId: string,
+    options?: { limit?: number; cursor?: string },
+  ) => Promise<{ items: { id: string; clientId: string; createdAt: number }[]; cursor?: string }>,
+  userId: string,
+  clientId: string,
+): Promise<string | null> {
+  let cursor: string | undefined;
+  let best: { id: string; createdAt: number } | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const result = await list(userId, { limit: 100, cursor });
+    for (const grant of result.items) {
+      if (grant.clientId !== clientId || !grant.id) continue;
+      if (!best || grant.createdAt > best.createdAt) best = { id: grant.id, createdAt: grant.createdAt };
+    }
+    if (!result.cursor || result.items.length === 0) break;
+    cursor = result.cursor;
+  }
+  return best?.id ?? null;
+}
+
+async function resolveAgent(
+  clientId: string,
+  grantId: string | undefined,
+  lookup?: AgentScope["lookupClient"],
+): Promise<AgentStamp | null> {
   let clientName: string | undefined;
   if (lookup) {
     try {
@@ -88,5 +121,7 @@ async function resolveAgent(clientId: string, lookup?: AgentScope["lookupClient"
       console.error(JSON.stringify({ message: "oauth client lookup failed" }));
     }
   }
-  return storedAgent({ clientId, name: clientName });
+  const stamp = storedAgent({ clientId, name: clientName });
+  if (!stamp || !grantId) return stamp;
+  return { ...stamp, grantId };
 }

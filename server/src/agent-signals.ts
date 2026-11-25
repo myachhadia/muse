@@ -37,17 +37,27 @@ const APP_TYPES: { type: string; needles: string[] }[] = [
 const CONTROL = /[\u0000-\u001F\u007F]/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/**
- * The Muse access token is `userId:grantId:secret` (workers-oauth-provider).
- * The grant id is the middle part. Tool arguments are not a source.
- */
-export function grantIdFromAccessToken(token: string, userId: string): string | null {
-  if (!userId || userId.includes(":")) return null;
-  const parts = token.split(":");
-  if (parts.length !== 3 || parts[0] !== userId) return null;
-  const grantId = parts[1] ?? "";
-  if (!grantId || grantId.length > 200 || !/^[\w-]+$/.test(grantId)) return null;
-  return grantId;
+/** Counters on one connection. record_agent_signal applies the same transitions. */
+export interface ConnectionSnapshot {
+  disconnectedAt: string | null;
+  refreshFailedAt: string | null;
+  lastSeenAt: string | null;
+  lastWriteAt: string | null;
+  lastWriteOk: boolean;
+  writeCount: number;
+  imageWriteCount: number;
+}
+
+export function blankConnection(): ConnectionSnapshot {
+  return {
+    disconnectedAt: null,
+    refreshFailedAt: null,
+    lastSeenAt: null,
+    lastWriteAt: null,
+    lastWriteOk: false,
+    writeCount: 0,
+    imageWriteCount: 0,
+  };
 }
 
 export function deriveStatus(input: {
@@ -82,14 +92,50 @@ export function normalizeLabel(value: unknown): { ok: true; label: string | null
   return { ok: true, label: collapsed };
 }
 
-/** True when an accepted write payload has an https image. Ignores a client has_image flag. */
+/** https image_url, or any non-empty image_urls entry. A client has_image flag is ignored. */
 export function payloadHasImage(input: unknown): boolean {
   if (!input || typeof input !== "object") return false;
+  if (Array.isArray(input)) return input.some((item) => payloadHasImage(item));
   const record = input as Record<string, unknown>;
   if (httpsUrl(record.image_url)) return true;
-  if (Array.isArray(record.image_urls) && record.image_urls.some((url) => httpsUrl(url))) return true;
+  if (Array.isArray(record.image_urls) && record.image_urls.some((entry) => typeof entry === "string" && entry.trim().length > 0)) {
+    return true;
+  }
   if (Array.isArray(record.items) && record.items.some((item) => payloadHasImage(item))) return true;
   return false;
+}
+
+export function applyConnection(
+  row: ConnectionSnapshot,
+  event: { kind: SignalKind; at: string; hasImage?: boolean },
+): ConnectionSnapshot {
+  const next: ConnectionSnapshot = { ...row, lastSeenAt: event.at };
+  switch (event.kind) {
+    case "write_ok":
+      next.lastWriteAt = event.at;
+      next.lastWriteOk = true;
+      next.writeCount += 1;
+      if (event.hasImage === true) next.imageWriteCount += 1;
+      return next;
+    case "write_rejected":
+      next.lastWriteAt = event.at;
+      next.lastWriteOk = false;
+      return next;
+    case "disconnected":
+      next.disconnectedAt = event.at;
+      return next;
+    case "refresh_failed":
+      next.refreshFailedAt = event.at;
+      return next;
+    case "token_refreshed":
+    case "grant_created":
+      next.refreshFailedAt = null;
+      return next;
+    default: {
+      const unreachable: never = event.kind;
+      return unreachable;
+    }
+  }
 }
 
 export function signalFromWrite(input: {
@@ -121,18 +167,29 @@ export function signalFromWrite(input: {
   };
 }
 
+/** The one uuid on a tool result. Several uuids are ambiguous, so none is stored. */
 export function itemIdFromValue(value: unknown): string | null {
-  if (!value || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  if (typeof record.id === "string" && UUID.test(record.id)) return record.id;
-  if (typeof record.item_id === "string" && UUID.test(record.item_id)) return record.item_id;
-  if (Array.isArray(record.items)) {
-    for (const item of record.items) {
-      const id = itemIdFromValue(item);
-      if (id) return id;
-    }
+  const found = new Set<string>();
+  collectIds(value, found, 0);
+  if (found.size !== 1) return null;
+  const [only] = found;
+  return only ?? null;
+}
+
+function collectIds(value: unknown, found: Set<string>, depth: number): void {
+  if (depth > 6 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const item of value) collectIds(item, found, depth + 1);
+    return;
   }
-  return null;
+  const record = value as Record<string, unknown>;
+  for (const key of ["id", "item_id"]) {
+    const id = record[key];
+    if (typeof id === "string" && UUID.test(id)) found.add(id.toLowerCase());
+  }
+  for (const nested of Object.values(record)) {
+    if (nested && typeof nested === "object") collectIds(nested, found, depth + 1);
+  }
 }
 
 export function sanitizeDetail(value: unknown): SignalDetail {
