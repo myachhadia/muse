@@ -195,6 +195,9 @@
       sort: "featured",
       category: "All",
       subcategory: "",
+      savedSort: "newest",
+      savedCategory: "All",
+      passHold: "",
       colors: [],
       occasions: [],
       relation: "",
@@ -1473,8 +1476,34 @@
     persist();
   }
 
+  function undoPass(id) {
+    if (!state.dismissed[id]) return;
+    if (ui.passHold === id) ui.passHold = "";
+    if (state.undo && state.undo.kind !== "purchase") {
+      try {
+        var snap = JSON.parse(state.undo.data);
+        if (snap && snap.dismissed && !snap.dismissed[id]) {
+          doUndo();
+          return;
+        }
+      } catch (err) { /* fall through to a direct restore */ }
+    }
+    var restoreSave = !!state.dismissed[id].wasSaved;
+    delete state.dismissed[id];
+    if (restoreSave) {
+      state.saved[id] = true;
+      syncSave(id, true);
+    }
+    appendFeedback(id, "undismiss", [], "");
+    syncRestore(id);
+    persist();
+    say("Undone.");
+    render();
+  }
+
   function doUndo() {
     if (!state.undo) return;
+    ui.passHold = "";
     if (undoTimer) clearTimeout(undoTimer);
     undoTimer = 0;
     if (state.undo.kind === "purchase") {
@@ -2384,11 +2413,17 @@
   function visibleProducts() {
     var list = ORDER.map(byId).filter(Boolean).filter(matches);
     if (currentView === "discover") list = list.filter(function (p) {
-      if (state.dismissed[p.id]) return false;
       if (isPurchased(p.id) && !state.showPurchased) return false;
       return true;
     });
-    if (currentView === "saved") list = list.filter(function (p) { return state.saved[p.id]; });
+    if (currentView === "saved") {
+      list = list.filter(onSavedList);
+      if (ui.savedCategory && ui.savedCategory !== "All") {
+        list = list.filter(function (p) {
+          return (canonicalCategory(p.category) || "Other") === ui.savedCategory;
+        });
+      }
+    }
     if (currentView === "purchased") list = list.filter(function (p) { return isPurchased(p.id); });
     if (currentView === "discover" && ui.addedAfter) {
       var addedCutoff = Date.parse(ui.addedAfter);
@@ -2396,6 +2431,27 @@
         var addedAt = Date.parse(p.added_at || "");
         return !isNaN(addedAt) && addedAt > addedCutoff;
       });
+    }
+    if (currentView === "saved") {
+      if (ui.savedSort === "price") list.sort(function (a, b) {
+        var ap = finiteAmount(a.price);
+        var bp = finiteAmount(b.price);
+        if (ap == null && bp == null) return ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
+        if (ap == null) return 1;
+        if (bp == null) return -1;
+        if (ap !== bp) return ap - bp;
+        return ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
+      });
+      else if (ui.savedSort === "brand") list.sort(function (a, b) {
+        return String(a.brand || a.source_name || "").localeCompare(String(b.brand || b.source_name || "")) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id);
+      });
+      else list.sort(function (a, b) {
+        var at = Date.parse(a.added_at || a.created_at || "") || 0;
+        var bt = Date.parse(b.added_at || b.created_at || "") || 0;
+        if (at !== bt) return bt - at;
+        return ORDER.indexOf(b.id) - ORDER.indexOf(a.id);
+      });
+      return list;
     }
     if (ui.sort === "name") list.sort(function (a, b) { return a.name.localeCompare(b.name); });
     else if (ui.sort === "retailer") list.sort(function (a, b) { return a.source_name.localeCompare(b.source_name) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
@@ -2473,15 +2529,26 @@
     say("Filters updated.");
   }
 
+  function passedOverlay(id) {
+    var overlay = h("div", { class: "passed" });
+    overlay.appendChild(h("p", { text: "Passed" }));
+    overlay.appendChild(h("button", { type: "button", "data-action": "undo-pass", "data-id": id, text: "Undo" }));
+    return overlay;
+  }
+
   function card(p) {
+    var passed = !!state.dismissed[p.id];
     var root = h("article", {
-      class: "card" + (isProposal(p) ? " proposal" : ""),
+      class: "card" + (isProposal(p) ? " proposal" : "") + (passed ? " is-passed" : ""),
       "data-product": p.id,
       "data-action": "open",
       "data-id": p.id
     });
+    var frame = h("div", { class: "frame" });
     var photoBtn = h("button", { type: "button", class: "photo-btn", "data-action": "open", "data-id": p.id, "data-focus-key": "open-" + p.id, "aria-label": "View " + p.name });
     photoBtn.appendChild(photo(p.id, imageAlt(p)));
+    frame.appendChild(photoBtn);
+    if (passed) frame.appendChild(passedOverlay(p.id));
     photoBtn.addEventListener("pointerenter", function (e) {
       if (e.pointerType === "touch") return;
       photoBtn.classList.add("is-hot");
@@ -2504,14 +2571,14 @@
       "data-id": p.id,
       "aria-label": "Dismiss"
     }, [icon("close")]);
-    root.append(photoBtn, dismiss, save);
+    root.append(frame, dismiss, save);
     if (isProposal(p)) root.appendChild(h("p", { class: "retailer", text: proposalLabel(p) }));
     if (p.source_name) root.appendChild(h("p", { class: "retailer", text: p.source_name }));
     root.appendChild(h("h2", { class: "name" }, [h("button", { type: "button", class: "name-btn", "data-action": "open", "data-id": p.id, text: p.name })]));
     var picked = pickedByLabel(p);
     if (picked) root.appendChild(h("p", { class: "picked-by", text: picked }));
     root.appendChild(priceRow(p));
-    if (isPurchased(p.id)) root.appendChild(purchasedBadge(p.id));
+    if (isPurchased(p.id)) root.appendChild(h("span", { class: "tag", text: "Bought" }));
     if (p.relationship === "user_added") root.appendChild(h("p", { class: "added-tag", text: "Added by you" }));
     else if (!isProposal(p) && p.relationship !== "bot_recommendation") root.appendChild(h("p", { class: "meta", text: relationMeta(p) }));
     return root;
@@ -2585,6 +2652,41 @@
     return pills;
   }
 
+  function onSavedList(p) {
+    if (!p) return false;
+    if (state.saved[p.id]) return true;
+    return ui.passHold === p.id && !!state.dismissed[p.id];
+  }
+
+  function savedDenom() {
+    return ORDER.map(byId).filter(Boolean).filter(matches).filter(onSavedList).length;
+  }
+
+  function savedCategoryChips() {
+    var pool = ORDER.map(byId).filter(Boolean).filter(function (p) {
+      return onSavedList(p) && !isGone(p);
+    });
+    var counts = { All: pool.length };
+    pool.forEach(function (p) {
+      var name = canonicalCategory(p.category) || "Other";
+      counts[name] = (counts[name] || 0) + 1;
+    });
+    var names = ["All"].concat(categoryNames().filter(function (name) { return counts[name]; }));
+    if (counts.Other && names.indexOf("Other") === -1) names.push("Other");
+    var row = h("div", { class: "chips", id: "saved-chips", role: "toolbar", "aria-label": "Saved categories" });
+    names.forEach(function (name) {
+      row.appendChild(h("button", {
+        type: "button",
+        class: "chip",
+        "data-action": "saved-cat",
+        "data-cat": name,
+        "aria-pressed": (ui.savedCategory || "All") === name ? "true" : "false",
+        text: name + " " + (counts[name] || 0)
+      }));
+    });
+    return row;
+  }
+
   function gridView(list, emptyText) {
     var wrap = h("div", { class: "rack-stack" });
     if (memoryMode) wrap.appendChild(h("p", { class: "memory-note", id: "memory-note", text: "Demo state is staying in this tab. Browser storage did not accept it." }));
@@ -2599,8 +2701,8 @@
     }
     var tools = h("div", { class: "toolbar" });
     var countTotal = ORDER.length;
-    if (pageTotals.account && currentView === "discover" && pageTotals.items) countTotal = pageTotals.items;
-    if (pageTotals.account && currentView === "saved" && pageTotals.saves) countTotal = pageTotals.saves;
+    if (currentView === "saved") countTotal = savedDenom();
+    else if (pageTotals.account && currentView === "discover" && pageTotals.items) countTotal = pageTotals.items;
     var count = h("p", { class: "count", id: "count", text: rackLoading ? "" : (list.length + " of " + countTotal) });
     if (rackLoading) count.setAttribute("aria-hidden", "true");
     tools.appendChild(count);
@@ -2615,16 +2717,23 @@
           text: "New tonight"
         }));
       }
-      var sortLabels = { featured: "Featured", name: "Name", retailer: "Retailer", price: "Price" };
+      var savedView = currentView === "saved";
+      var sortLabels = savedView
+        ? { newest: "Newest", price: "Price", brand: "Brand" }
+        : { featured: "Featured", name: "Name", retailer: "Retailer", price: "Price" };
+      var sortChoices = savedView
+        ? [["newest", "Newest"], ["price", "Price"], ["brand", "Brand"]]
+        : [["featured", "Featured"], ["name", "Name"], ["retailer", "Retailer"], ["price", "Price"]];
+      var sortValue = savedView ? (ui.savedSort || "newest") : ui.sort;
       var sortWrap = h("div", { class: "sort-box" });
-      var sort = h("select", { id: "sort", "aria-label": "Sort" });
-      [["featured", "Featured"], ["name", "Name"], ["retailer", "Retailer"], ["price", "Price"]].forEach(function (opt) {
+      var sort = h("select", { id: savedView ? "saved-sort" : "sort", "aria-label": "Sort" });
+      sortChoices.forEach(function (opt) {
         var o = h("option", { value: opt[0], text: opt[1] });
-        if (ui.sort === opt[0]) o.setAttribute("selected", "");
+        if (sortValue === opt[0]) o.setAttribute("selected", "");
         sort.appendChild(o);
       });
       var face = h("span", { class: "sort-face", "aria-hidden": "true" }, [
-        h("span", { text: sortLabels[ui.sort] || "Featured" }),
+        h("span", { text: sortLabels[sortValue] || (savedView ? "Newest" : "Featured") }),
         icon("chevron")
       ]);
       sortWrap.append(sort, face);
@@ -2637,6 +2746,7 @@
     });
     if (activeChips().length) chips.appendChild(h("button", { type: "button", class: "texty", "data-action": "clear-filters", text: "Clear all" }));
     wrap.appendChild(chips);
+    if (currentView === "saved") wrap.appendChild(savedCategoryChips());
     var pills = subcategoryNode();
     if (pills) wrap.appendChild(pills);
     var grid = h("div", { class: "grid", id: "grid" });
@@ -4496,6 +4606,7 @@
   function render() {
     renderedHash = location.hash || "";
     var loc = parseLocation(location.hash);
+    if (loc.view !== "saved") ui.passHold = "";
     if (loc.view === "discover") {
       ui.category = loc.category;
       ui.subcategory = loc.subcategory;
@@ -5104,11 +5215,26 @@
     go("#store/closet");
   }
 
+  function keepDismissSave(id, reasons, note) {
+    var next = { reasons: reasons, note: note };
+    if (state.dismissed[id] && state.dismissed[id].wasSaved) next.wasSaved = true;
+    state.dismissed[id] = next;
+  }
+
   function commitDismiss(id) {
     var piece = byId(id);
     if (!piece) return;
+    var wasSaved = !!state.saved[id];
     remember("Dismissed " + piece.name);
-    state.dismissed[id] = { reasons: [], note: "" };
+    var row = { reasons: [], note: "" };
+    if (wasSaved) row.wasSaved = true;
+    state.dismissed[id] = row;
+    if (wasSaved) {
+      delete state.saved[id];
+      if (pageTotals.account && pageTotals.saves > 0) pageTotals.saves -= 1;
+      syncSave(id, false);
+      if (currentView === "saved") ui.passHold = id;
+    }
     appendFeedback(id, "dismiss", [], "");
     syncDismiss(id);
     say("Dismissed " + piece.name + ".");
@@ -5441,6 +5567,11 @@
         window.setTimeout(function () { heart.classList.remove("is-popping"); }, 220);
       }
       openFeedbackSheet("save", id, document.querySelector("[data-action='save'][data-id='" + id + "']") || t);
+    } else if (action === "undo-pass") {
+      undoPass(id);
+    } else if (action === "saved-cat") {
+      ui.savedCategory = t.getAttribute("data-cat") || "All";
+      render();
     } else if (action === "ask-dismiss") {
       commitDismiss(id);
       openFeedbackSheet("note", id, t);
@@ -5790,6 +5921,9 @@
     } else if (t.id === "sort") {
       ui.sort = t.value;
       render();
+    } else if (t.id === "saved-sort") {
+      ui.savedSort = t.value || "newest";
+      render();
     } else if (t.name === "delivery") {
       state.delivery = t.value;
       persist();
@@ -5858,12 +5992,12 @@
         return;
       }
       if (ui.feedbackMode === "edit" && state.dismissed[id]) {
-        state.dismissed[id] = { reasons: reasons, note: note };
+        keepDismissSave(id, reasons, note);
         appendFeedback(id, "dismiss", reasons, note);
         syncDismiss(id);
         say("Reason saved.");
       } else if (state.dismissed[id] && (reasons.length || note)) {
-        state.dismissed[id] = { reasons: reasons, note: note };
+        keepDismissSave(id, reasons, note);
         appendFeedback(id, "dismiss", reasons, note);
         syncDismiss(id);
         say("Reason saved.");
@@ -7758,7 +7892,11 @@
       check("purchased-hides-pick", !document.querySelector("#grid [data-product='real-cottonon-bomber']") && !state.dismissed["real-cottonon-bomber"]);
       if (!document.getElementById("filters").open) document.querySelector("[data-action='open-filters']").click();
       document.getElementById("show-purchased").click();
-      check("show-purchased", state.showPurchased === true && !!document.querySelector("#grid [data-product='real-cottonon-bomber'] .purchased-badge"));
+      check("show-purchased", state.showPurchased === true && (function () {
+        var card = document.querySelector("#grid [data-product='real-cottonon-bomber']");
+        var marks = card ? card.querySelectorAll(".tag, .purchased-badge") : [];
+        return marks.length === 1 && marks[0].textContent === "Bought";
+      })());
       document.getElementById("show-purchased").click();
       check("hide-purchased", state.showPurchased === false && !document.querySelector("#grid [data-product='real-cottonon-bomber']"));
       if (document.getElementById("filters").open) document.getElementById("filters").close();
@@ -7829,7 +7967,7 @@
       check("dismiss-optional", document.getElementById("modal").open && !!emptyDismiss && emptyDismiss.reasons.length === 0 && emptyDismiss.note === "" && !!state.dismissed["real-maven-wideleg"] && !state.dismissed["real-maven-wideleg"].reasons.length && !!document.querySelector("#grid [data-product='real-maven-wideleg']") && document.querySelectorAll("#dismiss-chips button").length === 9);
       var beforeEmptySave = state.feedbackEvents.length;
       document.getElementById("dismiss-form").requestSubmit();
-      check("dismiss-skip", !document.getElementById("modal").open && state.feedbackEvents.length === beforeEmptySave && !!state.dismissed["real-maven-wideleg"] && !document.querySelector("#grid [data-product='real-maven-wideleg']"));
+      check("dismiss-skip", !document.getElementById("modal").open && state.feedbackEvents.length === beforeEmptySave && !!state.dismissed["real-maven-wideleg"] && !!document.querySelector("#grid [data-product='real-maven-wideleg'].is-passed .passed"));
       go("#store/dismissed");
       document.querySelector("[data-action='edit-reason']").click();
       check("edit-reason-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Edit reason" && document.getElementById("dismiss-chips").hidden);
@@ -8507,6 +8645,80 @@
           check("scan-error-message", document.getElementById("scan-status").textContent === "The scan service is down.");
           window.__museSessionApi = savedScanApi;
           window.MUSE_LOCAL = savedLocal;
+          go("#store/discover");
+          var sample = document.querySelector("#grid [data-product='real-alpine-vest']");
+          var photoBox = sample.querySelector(".photo-btn").getBoundingClientRect();
+          var xBox = sample.querySelector(".dismiss-photo").getBoundingClientRect();
+          var heartBox = sample.querySelector(".save").getBoundingClientRect();
+          check("card-x-left", xBox.left < heartBox.left && xBox.left <= photoBox.left + 28 && heartBox.right >= photoBox.right - 28);
+          var savedWas = JSON.parse(JSON.stringify(state.saved || {}));
+          var sortWas = ui.savedSort;
+          var catWas = ui.savedCategory;
+          state.saved = { "real-alpine-vest": true, "real-sander-trouser": true };
+          ui.savedSort = "brand";
+          ui.savedCategory = "All";
+          ui.passHold = "";
+          go("#store/saved");
+          check("saved-count", document.getElementById("count").textContent === "2 of 2" && document.querySelectorAll("#grid .card").length === 2);
+          var savedSortEl = document.getElementById("saved-sort");
+          var savedNames = savedSortEl ? Array.prototype.map.call(savedSortEl.options, function (o) { return o.value; }).join("|") : "";
+          var savedChips = document.querySelectorAll("#saved-chips .chip");
+          var allChip = document.querySelector("#saved-chips [data-cat='All']");
+          var chipCounts = savedChips.length > 0 && Array.prototype.every.call(savedChips, function (chip) { return / \d+$/.test(chip.textContent); });
+          var savedHeart = document.querySelector("#grid .save[aria-pressed='true'] svg");
+          var heartFill = savedHeart ? getComputedStyle(savedHeart).fill : "";
+          check("saved-chips", savedNames === "newest|price|brand" && savedSortEl.value === "brand" && savedChips.length >= 2 && !!allChip && Number(allChip.textContent.replace(/.* /, "")) >= 2 && chipCounts && allChip.getAttribute("aria-pressed") === "true");
+          check("saved-heart", !!savedHeart && heartFill !== "none" && heartFill !== "rgba(0, 0, 0, 0)" && heartFill !== "transparent");
+          var otherChip = document.querySelector("#saved-chips .chip:not([data-cat='All'])");
+          if (otherChip) otherChip.click();
+          check("saved-chip-filters", !!otherChip && ui.savedCategory === otherChip.getAttribute("data-cat") && document.querySelector("#saved-chips [aria-pressed='true']").getAttribute("data-cat") === ui.savedCategory);
+          ui.savedCategory = "All";
+          go("#store/saved");
+          document.querySelector("#grid [data-product='real-alpine-vest'] .dismiss-photo").click();
+          document.getElementById("dismiss-form").requestSubmit();
+          var passedSaved = document.querySelector("#grid [data-product='real-alpine-vest']");
+          check("pass-unsaves", !state.saved["real-alpine-vest"] && !!state.dismissed["real-alpine-vest"] && !!passedSaved && passedSaved.classList.contains("is-passed") && passedSaved.querySelector(".save").getAttribute("aria-pressed") === "false" && passedSaved.querySelector("[data-action='undo-pass']").textContent === "Undo");
+          passedSaved.querySelector("[data-action='undo-pass']").click();
+          check("pass-undo-saves", !!state.saved["real-alpine-vest"] && !state.dismissed["real-alpine-vest"] && document.querySelector("#grid [data-product='real-alpine-vest'] .save").getAttribute("aria-pressed") === "true" && !document.querySelector("#grid [data-product='real-alpine-vest'].is-passed"));
+          go("#store/discover");
+          document.querySelector("#grid [data-product='real-alpine-vest'] .dismiss-photo").click();
+          document.getElementById("dismiss-form").requestSubmit();
+          go("#store/saved");
+          check("pass-leaves-saved", !state.saved["real-alpine-vest"] && !document.querySelector("#grid [data-product='real-alpine-vest']"));
+          go("#store/discover");
+          document.querySelector("#grid [data-product='real-alpine-vest'] [data-action='undo-pass']").click();
+          state.saved = savedWas;
+          ui.savedSort = sortWas;
+          ui.savedCategory = catWas;
+          go("#store/discover");
+          var showWas = !!state.showPurchased;
+          state.showPurchased = true;
+          if (!isPurchased("real-sander-trouser")) finishPurchase("bought", "real-sander-trouser", [], "", "");
+          render();
+          var boughtCard = document.querySelector("#grid [data-product='real-sander-trouser']");
+          var boughtTag = boughtCard && boughtCard.querySelector(".tag");
+          var priceNode = boughtCard && boughtCard.querySelector(".price-row");
+          var boughtMarks = boughtCard ? boughtCard.querySelectorAll(".tag, .purchased-badge") : [];
+          check("bought-tag", !!boughtTag && boughtTag.textContent === "Bought" && !!priceNode && (priceNode.compareDocumentPosition(boughtTag) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+          check("bought-one", boughtMarks.length === 1 && boughtMarks[0] === boughtTag && !boughtCard.querySelector(".purchased-badge"));
+          if (isPurchased("real-sander-trouser")) undoPurchase("real-sander-trouser");
+          state.undo = null;
+          state.showPurchased = showWas;
+          render();
+          document.querySelector("#grid [data-product='real-sander-trouser'] [data-action='ask-dismiss']").click();
+          document.getElementById("dismiss-form").requestSubmit();
+          var passedCard = document.querySelector("#grid [data-product='real-sander-trouser']");
+          var undoPassBtn = passedCard && passedCard.querySelector("[data-action='undo-pass']");
+          check("card-passed", !!passedCard && passedCard.classList.contains("is-passed") && passedCard.textContent.indexOf("Passed") !== -1 && !!undoPassBtn && undoPassBtn.textContent === "Undo");
+          undoPassBtn.click();
+          check("card-undo", !state.dismissed["real-sander-trouser"] && !document.querySelector("#grid [data-product='real-sander-trouser'].is-passed"));
+          ["modal", "drawer", "filters", "zoom", "sure", "agents"].forEach(function (id) {
+            var dialog = document.getElementById(id);
+            if (dialog && dialog.open) dialog.close();
+          });
+          go("#store/discover");
+          var backOpener = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
+          if (backOpener) backOpener.focus();
           setTimeout(function () {
             try {
               var live = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");

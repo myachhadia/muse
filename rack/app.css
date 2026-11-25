@@ -1021,6 +1021,8 @@ textarea#dismiss-note { resize: none; }
 .card .price-row { margin-top: 0; }
 .card .price { font-weight: 600; }
 .photo-btn { display: block; width: 100%; }
+.card .frame { position: relative; }
+.card .frame .passed { z-index: 1; }
 .photo-btn img { opacity: 1; }
 .gallery .shot { transition: opacity 80ms ease-out; }
 .pdp-zoom { cursor: zoom-in; }
