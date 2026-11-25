@@ -8639,6 +8639,7 @@
     ui.agentsOpener = opener || null;
     agentWalk = null;
     agentDisconnectId = "";
+    agentsPageGen += 1;
     stopAgentPoll();
     var dialog = document.getElementById("agents");
     if (!dialog) return;
@@ -9602,6 +9603,12 @@
   }
 
   var agentsPageStarted = false;
+  var agentsPageGen = 0;
+
+  function agentsDialogOpen() {
+    var dialog = document.getElementById("agents");
+    return !!(dialog && dialog.open);
+  }
 
   function loadLimitsFile() {
     if (window.__museAgentCap || !window.fetch) return;
@@ -9611,7 +9618,7 @@
     }).then(function (data) {
       var cap = data && data.agents_per_account;
       if (typeof cap === "number") window.__museAgentCap = cap;
-      if (currentView === "agents") render();
+      if (currentView === "agents" && !agentsDialogOpen()) render();
     }, function () {});
   }
 
@@ -9623,15 +9630,18 @@
       agentListNote = "Sign in to see connected agents.";
       return;
     }
+    var gen = agentsPageGen += 1;
     agentListLoading = true;
     agentListNote = "";
     var agentsPromise = api.listAgents ? api.listAgents() : Promise.resolve({ agents: [] });
     Promise.all([agentsPromise]).then(function (rows) {
+      if (gen !== agentsPageGen || agentsDialogOpen()) return;
       agentGrants = (rows[0] && rows[0].agents) || [];
       agentListLoading = false;
       agentListNote = "";
       if (currentView === "agents") render();
     }, function () {
+      if (gen !== agentsPageGen || agentsDialogOpen()) return;
       agentListLoading = false;
       agentListNote = "Connected agents did not load.";
       if (currentView === "agents") render();
@@ -9658,11 +9668,11 @@
     var cap = window.__museAgentCap;
     var used = agentGrants.filter(function (grant) { return grant && grant.status !== "disconnected"; }).length;
     page.appendChild(h("p", { id: "agents-cap", text: typeof cap === "number" ? (used + " of " + cap + " connected.") : "Loading the account cap." }));
-    if (agentListLoading) page.appendChild(h("p", { id: "agent-loading", text: "Loading connected agents." }));
-    else if (agentListNote) page.appendChild(h("p", { id: "agent-error", role: "alert", text: agentListNote }));
-    else if (!agentGrants.length) page.appendChild(h("p", { id: "agent-empty", text: "No agents connected yet." }));
+    if (agentListLoading) page.appendChild(h("p", { id: "agents-page-loading", text: "Loading connected agents." }));
+    else if (agentListNote) page.appendChild(h("p", { id: "agents-page-error", role: "alert", text: agentListNote }));
+    else if (!agentGrants.length) page.appendChild(h("p", { id: "agents-page-empty", text: "No agents connected yet." }));
     else {
-      var list = h("ul", { id: "agents-list", class: "agent-list" });
+      var list = h("ul", { id: "agents-page-list", class: "agent-list" });
       agentGrants.forEach(function (grant) {
         var row = h("li", { class: "agent-row" });
         row.appendChild(h("p", { class: "agent-name", text: agentTitle(grant) || grant.name || "Agent" }));
