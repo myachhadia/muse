@@ -2112,6 +2112,34 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 }
 .home-card h2 { margin: 0 0 8px; font-size: 16px; line-height: 22px; }
 .home-card p { margin: 0; font-size: 15px; line-height: 22px; }
+.home-support { margin: 10px 0 0; }
+.home-support > summary {
+  display: inline-block;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+  list-style: none;
+}
+.home-support > summary::-webkit-details-marker { display: none; }
+.home-support > summary::marker { content: none; }
+.home-support-list {
+  margin: 8px 0 0;
+  padding-left: 1.1em;
+  font-size: 13px;
+  line-height: 18px;
+}
+.home-support-list li { margin: 0 0 4px; }
+.home-support-list li:last-child { margin-bottom: 0; }
+.home-card .home-support-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
 .home-block { margin: 0 0 64px; }
 .home-diagram.about { max-width: none; margin: 0; padding: 0; }
 .home-steps {
