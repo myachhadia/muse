@@ -31,7 +31,9 @@ PUBLISHED = (
     "local-config.js",
     "account-config.json",
     "_headers",
+    "fonts",
 )
+FONT_SUFFIXES = {".woff2", ".txt"}
 COPIED = ("app.css", "muse-facelift.css", "app.js", "account-client.js", "taxonomy.js")
 PRIVACY = (
     "Muse stores only what your own bot sends it: your brands and styles, "
@@ -135,6 +137,25 @@ def account_config_for_publish():
     return config
 
 
+def copy_fonts(out):
+    """Copy rack/fonts into the publish set. Only woff2 and license text."""
+    src = RACK_DIR / "fonts"
+    if not src.is_dir():
+        raise HostedBuildError("fonts")
+    dest = out / "fonts"
+    dest.mkdir()
+    copied = []
+    for path in sorted(src.iterdir()):
+        if not path.is_file() or path.suffix.lower() not in FONT_SUFFIXES:
+            raise HostedBuildError("fonts")
+        shutil.copyfile(path, dest / path.name)
+        copied.append(path.name)
+    if not any(name.endswith(".woff2") for name in copied):
+        raise HostedBuildError("fonts")
+    if not any(name.startswith("OFL-") and name.endswith(".txt") for name in copied):
+        raise HostedBuildError("fonts")
+
+
 def build_publish(out_dir):
     """Write the publish set. Raise before creating files when the key is refused."""
     config = account_config_for_publish()
@@ -150,6 +171,7 @@ def build_publish(out_dir):
             child.unlink()
     for name in COPIED:
         shutil.copyfile(RACK_DIR / name, out / name)
+    copy_fonts(out)
     (out / "index.html").write_text(index, encoding="utf-8")
     (out / "local-config.js").write_text(HOSTED_LOCAL, encoding="utf-8")
     (out / "account-config.json").write_text(json.dumps(config) + "\n", encoding="utf-8")
