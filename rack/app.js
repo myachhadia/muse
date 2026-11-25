@@ -6108,7 +6108,17 @@
       if (node) node.click();
       return node;
     }
-    function wait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+    function waitUntil(pred) {
+      var deadline = Date.now() + 3000;
+      return new Promise(function (resolve) {
+        (function look() {
+          var ready = false;
+          try { ready = !!pred(); } catch (err) { ready = false; }
+          if (ready || Date.now() >= deadline) return resolve(ready);
+          setTimeout(look, 20);
+        })();
+      });
+    }
     function stepNode() { return document.getElementById("agent-step"); }
     function cleanup() {
       stopAgentPoll();
@@ -6134,7 +6144,10 @@
       catalogFeed = false;
       go("#agents");
       click("#agents-page [data-action='open-agents']");
-      wait(60).then(function () {
+      waitUntil(function () {
+        var body = document.getElementById("agents-body");
+        return !!body && body.textContent.indexOf("No agents connected yet") !== -1 && !!body.querySelector("[data-action='add-connector']");
+      }).then(function () {
         var body = document.getElementById("agents-body");
         var emptyText = body ? body.textContent : "";
         check("agents-empty", emptyText.indexOf("No agents connected yet") !== -1 && !!body.querySelector("[data-action='add-connector']"));
@@ -6142,7 +6155,10 @@
         click("[data-action='close-agents']");
         go("#agents");
         click("#agents-page [data-action='open-agents']");
-        return wait(60);
+        return waitUntil(function () {
+          var body = document.getElementById("agents-body");
+          return !!body && !!body.querySelector("[data-grant='grant-chatgpt']") && !!body.querySelector("[data-grant='grant-named']");
+        });
       }).then(function () {
         var body = document.getElementById("agents-body");
         var text = body ? body.textContent : "";
@@ -6157,13 +6173,18 @@
         click("[data-action='close-agents']");
         go("#agents");
         click("#agents-page [data-action='open-agents']");
-        return wait(60);
+        return waitUntil(function () {
+          return !!document.querySelector("[data-grant='grant-claude'] [data-action='agent-disconnect']");
+        });
       }).then(function () {
         click("[data-grant='grant-claude'] [data-action='agent-disconnect']");
         var row = document.querySelector("[data-grant='grant-claude']");
         check("agents-disconnect-confirm", !!row && row.textContent.indexOf("Disconnect Claude?") !== -1);
         click("[data-grant='grant-claude'] [data-action='agent-disconnect-yes']");
-        return wait(60);
+        return waitUntil(function () {
+          var body = document.getElementById("agents-body");
+          return revoked.indexOf("grant-claude") !== -1 && !!body && !body.querySelector("[data-grant='grant-claude']") && !!body.querySelector("[data-grant='grant-chatgpt']");
+        });
       }).then(function () {
         var body = document.getElementById("agents-body");
         check("agents-disconnect", revoked.indexOf("grant-claude") !== -1 && !!body && !body.querySelector("[data-grant='grant-claude']") && !!body.querySelector("[data-grant='grant-chatgpt']"));
@@ -6179,33 +6200,48 @@
         check("agents-step-url", !!step && step.getAttribute("data-step") === "1" && !!url && url.textContent === MCP_URL && !!step.querySelector("[data-action='copy-connector']"));
         mode = "roster";
         click("#agent-next");
-        return wait(400);
+        return waitUntil(function () {
+          var step = stepNode();
+          return !!step && step.getAttribute("data-step") === "2" && !!document.getElementById("agent-check-again") && step.textContent.indexOf("Finished signing in? Tap Check again.") !== -1;
+        });
       }).then(function () {
         var step = stepNode();
         var err = document.getElementById("agent-error");
         check("agents-grant-fail", !!step && step.getAttribute("data-step") === "2" && !!document.getElementById("agent-check-again") && step.textContent.indexOf("Finished signing in? Tap Check again.") !== -1 && !!document.getElementById("agent-checking") && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is ready") === -1);
         mode = "grant";
         click("#agent-check-again");
-        return wait(80);
+        return waitUntil(function () {
+          var step = stepNode();
+          return !!step && step.textContent.indexOf("ChatGPT is connected.") !== -1 && !!document.getElementById("agent-label");
+        });
       }).then(function () {
         var step = stepNode();
         check("agents-grant-pass", !!step && step.getAttribute("data-step") === "2" && step.textContent.indexOf("ChatGPT is connected.") !== -1 && step.textContent.indexOf("Connected to ChatGPT") !== -1 && !!document.getElementById("agent-label") && document.getElementById("agent-next").disabled === false && step.textContent.indexOf("is ready") === -1);
         click("#agent-next");
-        return wait(400);
+        return waitUntil(function () {
+          var step = stepNode();
+          return !!step && step.getAttribute("data-step") === "3" && !!document.getElementById("agent-check-again") && step.textContent.indexOf("Finished pasting the prompt? Tap Check again.") !== -1;
+        });
       }).then(function () {
         var step = stepNode();
         var err = document.getElementById("agent-error");
         check("agents-item-fail", !!step && step.getAttribute("data-step") === "3" && !!document.getElementById("agent-check-again") && step.textContent.indexOf("Finished pasting the prompt? Tap Check again.") !== -1 && !!document.getElementById("agent-checking") && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is ready") === -1);
         mode = "nophoto";
         click("#agent-check-again");
-        return wait(80);
+        return waitUntil(function () {
+          var err = document.getElementById("agent-error");
+          return !!err && err.textContent.indexOf("no photo") !== -1;
+        });
       }).then(function () {
         var step = stepNode();
         var err = document.getElementById("agent-error");
         check("agents-photo-fail", !!step && step.getAttribute("data-step") === "3" && !!err && err.textContent.indexOf("no photo") !== -1 && step.textContent.indexOf("Pick received") !== -1 && document.getElementById("agent-next").disabled === true && step.textContent.indexOf("is ready") === -1);
         mode = "ready";
         click("#agent-check-again");
-        return wait(80);
+        return waitUntil(function () {
+          var step = stepNode();
+          return !!step && step.textContent.indexOf("with a photo") !== -1 && document.getElementById("agent-next") && document.getElementById("agent-next").disabled === false;
+        });
       }).then(function () {
         var step = stepNode();
         check("agents-item-pass", !!step && step.getAttribute("data-step") === "3" && step.textContent.indexOf("with a photo") !== -1 && step.textContent.indexOf("Photo found") !== -1 && document.getElementById("agent-next").disabled === false && step.textContent.indexOf("is ready") === -1);
@@ -6213,7 +6249,10 @@
         step = stepNode();
         check("agents-configured", !!step && step.getAttribute("data-step") === "4" && document.getElementById("agent-success") && document.getElementById("agent-success").textContent === "ChatGPT is ready");
         click("[data-action='agent-done']");
-        return wait(80);
+        return waitUntil(function () {
+          var row = document.querySelector("[data-grant='grant-new']");
+          return !!row && row.textContent.indexOf("Healthy") !== -1;
+        });
       }).then(function () {
         var row = document.querySelector("[data-grant='grant-new']");
         check("agents-configured-stays", !!row && row.textContent.indexOf("Healthy") !== -1 && row.textContent.indexOf("Needs setup") === -1);
