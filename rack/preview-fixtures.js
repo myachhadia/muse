@@ -9,12 +9,6 @@ window.MUSE_PREVIEW = {
   },
   events: [
     {
-      event_id: "preview-evt-context",
-      action: "context",
-      note: "Going to a wedding in March",
-      at: "2026-11-23T13:00:00.000Z"
-    },
-    {
       event_id: "preview-evt-save",
       action: "save",
       product_id: "preview-knit",

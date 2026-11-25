@@ -555,8 +555,9 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
 }
 .style-context textarea { min-height: 72px; resize: vertical; }
 .style-context-row { display: flex; gap: 8px; align-items: center; }
-.style-context-row input { flex: 1; }
+.style-context-row input { flex: 1; width: auto; min-width: 0; }
 .style-context .btn-primary { margin-top: 8px; }
+.style-context-row .btn-primary { margin-top: 0; flex: none; }
 .style-batch { margin: 8px 0 0; padding-left: 18px; }
 .style-row {
   display: flex;
@@ -634,23 +635,17 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   align-self: flex-start;
   flex: 0 0 auto;
   display: inline-flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: flex-end;
-  min-height: 18px;
+  min-height: 44px;
   margin: 0;
-  padding: 0 2px 0 8px;
+  padding: 0 0 0 8px;
   color: var(--ink);
   font-size: 14px;
   line-height: 18px;
+  white-space: nowrap;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-@media (max-width: 899px) {
-  .reason-edit-edit {
-    min-height: 44px;
-    min-width: 44px;
-    margin-right: -10px;
-  }
 }
 #modal .form-row #dismiss-hint { margin: 0; }
 textarea#dismiss-note { resize: none; }

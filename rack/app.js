@@ -49,7 +49,7 @@
     "Things to avoid: [e.g. asymmetric tops]",
     "Occasions coming up: [optional]",
     "",
-    "Before you pick, read get_taste_summary and list_feedback. list_feedback includes context notes that are not about one piece. Use what you read.",
+    "Before you pick, read get_taste_summary and list_feedback. Weigh reason_text most. picked_by_you true means that reaction was on your pick. own_words are the person's own words. Use what you read.",
     "",
     "Add picks with add_recommendations, in batches of up to 25. category must be exactly one of: Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories. Pick a subcategory for that category. Jeans: Skinny, Straight, Bootcut, Flare, Wide Leg, Mom, Baggy, or Other. Accessories: Hats, Bags, Belts, or Other. If none of the labels fit, use Other.",
     "",
@@ -242,6 +242,7 @@
       feedbackEvents: [],
       historyHidden: {},
       styleSummary: "",
+      ownWords: "",
       styleReadsAvailable: false,
       learningBatch: null,
       lastScanAt: null,
@@ -2899,22 +2900,7 @@
         });
         return;
       }
-      if (ev.action === "context" && (ev.note || ev.reason)) {
-        if (signalRead(ev)) return;
-        rows.push({
-          id: "",
-          eventId: feedbackKey(ev),
-          deleteKey: feedbackKey(ev),
-          kind: "Context",
-          title: "Reasoning",
-          url: "",
-          reason: ev.note || ev.reason || "",
-          at: ev.at || ev.created_at || "",
-          editDismiss: false,
-          editNote: true
-        });
-        return;
-      }
+      if (ev.action === "context") return;
       if (ev.action === "like") {
         var likeId = productId;
         var paired = styleSignalPool().some(function (row) {
@@ -3090,14 +3076,39 @@
     });
   }
 
-  function reasonEditSection() {
+  function reasonReaction(row) {
+    var line = h("div", { class: "style-row" });
+    if (row.kind === "Context") line.appendChild(styleContextMark());
+    else {
+      var thumb = styleThumb(byId(row.id));
+      if (thumb) line.appendChild(thumb);
+    }
+    var copy = h("div", { class: "style-row-copy" });
+    copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
+    styleLink(copy, row.title, row.url);
+    copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
+    if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
+    copy.appendChild(h("button", {
+      type: "button",
+      class: "texty",
+      "data-action": "edit-reason",
+      "data-id": row.eventId || row.id,
+      "data-kind": row.kind,
+      "data-product": row.id || "",
+      text: "Edit reason"
+    }));
+    line.appendChild(copy);
+    line.appendChild(styleDeleteControl(row.deleteKey));
+    return line;
+  }
+
+  function reasonEditSection(everyone) {
     var section = h("section", { id: "reason-edits", class: "reason-edits" });
     section.appendChild(h("h2", { id: "reason-edit-heading", text: "Your reasons" }));
     section.appendChild(h("p", {
       id: "reason-edit-lead",
       text: "Changed your mind about a reason? Edit it here."
     }));
-    var everyone = reasonEditRows();
     var counts = {
       all: everyone.length,
       save: everyone.filter(function (row) { return row.kind === "Saved"; }).length,
@@ -3123,7 +3134,13 @@
       if (ui.reasonEditFilter === "dismiss") return row.kind === "Dismissed";
       return true;
     });
-    if (!rows.length) {
+    if (!everyone.length) {
+      section.appendChild(h("p", {
+        id: "style-empty",
+        class: "style-callout",
+        text: styleReadsOn() && state.learningBatch ? "Nothing new since your bot last checked." : "No reasons yet."
+      }));
+    } else if (!rows.length) {
       section.appendChild(h("p", {
         id: "reason-edit-empty",
         class: "style-callout",
@@ -3132,31 +3149,7 @@
     } else {
       var limit = ui.reasonEditLimit || 20;
       rows.slice(0, limit).forEach(function (row) {
-        var line = h("article", { class: "reason-edit-row" });
-        line.appendChild(reasonEditThumb(byId(row.id)));
-        var copy = h("div", { class: "reason-edit-copy" });
-        if (row.brand) copy.appendChild(h("p", { class: "retailer", text: row.brand }));
-        copy.appendChild(h("p", { class: "reason-edit-name", text: row.name }));
-        copy.appendChild(h("p", { class: "reason-edit-reason", text: row.reason || "No reason given" }));
-        var meta = h("p", { class: "reason-edit-meta" });
-        meta.appendChild(h("span", { class: "reason-edit-kind", text: row.kind }));
-        if (row.at && String(row.at).length >= 10) {
-          var when = purchaseDateLabel(row.at);
-          if (when && when !== "Date not recorded") meta.appendChild(document.createTextNode(" · " + when));
-        }
-        if (ui.reasonEditKey === row.key) meta.appendChild(h("span", { class: "reason-edit-updated", text: "Updated." }));
-        copy.appendChild(meta);
-        line.appendChild(copy);
-        line.appendChild(h("button", {
-          type: "button",
-          class: "reason-edit-edit",
-          "data-action": "edit-listed-reason",
-          "data-id": row.key,
-          "data-kind": row.kind,
-          "data-product": row.id,
-          text: "Edit"
-        }));
-        section.appendChild(line);
+        section.appendChild(reasonReaction(row));
       });
       if (rows.length > limit) {
         section.appendChild(h("button", { type: "button", class: "texty", "data-action": "reason-edit-more", text: "Show more" }));
@@ -3181,42 +3174,9 @@
       class: "style-callout",
       text: styleCaption()
     }));
-    notes.appendChild(styleContextForm());
-    var rows = styleRows();
-    if (!rows.length) {
-      notes.appendChild(h("p", {
-        id: "style-empty",
-        class: "style-callout",
-        text: styleReadsOn() && state.learningBatch ? "Nothing new since your bot last checked." : "No reasons yet."
-      }));
-    }
+    notes.appendChild(ownWordsForm());
     wrap.appendChild(notes);
-    wrap.appendChild(reasonEditSection());
-    rows.forEach(function (row) {
-      var line = h("div", { class: "style-row" });
-      if (row.kind === "Context") line.appendChild(styleContextMark());
-      else {
-        var thumb = styleThumb(byId(row.id));
-        if (thumb) line.appendChild(thumb);
-      }
-      var copy = h("div", { class: "style-row-copy" });
-      copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
-      styleLink(copy, row.title, row.url);
-      copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
-      if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
-      copy.appendChild(h("button", {
-        type: "button",
-        class: "texty",
-        "data-action": "edit-reason",
-        "data-id": row.eventId || row.id,
-        "data-kind": row.kind,
-        "data-product": row.id || "",
-        text: "Edit reason"
-      }));
-      line.appendChild(copy);
-      line.appendChild(styleDeleteControl(row.deleteKey));
-      wrap.appendChild(line);
-    });
+    wrap.appendChild(reasonEditSection(styleRows()));
     var learned = styleLearned();
     if (learned) wrap.appendChild(learned);
     return wrap;
@@ -3261,14 +3221,16 @@
     return form;
   }
 
-  function styleContextForm() {
-    var form = h("form", { id: "style-context-form", class: "style-context" });
-    form.appendChild(h("label", { for: "style-context", text: "Anything your bot should know?" }));
-    form.appendChild(h("textarea", { id: "style-context", maxlength: "500", rows: "3" }));
-    form.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Add context" }));
+  function ownWordsForm() {
+    var form = h("form", { id: "own-words-form", class: "style-context" });
+    form.appendChild(h("label", { for: "own-words", text: "In your words" }));
+    var row = h("div", { class: "style-context-row" });
+    row.appendChild(h("input", { id: "own-words", type: "text", maxlength: "280", value: state.ownWords || "" }));
+    row.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
+    form.appendChild(row);
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      saveStyleContext(document.getElementById("style-context").value);
+      saveOwnWords(document.getElementById("own-words").value);
     });
     return form;
   }
@@ -3294,30 +3256,15 @@
     });
   }
 
-  function saveStyleContext(raw) {
+  function saveOwnWords(raw) {
     var text = String(raw || "").replace(/\s+/g, " ").trim();
-    if (!text || text.length > 500 || /[<>]/.test(text)) return;
-    if (!state.feedbackEvents) state.feedbackEvents = [];
-    var contextEvent = {
-      event_id: eventId(),
-      action: "context",
-      reasons: [],
-      note: text,
-      at: isoPacific(),
-      created_at: new Date().toISOString(),
-      agent_read_at: null
-    };
-    state.feedbackEvents.push(contextEvent);
-    if (Array.isArray(state.accountEvents)) state.accountEvents.push(contextEvent);
+    if (text.length > 280 || /[<>]/.test(text)) return;
+    state.ownWords = text;
     persist();
-    scheduleFeedbackWrite();
-    updateSyncNote();
     var api = accountApi();
-    if (api && api.session() && api.addContext) {
-      api.addContext(text).then(function (row) {
-      if (row && row.id) contextEvent.id = row.id;
-    }).catch(function () {
-        say("That note stayed on this page. The account needs the context update.");
+    if (api && api.session && api.session() && api.saveOwnWords) {
+      api.saveOwnWords(text).catch(function () {
+        say("Those words stayed on this page.");
       });
     }
     render();
@@ -6153,18 +6100,10 @@
         state.styleReadsAvailable = true;
         state.learningBatch = null;
         personName = "Mya";
-        var context = {
-          event_id: "shot-context",
-          action: "context",
-          note: "No more crop tops",
-          reasons: [],
-          at: "2026-11-22T15:00:00-08:00",
-          created_at: "2026-11-22T23:00:00Z",
-          agent_read_at: null
-        };
-        state.accountEvents = [context];
-        state.feedbackEvents = [context];
-        state.dismissed = { "real-alpine-vest": { reasons: ["The color"], note: "" } };
+        state.ownWords = "Quiet color and a straight leg";
+        state.accountEvents = [];
+        state.feedbackEvents = [];
+        state.dismissed = { "real-alpine-vest": { reasons: ["The color"], note: "The hem is too short." } };
         go("#style");
       }
     };
@@ -6288,7 +6227,7 @@
       var captionBox = document.getElementById("style-caption").getBoundingClientRect();
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
-      check("reason-edit-empty", text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text("#reason-edit-empty") === "Reasons you give when you save or dismiss a piece will show up here." && !document.querySelector(".reason-edit-row"));
+      check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All 0") !== -1 && text(".reason-edit-tabs").indexOf("Saved 0") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed 0") !== -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
       state.feedbackEvents.push({
         event_id: "reason-edit-test",
         action: "save",
@@ -6300,33 +6239,38 @@
         product_snapshot: { name: "Halo Essential Tee", brand: "Vuori" }
       });
       render();
-      var reasonRow = document.querySelector(".reason-edit-row");
-      check("reason-edit-row", !!reasonRow && reasonRow.querySelector(".reason-edit-kind").textContent === "Saved" && reasonRow.textContent.indexOf("The waist is easy.") !== -1 && reasonRow.textContent.indexOf("Halo") !== -1);
-      reasonRow.querySelector("[data-action='edit-listed-reason']").click();
+      function haloReasonRow() {
+        return Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
+          return row.textContent.indexOf("Halo") !== -1;
+        });
+      }
+      var reasonRow = haloReasonRow();
+      check("reason-edit-row", text("#reason-edit-heading") === "Your reasons" && text(".reason-edit-tabs").indexOf("All 1") !== -1 && text(".reason-edit-tabs").indexOf("Saved 1") !== -1 && reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && reasonRow[0].querySelectorAll("[aria-label='Delete']").length === 1);
+      reasonRow[0].querySelector("[data-action='edit-reason']").click();
       check("reason-edit-open", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "The waist is easy." && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Cancel" && document.activeElement === document.getElementById("dismiss-note"));
       document.getElementById("dismiss-note").value = "Too short.";
       document.querySelector("#modal [data-action='skip-feedback']").click();
-      check("reason-edit-cancel", !document.getElementById("modal").open && document.querySelector(".reason-edit-reason").textContent === "The waist is easy.");
-      document.querySelector("[data-action='edit-listed-reason']").click();
+      check("reason-edit-cancel", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
+      haloReasonRow()[0].querySelector("[data-action='edit-reason']").click();
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      check("reason-edit-escape", !document.getElementById("modal").open && document.querySelector(".reason-edit-reason").textContent === "The waist is easy.");
-      document.querySelector("[data-action='edit-listed-reason']").click();
+      check("reason-edit-escape", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
+      haloReasonRow()[0].querySelector("[data-action='edit-reason']").click();
       document.getElementById("dismiss-note").value = "";
       document.getElementById("dismiss-form").requestSubmit();
-      check("reason-edit-blank", !document.getElementById("modal").open && document.querySelector(".reason-edit-updated").textContent === "Updated." && document.querySelector(".reason-edit-reason").textContent === "No reason given");
+      check("reason-edit-blank", document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
+      document.getElementById("modal").close();
       window.__museSessionApi = {
         session: function () { return { userId: "11111111-1111-4111-8111-111111111111" }; },
         updateFeedbackReason: function () {
-          return { then: function (_ok, bad) { if (bad) bad(new Error("no")); return this; } };
+          return { catch: function (fail) { fail(new Error("no")); } };
         }
       };
       state.feedbackEvents[state.feedbackEvents.length - 1].id = "reason-edit-test";
       render();
-      document.querySelector("[data-action='edit-listed-reason']").click();
+      haloReasonRow()[0].querySelector("[data-action='edit-reason']").click();
       document.getElementById("dismiss-note").value = "Keep this";
       document.getElementById("dismiss-form").requestSubmit();
-      check("reason-edit-error", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "Keep this" && document.getElementById("dismiss-hint").textContent === "That didn't save. Your edit is still here.");
-      document.getElementById("modal").close();
+      check("reason-edit-error", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
       window.__museSessionApi = null;
       state.feedbackEvents = state.feedbackEvents.filter(function (ev) { return ev.event_id !== "reason-edit-test" && ev.id !== "reason-edit-test"; });
       ui.reasonEditNote = "";
@@ -6429,51 +6373,15 @@
       check("style-name-safe", text("#style-heading") === "Your style" && text("#style-caption").indexOf("<script>") === -1 && !document.querySelector("#style script"));
       personName = "";
       go("#style");
-      document.getElementById("style-context").value = "No more crop tops";
-      document.getElementById("style-context-form").requestSubmit();
-      var contextEvent = state.feedbackEvents.filter(function (ev) { return ev.action === "context"; }).pop();
-      var contextRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
-        return row.querySelector(".style-reason") && row.querySelector(".style-reason").textContent === "No more crop tops";
-      })[0];
-      var reasoningTitle = contextRow && contextRow.querySelector(".style-title");
-      var itemTitle = document.querySelector("a.style-title");
-      var reasoningStyle = reasoningTitle ? getComputedStyle(reasoningTitle) : null;
-      var itemStyle = itemTitle ? getComputedStyle(itemTitle) : null;
-      check("style-context", !!contextEvent && contextEvent.note === "No more crop tops" && !contextEvent.product_id && !contextEvent.item_id && !!contextRow && contextRow.querySelector(".style-kind").textContent === "Context" && reasoningTitle && reasoningTitle.tagName !== "A" && reasoningTitle.textContent === "Reasoning" && reasoningStyle.textDecorationLine === "underline" && (!itemStyle || (reasoningStyle.fontSize === itemStyle.fontSize && reasoningStyle.fontWeight === itemStyle.fontWeight && reasoningStyle.textDecorationThickness === itemStyle.textDecorationThickness && reasoningStyle.textUnderlineOffset === itemStyle.textUnderlineOffset && reasoningStyle.textDecorationLine === itemStyle.textDecorationLine)) && contextRow.querySelector(".style-reason").textContent === "No more crop tops" && !!contextRow.querySelector(".style-mark svg") && !contextRow.querySelector("img") && !!contextRow.querySelector("[data-action='edit-reason']") && !!contextRow.querySelector("[aria-label='Delete']") && !document.querySelector("#style script"));
-      state.styleReadsAvailable = true;
-      state.accountEvents = [];
-      document.getElementById("style-context").value = "Going to a wedding in March";
-      document.getElementById("style-context-form").requestSubmit();
-      var liveRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
-        return row.querySelector(".style-reason") && row.querySelector(".style-reason").textContent === "Going to a wedding in March";
-      })[0];
-      check("style-context-live", !!liveRow && liveRow.querySelector(".style-kind").textContent === "Context" && liveRow.querySelector(".style-title").textContent === "Reasoning" && !!liveRow.querySelector(".style-mark svg") && state.accountEvents.some(function (ev) { return ev.action === "context" && ev.note === "Going to a wedding in March" && !ev.agent_read_at; }));
-      state.accountEvents = null;
-      state.styleReadsAvailable = false;
-      var contextEdit = state.feedbackEvents.filter(function (ev) { return ev.action === "context" && ev.note === "No more crop tops"; }).pop();
-      go("#style");
-      var editBtn = Array.prototype.filter.call(document.querySelectorAll("[data-action='edit-reason']"), function (btn) {
-        return btn.closest(".style-row") && btn.closest(".style-row").textContent.indexOf("No more crop tops") !== -1;
-      })[0];
-      editBtn.click();
-      document.getElementById("dismiss-note").value = "No more crop tops, please";
-      document.getElementById("dismiss-form").requestSubmit();
-      var editedRow = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
-        return row.textContent.indexOf("No more crop tops, please") !== -1;
-      })[0];
-      check("context-edit", !document.getElementById("modal").open && contextEdit.note === "No more crop tops, please" && contextEdit.reason === "No more crop tops, please" && !!editedRow && editedRow.querySelector(".style-title").textContent === "Reasoning");
-      document.getElementById("style-context").value = "";
-      editBtn = document.querySelector("[data-action='edit-reason']");
-      editBtn.click();
-      document.getElementById("dismiss-note").value = "";
-      document.getElementById("dismiss-form").requestSubmit();
-      check("context-edit-empty", document.getElementById("modal").open && contextEdit.note === "No more crop tops, please");
+      check("style-no-context", !document.getElementById("style-context-form") && text("#style").indexOf("Anything your bot should know?") === -1 && !!document.getElementById("own-words"));
+      document.getElementById("own-words").value = "Quiet color and a straight leg";
+      document.getElementById("own-words-form").requestSubmit();
+      check("own-words", state.ownWords === "Quiet color and a straight leg" && document.getElementById("own-words").value === "Quiet color and a straight leg");
+      var reasonBtn = document.querySelector(".style-row [data-action='edit-reason']");
+      check("style-reason-row", !!reasonBtn);
+      if (reasonBtn) reasonBtn.click();
+      check("style-reason-edit", document.getElementById("modal").open && !!document.getElementById("dismiss-note"));
       document.getElementById("modal").close();
-      state.styleReadsAvailable = true;
-      contextEvent.agent_read_at = "2026-11-22T18:00:00Z";
-      state.learningBatch = { learned_at: "2026-11-22T18:00:00Z", event_count: 1, event_ids: [contextEvent.event_id] };
-      go("#style");
-      check("style-context-learned", text("#style-callout").indexOf("last picked up reasons") !== -1 && text("#style-callout").indexOf("Context") !== -1 && !Array.prototype.some.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent === "Context"; }));
       state.styleReadsAvailable = false;
       state.learningBatch = null;
       var previousApi = window.__museSessionApi;
@@ -6735,7 +6643,7 @@
       var flowAxis = (flowMin + flowMax) / 2;
       var stackDrift = phoneLoop ? flowCenters.reduce(function (max, x) { return Math.max(max, Math.abs(x - columnMid)); }, 0) : 0;
       check("about-flow-centered", Math.abs(flowAxis - columnMid) <= 2 && stackDrift <= 2, Math.abs(flowAxis - columnMid).toFixed(2));
-      check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("context notes") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
+      check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("picked_by_you") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
       if (scanEnabled()) {
         var scanPrompt = document.getElementById("about-scan-prompt");
         check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1 && aboutText.indexOf("The routine must be on (Active). The key field takes only the secret, not the Bearer prefix.") !== -1 && aboutText.indexOf("If a scan doesn't start, or you ask again while one is going, check with your bot for its status.") !== -1 && document.getElementById("about-scan-signin").textContent === "Sign in to connect Scan." && !document.getElementById("about").contains(document.getElementById("account-scan")) && !document.getElementById("account").contains(document.getElementById("account-scan")));
@@ -9688,7 +9596,7 @@
       ["Is Muse free?", "Yes. Muse is free. There is no paid tier."],
       ["Where is my data stored, and who can see it?", "Your bot writes it to your account. Only that account can read it. Nobody else can see it."],
       ["Is my password stored?", PASSWORD_TEXT],
-      ["How does my bot learn?", "It reads what you leave with list_feedback, including context notes, then marks those events learned with mark_feedback_learned. It can write a short summary with update_taste_summary. Style shows what it picked up."],
+      ["How does my bot learn?", "It reads what you leave with list_feedback, then marks those reactions learned with mark_feedback_learned. It can write a short summary with update_taste_summary. Your own words stay in In your words. Style shows what it picked up."],
       ["Why don\u2019t I see new picks?", "The rack shows only what your bot writes with add_recommendations. There is no shared catalog. If it is empty, your bot has not written picks yet, or you dismissed them."],
       ["How do I connect my bot?", "Add the Muse connector in your bot and sign in with the same account. The address is in Set up my agent."],
       ["Can I delete my data or my account?", "This page does not delete your account or the data stored for it. Sign out only clears the session in this browser."],
@@ -10190,6 +10098,7 @@
         if (id && !inCloset(id)) appendPurchaseEvent(id, [], row.note || "", "");
       });
       state.styleSummary = typeof snapshot.taste_summary === "string" ? snapshot.taste_summary : "";
+      state.ownWords = typeof snapshot.own_words === "string" ? snapshot.own_words : "";
       state.styleReadsAvailable = snapshot.style_reads === true;
       state.learningBatch = snapshot.style_reads === true ? snapshot.learning_batch || null : null;
       state.accountEvents = snapshot.style_reads === true ? snapshot.events || [] : null;
@@ -11236,6 +11145,14 @@
         scanLink.connected = kind === "account-saved";
         scanLink.url = scanLink.connected ? "https://api2.cursor.sh/automations/webhook/abc" : "";
         scanLink.editing = kind === "account";
+        if (kind === "style") {
+          state.ownWords = "Quiet color and a straight leg";
+          state.styleReadsAvailable = false;
+          state.dismissed = { "real-alpine-vest": { reasons: ["The color"], note: "The hem is too short." } };
+          go("#style");
+          document.documentElement.classList.add("preview-shot");
+          return;
+        }
         if (kind === "about-settings" || kind === "agent-settings" || kind === "write-error") {
           accountSettingsRow = {
             weekly_budget: null,
