@@ -1452,7 +1452,10 @@
       },
       listState: function () {
         function events() {
-          return bounded("feedback_events?select=" + EVENT_SELECT_READS + "&action=neq.context&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
+          return bounded("feedback_events?select=" + EVENT_SELECT_READS + ",actor_grant_id&action=neq.context&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
+            return { rows: page.rows, reads: true };
+          }, function () {
+            return bounded("feedback_events?select=" + EVENT_SELECT_READS + "&action=neq.context&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
             return { rows: page.rows, reads: true };
           }, function () {
             return bounded("feedback_events?select=" + EVENT_SELECT + "&action=neq.context&order=created_at.desc", EVENT_PAGE, 0).then(function (page) {
@@ -1460,6 +1463,7 @@
             }, function () {
               return { rows: [], reads: false };
             });
+          });
           });
         }
         return Promise.all([
@@ -1525,6 +1529,7 @@
                 reason: row.reason || "",
                 note: row.note || "",
                 reason_chips: Array.isArray(row.reason_chips) ? row.reason_chips : [],
+                actor_grant_id: row.actor_grant_id || null,
                 created_at: row.created_at,
                 agent_read_at: row.agent_read_at || null
               };
