@@ -123,31 +123,36 @@ describe("class caps", () => {
   it("allows the last call in the class and stops the next one", async () => {
     const database = createMemoryDatabase();
     const db = database.forUser(USER);
-    const first = await db.consumeClassQuota({ className: "read", amount: 1, limit: 2, globalLimit: 10 });
-    const second = await db.consumeClassQuota({ className: "read", amount: 1, limit: 2, globalLimit: 10 });
-    const third = await db.consumeClassQuota({ className: "read", amount: 1, limit: 2, globalLimit: 10 });
-    assert.equal(first.allowed, true);
-    assert.equal(second.allowed, true);
-    assert.equal(second.used, 2);
-    assert.equal(third.allowed, false);
-    assert.equal(third.code, "over_daily_limit");
-    assert.equal(third.used, 2);
-    const otherClass = await db.consumeClassQuota({ className: "learn", amount: 1, limit: 2, globalLimit: 10 });
+    const cap = loadLimits().calls.read;
+    let last = await db.consumeClassQuota({ className: "read", amount: 1 });
+    for (let i = 1; i < cap; i += 1) last = await db.consumeClassQuota({ className: "read", amount: 1 });
+    const blocked = await db.consumeClassQuota({ className: "read", amount: 1 });
+    assert.equal(last.allowed, true);
+    assert.equal(last.used, cap);
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.code, "over_daily_limit");
+    assert.equal(blocked.used, cap);
+    assert.equal(blocked.global_used, cap);
+    const otherClass = await db.consumeClassQuota({ className: "learn", amount: 1 });
     assert.equal(otherClass.allowed, true);
+    assert.equal(otherClass.global_used, cap + 1);
   });
 
   it("stops every account once the global ceiling is full", async () => {
-    const database = createMemoryDatabase();
+    const ceiling = loadLimits().mcp_calls_per_day;
+    const database = createMemoryDatabase({ globalCalls: ceiling });
     const a = database.forUser(USER);
     const b = database.forUser("22222222-2222-4222-8222-222222222222");
-    const filled = await a.consumeClassQuota({ className: "write", amount: 1, limit: 5, globalLimit: 1 });
-    const blocked = await b.consumeClassQuota({ className: "read", amount: 1, limit: 5, globalLimit: 1 });
-    assert.equal(filled.allowed, true);
+    const blocked = await a.consumeClassQuota({ className: "write", amount: 1 });
+    const other = await b.consumeClassQuota({ className: "read", amount: 1 });
     assert.equal(blocked.allowed, false);
     assert.equal(blocked.code, "over_global_limit");
-    const peek = await b.consumeClassQuota({ className: "read", amount: 0, limit: 5, globalLimit: 1 });
+    assert.equal(blocked.global_used, ceiling);
+    assert.equal(other.allowed, false);
+    assert.equal(other.global_used, ceiling);
+    const peek = await b.consumeClassQuota({ className: "read", amount: 0 });
     assert.equal(peek.allowed, true);
-    assert.equal(peek.global_used, 1);
+    assert.equal(peek.global_used, ceiling);
   });
 
   it("treats the cap boundary as full and lets an existing grant stay", () => {

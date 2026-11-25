@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import { subcategoryGuide } from "./categories.ts";
 import { NotFoundError, QueryError } from "./db.ts";
-import { loadLimits, readSwitchFor, toolClass } from "./limits.ts";
+import { readSwitchFor, toolClass } from "./limits.ts";
 import { writeErrorSentence } from "./settings.ts";
 import { acceptedPhotoPick, callAndRecord, noteEvent } from "./telemetry.ts";
 import { callWithQuota, dailyCallCap, dailyCapsEnabled, dailyItemCap, DailyLimitError, expectedAccounts, StorageFullError } from "./quota.ts";
@@ -194,12 +194,9 @@ function register<T>(
         const prepared = readSwitchFor(name) ? await prepareRead(db, name) : { hidePurchases: false };
         const klass = toolClass(name);
         if (klass) {
-          const limits = loadLimits();
           const snap = await db.consumeClassQuota({
             className: klass,
             amount: 1,
-            limit: limits.calls[klass],
-            globalLimit: limits.mcp_calls_per_day,
           });
           if (!snap.allowed && snap.code) {
             const error = new Error(writeErrorSentence(snap.code)) as Error & { code: string };

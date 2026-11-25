@@ -13,7 +13,7 @@ import {
   type ToolEventWrite,
   type UserDb,
 } from "./db.ts";
-import { nextClassCount } from "./limits.ts";
+import { loadLimits, nextClassCount, toolEventDailyCap } from "./limits.ts";
 import { DAILY_RECOMMENDATION_ITEM_LIMIT, DAILY_TOOL_CALL_LIMIT } from "./quota.ts";
 import {
   canonicalUrl,
@@ -51,7 +51,7 @@ interface MemoryScan extends PendingScanRow {
   fulfilled_at: string | null;
 }
 
-export function createMemoryDatabase(): {
+export function createMemoryDatabase(seed?: { globalCalls?: number }): {
   forUser(userId: string, agent?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb;
   toolEvents(): ToolEventWrite[];
 } {
@@ -72,10 +72,10 @@ export function createMemoryDatabase(): {
   };
   const usage = new Map<string, UsageRow>();
   const classCounts = new Map<string, number>();
-  let globalDay = "";
-  let globalCalls = 0;
+  let globalDay = seed?.globalCalls === undefined ? "" : new Date().toISOString().slice(0, 10);
+  let globalCalls = seed?.globalCalls ?? 0;
   const scans = new Map<string, MemoryScan>();
-  const toolEvents: (ToolEventWrite & { userId: string })[] = [];
+  const toolEvents: (ToolEventWrite & { userId: string; createdAt: string })[] = [];
 
   function forUser(userId: string, agentInput?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb {
     const agent: AgentStamp | null = storedAgent(agentInput);
@@ -496,12 +496,13 @@ export function createMemoryDatabase(): {
         }
         const key = `${userId}\n${today}\n${input.className}`;
         const used = classCounts.get(key) ?? 0;
+        const limits = loadLimits();
         const decision = nextClassCount({
           used,
           globalUsed: globalCalls,
           amount: input.amount,
-          limit: input.limit,
-          globalLimit: input.globalLimit,
+          limit: limits.calls[input.className],
+          globalLimit: limits.mcp_calls_per_day,
         });
         if (decision.allowed && input.amount > 0) {
           classCounts.set(key, decision.used);
@@ -518,7 +519,10 @@ export function createMemoryDatabase(): {
         if (input.kind === "setup" && toolEvents.some((row) => row.userId === userId && row.kind === "setup" && row.tool === input.tool)) {
           return;
         }
-        toolEvents.push({ ...input, userId });
+        const today = new Date().toISOString().slice(0, 10);
+        const todayCount = toolEvents.filter((row) => row.userId === userId && row.createdAt.slice(0, 10) === today).length;
+        if (todayCount >= toolEventDailyCap()) return;
+        toolEvents.push({ ...input, userId, createdAt: new Date().toISOString() });
       },
       async countConnections() {
         const grantIds: string[] = [];

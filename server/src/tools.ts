@@ -544,8 +544,6 @@ export async function getRules(db: UserDb) {
       const snap = await db.consumeClassQuota({
         className,
         amount: 0,
-        limit: limits.calls[className],
-        globalLimit: limits.mcp_calls_per_day,
       });
       return {
         className,
