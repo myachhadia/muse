@@ -138,6 +138,7 @@
   var REFRESH_SKEW_MS = 60000;
   var ITEM_SELECT = "id,source,external_id,url,title,price_amount,price_currency,image_url,brand_name,category,why_picked,recommendation_source,expires_at,created_at";
   var ITEM_SELECT_IMAGES = ITEM_SELECT.replace("image_url,", "image_url,image_urls,").replace("category,", "category,subcategory,");
+  var ITEM_SELECT_AVAILABILITY = ITEM_SELECT_IMAGES + ",available_size,available_color,availability_confirmed_at";
   var EVENT_SELECT = "id,item_id,action,reason,note,reason_chips,created_at";
   var EVENT_SELECT_READS = EVENT_SELECT.replace("created_at", "created_at,agent_read_at");
 
@@ -249,8 +250,23 @@
       why_picked: row.why_picked || null,
       recommendation_source: row.recommendation_source || null,
       expires_at: row.expires_at || null,
-      created_at: row.created_at
+      created_at: row.created_at,
+      available_size: plainText(row.available_size),
+      available_color: plainText(row.available_color),
+      availability_confirmed_at: plainText(row.availability_confirmed_at)
     };
+  }
+
+  function plainText(value) {
+    if (typeof value !== "string") return null;
+    var text = value.replace(/\s+/g, " ").trim();
+    return text || null;
+  }
+
+  function missingColumn(error) {
+    var payload = error && error.payload;
+    var code = payload && typeof payload.code === "string" ? payload.code : "";
+    return code === "PGRST204" || code === "42703";
   }
 
   function reasonChips(values) {
@@ -337,7 +353,10 @@
       evidence: evidence,
       user_feedback: "",
       why_muse_picked: item.why_picked || "",
-      added_at: item.created_at || ""
+      added_at: item.created_at || "",
+      available_size: plainText(item.available_size),
+      available_color: plainText(item.available_color),
+      availability_confirmed_at: plainText(item.availability_confirmed_at)
     };
   }
 
@@ -667,21 +686,31 @@
     }
 
     function itemPage(offset) {
-      return bounded("items?select=" + ITEM_SELECT_IMAGES + "&order=created_at.desc", PAGE, offset).catch(function () {
-        return bounded("items?select=" + ITEM_SELECT + "&order=created_at.desc", PAGE, offset);
+      function page(select) {
+        return bounded("items?select=" + select + "&order=created_at.desc", PAGE, offset);
+      }
+      return page(ITEM_SELECT_AVAILABILITY).catch(function (error) {
+        if (!missingColumn(error)) throw error;
+        return page(ITEM_SELECT_IMAGES);
+      }).catch(function (error) {
+        if (!missingColumn(error)) throw error;
+        return page(ITEM_SELECT);
       });
     }
 
     function itemsByIds(ids) {
       if (!ids.length) return Promise.resolve([]);
-      return rest("items?select=" + ITEM_SELECT_IMAGES + "&id=in.(" + ids.join(",") + ")").then(function (rows) {
-        return rows || [];
-      }, function () {
-        return rest("items?select=" + ITEM_SELECT + "&id=in.(" + ids.join(",") + ")").then(function (rows) {
+      function load(select) {
+        return rest("items?select=" + select + "&id=in.(" + ids.join(",") + ")").then(function (rows) {
           return rows || [];
-        }, function () {
-          return [];
         });
+      }
+      return load(ITEM_SELECT_AVAILABILITY).catch(function (error) {
+        if (!missingColumn(error)) return [];
+        return load(ITEM_SELECT_IMAGES);
+      }).catch(function (error) {
+        if (!missingColumn(error)) return [];
+        return load(ITEM_SELECT).catch(function () { return []; });
       });
     }
 

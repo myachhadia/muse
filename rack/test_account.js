@@ -692,6 +692,115 @@ test("list state falls back before the image and read columns exist", async () =
   ]);
 });
 
+test("availability columns are requested and optional before the database has them", async () => {
+  function token() {
+    return jsonResponse(200, {
+      access_token: "access-token-value",
+      refresh_token: "refresh-token-value",
+      expires_in: 3600,
+      user: { id: "11111111-1111-4111-8111-111111111111", email: "muse@example.com" },
+    });
+  }
+  async function fallback(code) {
+    const selects = [];
+    const api = account.create({
+      supabaseUrl: "http://fixture.test",
+      anonKey: "anon-test",
+    }, {
+      fetch(url) {
+        const target = new URL(url);
+        if (target.pathname === "/auth/v1/token") return token();
+        if (target.pathname.endsWith("/items")) {
+          const select = target.searchParams.get("select") || "";
+          selects.push(select);
+          if (select.includes("available_size") || select.includes("available_color") || select.includes("availability_confirmed_at")) {
+            return jsonResponse(400, { code, message: "column available_size does not exist" });
+          }
+          return jsonResponse(200, [{
+            id: "item-1",
+            source: "bot",
+            url: "https://shop.example/vest",
+            title: "Alpine Vest",
+            image_url: "https://cdn.example/front.jpg",
+            image_urls: ["https://cdn.example/front.jpg"],
+            recommendation_source: "nightly",
+            created_at: "2026-11-20T00:00:00Z",
+          }]);
+        }
+        return jsonResponse(200, []);
+      },
+      storage: memoryStorage(),
+    });
+    await api.signIn("muse@example.com", PASSWORD);
+    const state = await api.listState();
+    assert.equal(selects[0].includes("available_size"), true);
+    assert.equal(selects[0].includes("available_color"), true);
+    assert.equal(selects[0].includes("availability_confirmed_at"), true);
+    assert.equal(selects[0].includes("image_urls"), true);
+    const kept = selects.find((select) => !select.includes("available_size"));
+    assert.equal(typeof kept, "string");
+    assert.equal(kept.includes("image_urls"), true);
+    assert.equal(kept.includes("available_color"), false);
+    assert.equal(state.items[0].image_url, "https://cdn.example/front.jpg");
+    assert.deepEqual(state.items[0].image_urls, ["https://cdn.example/front.jpg"]);
+    assert.equal(state.items[0].available_size, null);
+    assert.equal(state.items[0].available_color, null);
+    assert.equal(state.items[0].availability_confirmed_at, null);
+  }
+  await fallback("42703");
+  await fallback("PGRST204");
+
+  const ready = account.create({
+    supabaseUrl: "http://fixture.test",
+    anonKey: "anon-test",
+  }, {
+    fetch(url) {
+      const target = new URL(url);
+      if (target.pathname === "/auth/v1/token") return token();
+      if (target.pathname.endsWith("/items")) {
+        const select = target.searchParams.get("select") || "";
+        assert.equal(select.includes("available_size"), true);
+        assert.equal(select.includes("available_color"), true);
+        assert.equal(select.includes("availability_confirmed_at"), true);
+        return jsonResponse(200, [{
+          id: "item-1",
+          source: "bot",
+          url: "https://shop.example/vest",
+          title: "Alpine Vest",
+          image_url: "https://cdn.example/front.jpg",
+          recommendation_source: "nightly",
+          why_picked: "Warm.",
+          available_size: " XS ",
+          available_color: "Blue",
+          availability_confirmed_at: "2026-11-24T15:00:00Z",
+          created_at: "2026-11-20T00:00:00Z",
+        }]);
+      }
+      return jsonResponse(200, []);
+    },
+    storage: memoryStorage(),
+  });
+  await ready.signIn("muse@example.com", PASSWORD);
+  const loaded = await ready.listState();
+  assert.equal(loaded.items[0].available_size, "XS");
+  assert.equal(loaded.items[0].available_color, "Blue");
+  assert.equal(loaded.items[0].availability_confirmed_at, "2026-11-24T15:00:00Z");
+  const piece = account.recommendationPiece(loaded.items[0]);
+  assert.equal(piece.available_size, "XS");
+  assert.equal(piece.available_color, "Blue");
+  assert.equal(piece.availability_confirmed_at, "2026-11-24T15:00:00Z");
+  const blank = account.recommendationPiece({
+    id: "item-2",
+    title: "Tee",
+    url: "https://shop.example/tee",
+    source: "bot",
+    recommendation_source: "nightly",
+  });
+  assert.equal(blank.available_size, null);
+  assert.equal(blank.available_color, null);
+  assert.equal(blank.availability_confirmed_at, null);
+});
+
 test("a save reason patches the latest save event", async () => {
   const calls = [];
   const storage = memoryStorage();

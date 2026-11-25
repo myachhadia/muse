@@ -31,14 +31,6 @@
     "sander-trouser": 11800
   };
   var DEMO_SHIP_CENTS = { "Cotton On": 600, "Vuori": 800 };
-  var SWATCH = {
-    "real-cottonon-blue-top": "#1f3fbf",
-    "real-cottonon-bomber": "#c8c9cc",
-    "real-halo-tee": "#c5d5e0",
-    "real-alpine-vest": "#f3efe6",
-    "real-maven-wideleg": "#191919",
-    "real-sander-trouser": "#5c6166"
-  };
   var INSTANT = new URLSearchParams(location.search).get("selftest") === "1";
   var PUBLIC_RACK = false;
   var MCP_URL = "https://muse-mcp.mya-chhadia.workers.dev/mcp";
@@ -2124,6 +2116,29 @@
       return { pass: true, reason: "Suitable-size stock is recorded in the catalog file." };
     }
     return { pass: false, reason: "No verified suitable-size stock is on file." };
+  }
+
+  function availabilityWhen(value) {
+    var text = oneLine(value);
+    if (!text) return "";
+    var dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    var date = dateOnly
+      ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+      : new Date(text);
+    if (isNaN(date.getTime())) return "";
+    return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function availabilityLine(p) {
+    var size = oneLine(p && p.available_size);
+    var color = oneLine(p && p.available_color);
+    var when = availabilityWhen(p && p.availability_confirmed_at);
+    if (!size && !color && !when) return "Availability not confirmed yet.";
+    var line = "Available";
+    if (size && color) line += " in " + size + " · " + color;
+    else if (size || color) line += " in " + (size || color);
+    if (when) line += " as of " + when;
+    return line;
   }
 
   function variantFacts(p) {
@@ -4372,22 +4387,6 @@
       info.appendChild(h("p", { text: stockNote }));
     }
 
-    var color = p.color || {};
-    var colorName = oneLine(color.official_name) || oneLine(color.visual_description);
-    if (colorName) {
-      var colorKids = [];
-      var colorLine = h("p");
-      if (SWATCH[p.id]) {
-        var sw = h("span", { class: "swatch" });
-        sw.style.background = SWATCH[p.id];
-        colorLine.append(sw);
-      }
-      colorLine.append(document.createTextNode(colorLabel(p)));
-      colorKids.push(colorLine);
-      if (oneLine(color.historical_variant_match)) colorKids.push(h("p", { text: color.historical_variant_match }));
-      info.appendChild(section("Color", colorKids));
-    }
-
     var actions = h("div", { class: "drawer-actions" });
     var storeLink = storeAnchor(p, "button", showsStoreLink(p) ? "Open at retailer" : "");
     if (storeLink && storeLink.tagName === "A") storeLink.className = "btn-primary";
@@ -4418,10 +4417,12 @@
     if (uses.length) whyKids.push(h("p", { text: "Tentative use: " + uses.join(", ") + "." }));
     if (whyKids.length) info.appendChild(section(p.reference_only === true ? "Why this reference" : "Why this piece", whyKids));
     var fitKids = [
+      h("p", { text: availabilityLine(p) }),
       h("p", { text: p.user_size && p.user_size.value ? "Your note: " + p.user_size.value + "." : "No size confirmed for you on this piece." }),
-      lineIf(p.user_size && p.user_size.evidence),
-      h("p", { text: sizeGate(p).reason })
+      lineIf(p.user_size && p.user_size.evidence)
     ];
+    if (isProposal(p) || liveLoved(p)) fitKids.push(h("p", { text: "Size availability when Muse checked: " + (p.size_availability || "unknown") + "." }));
+    if (sizeGate(p).reason !== "Size availability is unknown.") fitKids.push(h("p", { text: sizeGate(p).reason }));
     if ((p.attributes || []).filter(Boolean).length) fitKids.push(h("p", { text: "Recorded attributes: " + p.attributes.filter(Boolean).join(", ") + "." }));
     variantFacts(p).forEach(function (row) {
       if (!Array.isArray(p.variants) || !p.variants.length) return;
@@ -4429,32 +4430,7 @@
       fitLine.append(document.createTextNode(row.label + " · "), priceRow(row), document.createTextNode(" · " + sizeGate(row).reason));
       fitKids.push(fitLine);
     });
-    if (isProposal(p) || liveLoved(p)) fitKids.splice(2, 0, h("p", { text: "Size availability when Muse checked: " + (p.size_availability || "unknown") + "." }));
-    info.appendChild(section("Fit and sizing", fitKids));
-    if (oneLine(p.attribute_evidence) && oneLine(p.attribute_evidence) !== "Not recorded") {
-      info.appendChild(section("Fabric and care", [
-        h("p", { text: "Attribute evidence: " + oneLine(p.attribute_evidence) + "." })
-      ]));
-    }
-    var reviews = p.reviews || {};
-    var ratingText = reviews.rating == null || reviews.count == null ? "No rating on file." : ("Rating " + reviews.rating + " from " + reviews.count + " reviews.");
-    var reviewKids = [h("p", { text: ratingText }), lineIf(reviews.note), lineIf(p.evidence && p.evidence.page_status), lineIf(p.evidence && p.evidence.provenance)];
-    info.appendChild(section("Reviews and evidence", reviewKids));
-    var sourceKids = [];
-    if (p.image) {
-      sourceKids.push(h("p", { text: "Attribution: " + (p.image.attribution || "Not recorded") + "." }));
-      sourceKids.push(h("p", { text: p.image.rights || "" }));
-    } else if (shownRemote(p) && oneLine(p.remote_image.rights) && !isHosted()) {
-      sourceKids.push(h("p", { text: p.remote_image.rights }));
-    } else if (shownRemote(p) && isHosted()) {
-      sourceKids.push(h("p", { text: "Photo from retailer" }));
-    }
-    if (oneLine(p.source_market) && oneLine(p.source_market) !== "unknown") sourceKids.push(h("p", { text: "Market: " + p.source_market + "." }));
-    if (oneLine(p.source_timestamp)) sourceKids.push(h("p", { text: "Observed " + p.source_timestamp + (p.source_time_zone ? " (" + p.source_time_zone + ")." : ".") }));
-    if (oneLine(p.reference_variant_key)) sourceKids.push(h("p", { text: "Variant key " + p.reference_variant_key + "." }));
-    if (p.evidence && p.evidence.checked_at) sourceKids.push(h("p", { text: "Page checked " + p.evidence.checked_at + "." }));
-    sourceKids.push(storeAnchor(p, "text", (isProposal(p) || liveLoved(p)) ? "Open at retailer" : ""));
-    info.appendChild(section("Source and attribution", sourceKids));
+    info.appendChild(section("Fit and pattern", fitKids));
     var fine = h("div", { class: "fine" });
     if (p.relationship === "user_owned" && !inCloset(p.id) && !isPurchased(p.id)) {
       fine.appendChild(h("button", { type: "button", class: "texty", "data-action": "add-owned", "data-id": p.id, text: "Add to closet" }));
@@ -5846,6 +5822,9 @@
       document.title = failed.length ? "SELFTEST FAIL " + failed.length : "SELFTEST PASS";
     }
     function text(sel) { var n = document.querySelector(sel); return n ? n.textContent : ""; }
+    function drawerSections() {
+      return Array.prototype.map.call(document.querySelectorAll("#drawer summary h3"), function (node) { return node.textContent; });
+    }
     var restoreScanHook = function () {};
     try {
       localStorage.removeItem(KEY);
@@ -6497,7 +6476,7 @@
       var liveShots = galleryShots(byId("beyondyoga-two-way-zip-cardigan-ultra-blue"));
       var drawerImg = document.querySelector("#drawer .pdp-main") || document.querySelector("#drawer .frame img");
       var thumbCount = document.querySelectorAll("#drawer .pdp-thumb").length;
-      check("remote-drawer", document.getElementById("drawer").open && !!drawerImg && drawerImg.getAttribute("src") === hotlink.url && drawerImg.getAttribute("loading") === "lazy" && drawerImg.referrerPolicy === "no-referrer" && drawerImg.alt === hotlink.alt && text("#drawer").indexOf("Photo:") === -1 && text("#drawer").indexOf("retailer-hosted; private local viewing only") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && thumbCount === (liveShots.length > 1 ? liveShots.length : 0) && document.querySelector("#drawer .price").textContent === "$198" && !document.querySelector("#drawer .price-was"));
+      check("remote-drawer", document.getElementById("drawer").open && !!drawerImg && drawerImg.getAttribute("src") === hotlink.url && drawerImg.getAttribute("loading") === "lazy" && drawerImg.referrerPolicy === "no-referrer" && drawerImg.alt === hotlink.alt && text("#drawer").indexOf("Photo:") === -1 && text("#drawer").indexOf("retailer-hosted; private local viewing only") === -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && drawerSections().join("|") === "Why this piece|Fit and pattern" && thumbCount === (liveShots.length > 1 ? liveShots.length : 0) && document.querySelector("#drawer .price").textContent === "$198" && !document.querySelector("#drawer .price-was"));
       var drawerClose = document.querySelector("#drawer > .drawer-close");
       var drawerName = document.querySelector("#drawer .drawer-info h2");
       var drawerCloseBox = drawerClose.getBoundingClientRect();
@@ -6870,18 +6849,57 @@
       opener.click();
       check("drawer-blue", document.getElementById("drawer").open && text("#drawer").indexOf("Why this piece") !== -1 && text("#drawer").indexOf("Why This Reference") === -1 && text("#drawer").indexOf("Sovereign Blue is out of stock") !== -1 && text("#drawer").indexOf("Reference only") === -1 && text("#drawer").indexOf("New from Muse") === -1 && document.querySelector("#drawer .price").textContent === "$22.49" && document.querySelector("#drawer .price-was").textContent === "$29.99" && document.querySelector("#drawer .price-off").textContent === "25% off");
       var closedSummaries = document.querySelectorAll("#drawer summary");
-      check("drawer-sections-closed", closedSummaries.length >= 4 && !document.querySelector("#drawer details[open]") && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "I bought this");
+      check("drawer-sections-closed", closedSummaries.length === 2 && drawerSections().join("|") === "Why this piece|Fit and pattern" && !document.querySelector("#drawer details[open]") && document.querySelector("#drawer [data-action='ask-purchase']").textContent === "I bought this");
       closedSummaries[0].click();
       check("drawer-section-opens", document.querySelectorAll("#drawer details[open]").length === 1);
       closedSummaries[0].click();
       var blueLink = document.querySelector("#drawer a.btn-primary");
       check("blue-link", !!blueLink && blueLink.textContent === "Open at retailer" && blueLink.getAttribute("href") === byId("real-cottonon-blue-top").product_url && blueLink.target === "_blank" && text("#drawer").indexOf("Storefront link not on file") === -1);
       check("xs-note", text("#drawer").indexOf("XS") !== -1 && text("#drawer").indexOf("not order verification") !== -1);
-      check("no-rating", text("#drawer").indexOf("No rating") !== -1 && text("#drawer").indexOf("★") === -1);
+      check("no-rating", text("#drawer").indexOf("No rating") === -1 && text("#drawer").indexOf("Reviews and evidence") === -1 && text("#drawer").indexOf("★") === -1 && text("#drawer").indexOf("Availability not confirmed yet.") !== -1);
+      check("availability-unconfirmed", text("#drawer").indexOf("Availability not confirmed yet.") !== -1 && text("#drawer").indexOf("Size availability is unknown.") === -1 && text("#drawer").indexOf("Your note: XS.") !== -1 && text("#drawer").indexOf("Recorded attributes:") !== -1 && drawerSections().length === 2);
+      var availPiece = {
+        id: "test-availability-line",
+        name: "Availability Sample",
+        brand: "Sample",
+        source_name: "Sample",
+        relationship: "bot_recommendation",
+        reference_only: false,
+        product_url: "https://example.com/availability-sample",
+        image: null,
+        price: 48,
+        currency: "USD",
+        size_availability: "unknown",
+        category: "Tops",
+        color: { official_name: "Cobalt", visual_description: "Blue" },
+        reviews: { rating: 5, count: 10, note: "Should not show." },
+        why_muse_picked: "The shoulder line.",
+        user_size: { value: "XS", evidence: "Noted in conversation." },
+        attributes: ["ribbed"],
+        variants: [{ label: "XS", price: 48, currency: "USD", size_availability: "in stock" }],
+        available_size: "XS",
+        available_color: "Blue",
+        availability_confirmed_at: "2026-11-24T15:00:00Z",
+        buyable_for_user: false
+      };
+      FACTS[availPiece.id] = availPiece;
+      ORDER.push(availPiece.id);
+      go("#store/discover");
+      document.querySelector("[data-product='test-availability-line'] [data-action='open']").click();
+      var availDay = new Date("2026-11-24T15:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+      check("availability-line", document.getElementById("drawer").open && drawerSections().join("|") === "Why this piece|Fit and pattern" && text("#drawer").indexOf("Available in XS · Blue as of " + availDay) !== -1 && text("#drawer").indexOf("Availability not confirmed yet.") === -1 && text("#drawer").indexOf("Size availability is unknown.") === -1 && text("#drawer").indexOf("Your note: XS.") !== -1 && text("#drawer").indexOf("Noted in conversation.") !== -1 && text("#drawer").indexOf("Recorded attributes: ribbed.") !== -1 && text("#drawer").indexOf("XS · $48 ·") !== -1 && text("#drawer").indexOf("Should not show.") === -1 && text("#drawer").indexOf("Color") === -1 && text("#drawer").indexOf("Fabric and care") === -1 && text("#drawer").indexOf("Source and attribution") === -1);
+      availPiece.available_color = "";
+      availPiece.availability_confirmed_at = "";
+      document.querySelector("[data-product='test-availability-line'] [data-action='open']").click();
+      check("availability-partial", text("#drawer").indexOf("Available in XS") !== -1 && text("#drawer").indexOf("Available in XS ·") === -1 && text("#drawer").indexOf("as of") === -1 && text("#drawer").indexOf("Availability not confirmed yet.") === -1 && text("#drawer").indexOf("Your note: XS.") !== -1);
+      document.getElementById("drawer").close();
+      delete FACTS[availPiece.id];
+      ORDER.splice(ORDER.indexOf(availPiece.id), 1);
+      go("#store/discover");
       document.getElementById("drawer").close();
       document.querySelector("[data-product='real-cottonon-bomber'] [data-action='open']").click();
       var link = document.querySelector("#drawer a[href^='http']");
-      check("bomber-link", !!link && link.textContent === "Open at retailer" && link.getAttribute("href") === byId("real-cottonon-bomber").product_url && link.getAttribute("href").indexOf("https://cottonon.com/US/") === 0 && link.rel.indexOf("noopener") !== -1 && link.rel.indexOf("noreferrer") !== -1 && link.target === "_blank" && text("#drawer").indexOf("Grey Marle") !== -1 && text("#drawer").indexOf("only XL is in stock") !== -1 && document.querySelector("#drawer .price").textContent === "$59.99");
+      check("bomber-link", !!link && link.textContent === "Open at retailer" && link.getAttribute("href") === byId("real-cottonon-bomber").product_url && link.getAttribute("href").indexOf("https://cottonon.com/US/") === 0 && link.rel.indexOf("noopener") !== -1 && link.rel.indexOf("noreferrer") !== -1 && link.target === "_blank" && text("#drawer").indexOf("Grey Marle") !== -1 && text("#drawer").indexOf("only XL is in stock") !== -1 && drawerSections().join("|") === "Why this piece|Fit and pattern" && document.querySelector("#drawer .price").textContent === "$59.99");
       var beforePlacements = state.placements.length;
       if (link) {
         link.addEventListener("click", function (ev) { ev.preventDefault(); }, { once: true });
@@ -6967,7 +6985,7 @@
       check("purchase-undo", sanderPurchases === 1 && state.feedbackEvents.filter(function (ev) { return ev.type === "purchase" && ev.product_id === "real-sander-trouser"; }).length === sanderPurchases && !!keptSander && keptSander.reasons.length === 0 && state.feedbackEvents.some(function (ev) { return ev.type === "purchase_undo" && ev.product_id === "real-sander-trouser"; }) && !isPurchased("real-sander-trouser") && !!document.querySelector("#grid [data-product='real-sander-trouser']") && !inCloset("real-sander-trouser"));
       document.querySelector("[data-product='real-halo-tee'] [data-action='open']").click();
       check("halo-size", text("#drawer").indexOf("do not transfer") !== -1 || text("#drawer").toLowerCase().indexOf("unknown") !== -1);
-      check("halo-shade", text("#drawer").indexOf("historical") !== -1);
+      check("halo-shade", text("#drawer").indexOf("historical") !== -1 && drawerSections().join("|") === "Why this piece|Fit and pattern" && drawerSections().indexOf("Color") === -1);
       check("halo-storefront", !!document.querySelector("#drawer a[href^='http']") && document.querySelector("#drawer a[href^='http']").textContent.indexOf("Open at retailer") !== -1 && document.querySelector("#drawer a[href^='http']").classList.contains("btn-primary") && document.querySelector("#drawer [data-action='ask-purchase']").classList.contains("btn-secondary") && document.querySelector("#drawer a[href^='http']").getAttribute("href").indexOf("https://vuoriclothing.com/") === 0 && document.querySelector("#drawer .price").textContent === "$51" && document.querySelector("#drawer .price-was").textContent === "$64" && document.querySelector("#drawer .price-off").textContent === "20% off");
       check("price-from-file", priceLine(byId("real-halo-tee")) === "$51 $64 20% off" && priceLine({ price: null, currency: "USD" }) === "Price not verified" && priceLine({ price: null, currency: "USD", relationship: "muse_proposal", reference_only: true }) === "Price not verified" && priceLine({ price: 48, currency: "USD" }) === "$48" && priceLine({ price: 54.99, currency: "USD" }) === "$54.99" && priceLine({ price: 117.6, currency: "USD" }) === "$117.60" && priceLine({ price: 103, currency: "USD", evidence: { compare_at_price: 148 } }) === "$103 $148 30% off" && priceLine({ price: 64, relationship: "muse_proposal", reference_only: true, evidence: { no_live_sync: true, compare_at_price: 80 } }) === "$64 $80 20% off");
       check("unknown-size-gate", sizeGate(byId("real-halo-tee")).pass === false && sizeGate(byId("real-halo-tee")).reason === "No verified suitable-size stock is on file." && byId("real-halo-tee").size_availability !== "unknown");
@@ -7224,7 +7242,7 @@
       check("gone-hidden", !document.querySelector("[data-product='test-muse-gone']"));
       document.querySelector("[data-product='test-muse-tonight'] [data-action='open']").click();
       var proposalLink = document.querySelector("#drawer a.btn-primary");
-      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url && text("#drawer").indexOf("No rating on file.") !== -1 && text("#drawer").indexOf("smooth waistband") !== -1);
+      check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url && text("#drawer").indexOf("No rating on file.") === -1 && text("#drawer").indexOf("smooth waistband") === -1 && drawerSections().join("|") === "Why this reference|Fit and pattern" && text("#drawer").indexOf("Availability not confirmed yet.") !== -1 && text("#drawer").indexOf("Size availability is unknown.") === -1);
       document.getElementById("drawer").close();
       document.querySelector("[data-action='new-tonight']").click();
       check("new-tonight", document.querySelectorAll("#grid .card").length === 1 && !!document.querySelector("[data-product='test-muse-tonight']") && !document.querySelector("[data-product='test-muse-older']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
@@ -7321,7 +7339,7 @@
         var signedInOpener = document.querySelector("[data-product='" + hostedPieceId + "'] [data-action='open']");
         if (signedInOpener) signedInOpener.click();
         var hostedDrawerImg = document.querySelector("#drawer .pdp-main");
-        check("hosted-signed-in-photo", !!signedInImg && signedInImg.getAttribute("src") === hostedShot.url && signedInImg.getAttribute("loading") === "lazy" && signedInImg.referrerPolicy === "no-referrer" && !!signedInThumb.querySelector("img") && signedInThumb.querySelector("img").getAttribute("src") === hostedShot.url && document.getElementById("drawer").open && !!hostedDrawerImg && hostedDrawerImg.getAttribute("src") === hostedShot.url && hostedDrawerImg.getAttribute("loading") === "lazy" && hostedDrawerImg.referrerPolicy === "no-referrer" && text("#drawer").indexOf("private local viewing only") === -1 && text("#drawer").indexOf("Photo from retailer") !== -1);
+        check("hosted-signed-in-photo", !!signedInImg && signedInImg.getAttribute("src") === hostedShot.url && signedInImg.getAttribute("loading") === "lazy" && signedInImg.referrerPolicy === "no-referrer" && !!signedInThumb.querySelector("img") && signedInThumb.querySelector("img").getAttribute("src") === hostedShot.url && document.getElementById("drawer").open && !!hostedDrawerImg && hostedDrawerImg.getAttribute("src") === hostedShot.url && hostedDrawerImg.getAttribute("loading") === "lazy" && hostedDrawerImg.referrerPolicy === "no-referrer" && text("#drawer").indexOf("private local viewing only") === -1 && text("#drawer").indexOf("Photo from retailer") === -1 && drawerSections().join("|") === "Why this piece|Fit and pattern");
         var zoomOpener = document.querySelector("#drawer .pdp-zoom");
         if (zoomOpener) zoomOpener.click();
         var hostedZoom = document.getElementById("zoom-img");
