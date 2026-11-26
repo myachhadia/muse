@@ -3418,15 +3418,41 @@
     return section;
   }
 
+  // Only the lead agent can write the style summary (server tools.ts), so it signs it.
+  function styleSummaryAuthor() {
+    var leadId = accountSettingsRow && accountSettingsRow.lead_grant_id;
+    var lead = leadId ? agentGrants.filter(function (grant) { return grant && grant.grant_id === leadId; })[0] : null;
+    if (!lead) lead = onlyAgentGrant();
+    return (lead && agentTitle(lead)) || "Your agent";
+  }
+
+  var styleAuthorLoad = 0;
+
+  function loadStyleAuthor() {
+    if (styleAuthorLoad || INSTANT) return;
+    var api = accountApi();
+    if (!api || !api.session || !api.session()) return;
+    styleAuthorLoad = 1;
+    var settings = accountSettingsRow || !api.loadAccountSettings ? Promise.resolve(accountSettingsRow) : api.loadAccountSettings();
+    var agents = agentGrants.length || !api.listAgents ? Promise.resolve(null) : api.listAgents();
+    Promise.all([settings, agents]).then(function (rows) {
+      if (rows[0]) accountSettingsRow = rows[0];
+      if (rows[1] && Array.isArray(rows[1].agents) && !agentGrants.length) agentGrants = rows[1].agents;
+      if (currentView === "style") render();
+    }, function () {});
+  }
+
   function styleView() {
     var wrap = h("div", { id: "style" });
     wrap.appendChild(h("h1", { id: "style-heading", class: "store-title", text: styleHeading() }));
     var summary = String(state.styleSummary || "").trim();
-    wrap.appendChild(h("p", {
-      id: "style-summary",
-      class: summary ? "style-summary" : "style-summary is-empty",
-      text: summary || "Your bot hasn't written a style summary yet."
-    }));
+    if (summary) {
+      wrap.appendChild(h("p", { id: "style-summary", class: "style-summary" }, [h("q", { text: summary })]));
+      wrap.appendChild(h("p", { id: "style-summary-by", class: "style-byline", text: "\u2014 " + styleSummaryAuthor() }));
+      loadStyleAuthor();
+    } else {
+      wrap.appendChild(h("p", { id: "style-summary", class: "style-summary is-empty", text: "Your bot hasn't written a style summary yet." }));
+    }
     var notes = h("div", { class: "style-notes" });
     notes.appendChild(h("p", {
       id: "style-caption",
@@ -7411,6 +7437,22 @@
       var styleTitles = Array.prototype.map.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent; });
       var boughtTitle = document.querySelector(".style-row .style-title");
       check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Passed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !document.querySelector("[data-action='restore']") && document.querySelectorAll(".style-row [aria-label='Delete']").length === document.querySelectorAll(".style-row").length && document.querySelectorAll(".style-row [data-action='edit-reason']").length === document.querySelectorAll(".style-row").length && !!boughtTitle && boughtTitle.getAttribute("data-action") === "open");
+      var grantsBeforeAuthor = agentGrants;
+      var settingsBeforeAuthor = accountSettingsRow;
+      check("style-quote", !!document.querySelector("#style-summary q") && text("#style-summary-by").indexOf("\u2014 ") === 0);
+      agentGrants = [
+        { grant_id: "g-lead", client_id: "https://claude.example/lead", label: "Closet scout", agent_type: "Claude", status: "healthy" },
+        { grant_id: "g-two", client_id: "https://chatgpt.example/two", label: "Weekend", agent_type: "ChatGPT", status: "healthy" }
+      ];
+      accountSettingsRow = { lead_grant_id: "g-lead" };
+      var leadName = styleSummaryAuthor();
+      accountSettingsRow = { lead_grant_id: null };
+      var noLead = styleSummaryAuthor();
+      agentGrants = [agentGrants[1]];
+      var onlyOne = styleSummaryAuthor();
+      check("style-author", leadName === "Closet scout" && noLead === "Your agent" && onlyOne === "Weekend");
+      agentGrants = grantsBeforeAuthor;
+      accountSettingsRow = settingsBeforeAuthor;
       check("style-r028", text("#style-caption") === "Your agents learn from every reason you leave." && !document.getElementById("own-words") && !document.getElementById("style-name-form") && text("#style").indexOf("Lead agent") === -1 && text(".reason-edit-tabs").indexOf("Passed") !== -1 && text(".reason-edit-tabs").indexOf("Bought") !== -1 && document.querySelectorAll(".style-row .style-thumb").length === document.querySelectorAll(".style-row").length);
       var alignTitle = document.querySelector(".style-row .style-title");
       var alignReason = document.querySelector(".style-row .style-reason");

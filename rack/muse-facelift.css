@@ -1558,3 +1558,7 @@ html.keyboard .agent-banner a:focus-visible {
   color: var(--color-ink);
   font-size: 11px;
 }
+
+/* Style summary: quoted, signed by the agent that wrote it. */
+#style-summary q { quotes: "\201C" "\201D"; }
+.style-byline { margin: var(--space-3) 0 0; font: var(--text-label); color: var(--color-muted); }
