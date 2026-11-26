@@ -981,6 +981,28 @@ button.style-title {
   margin: 0;
 }
 .toolbar .count { margin: 0; flex: 1; font-size: 14px; line-height: 20px; min-height: 20px; }
+.agent-banner, #agent-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  background: var(--color-subtle, #f3eee5);
+  border: 1px solid var(--color-border, #e4ddd2);
+  border-radius: 12px;
+  color: var(--color-ink, #1c1c1c);
+}
+.agent-banner p, #agent-banner p { margin: 0; }
+.agent-banner a, #agent-banner a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
 .count-hold { visibility: hidden; }
 .toolbar select, .choice select, .bag-size, .demo-tools select, #dismiss-reason {
   height: 44px;

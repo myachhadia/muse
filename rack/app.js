@@ -2653,7 +2653,10 @@
         "aria-pressed": ui.subcategory === name ? "true" : "false",
         text: name + " " + count
       });
-      if (!count && ui.subcategory !== name) pill.setAttribute("aria-disabled", "true");
+      if (!count && ui.subcategory !== name) {
+        pill.setAttribute("aria-disabled", "true");
+        pill.setAttribute("tabindex", "-1");
+      }
       pills.appendChild(pill);
     });
     var currentPill = pills.querySelector("[aria-pressed='true']");
@@ -2816,8 +2819,24 @@
     return row;
   }
 
+  function agentIsConnected() {
+    return agentGrants.some(function (grant) {
+      return grant && grant.status !== "disconnected";
+    });
+  }
+
+  function agentBanner() {
+    if (currentView !== "discover" || agentListLoading || agentIsConnected()) return null;
+    var banner = h("div", { class: "agent-banner", id: "agent-banner" });
+    banner.appendChild(h("p", { text: "No agent connected" }));
+    banner.appendChild(h("a", { href: "#agents", text: "Agents" }));
+    return banner;
+  }
+
   function gridView(list, emptyText) {
     var wrap = h("div", { class: "rack-stack" });
+    var banner = agentBanner();
+    if (banner) wrap.appendChild(banner);
     if (memoryMode) wrap.appendChild(h("p", { class: "memory-note", id: "memory-note", text: "Demo state is staying in this tab. Browser storage did not accept it." }));
     if (currentView !== "discover") wrap.appendChild(h("h1", { class: "store-title", text: viewTitle(currentView) }));
     var crumb = breadcrumbNode();
@@ -2836,6 +2855,14 @@
     var countTotal = ORDER.length;
     if (currentView === "saved") countTotal = savedDenom();
     else if (pageTotals.account && currentView === "discover" && pageTotals.items) countTotal = pageTotals.items;
+    if (currentView === "discover") {
+      var offGridDismissed = 0;
+      ORDER.forEach(function (id) {
+        if (!state.dismissed[id]) return;
+        if (!list.some(function (piece) { return piece.id === id; })) offGridDismissed += 1;
+      });
+      countTotal = Math.max(list.length, countTotal - offGridDismissed);
+    }
     var count = h("p", { class: "count", id: "count", text: rackLoading ? "" : (list.length + " of " + countTotal) });
     if (rackLoading) count.setAttribute("aria-hidden", "true");
     tools.appendChild(count);
@@ -3468,13 +3495,12 @@
 
   var setupStep = 0;
   var preferenceEdit = false;
-  var setupChoices = { brands: [], styles: [], fit: [], budget: "", avoid: "" };
+  var setupChoices = { brands: [], styles: [], fit: [], budget: "" };
   var SETUP_SCREENS = [
     { id: "brands", title: "Brands you shop", kind: "chips", add: "Add a brand", choices: ["Vuori", "Aritzia", "COS", "Everlane", "Reformation", "Madewell", "J.Crew", "Nike", "Adidas", "Uniqlo", "Gap", "Mango"] },
     { id: "styles", title: "Styles you like", kind: "chips", add: "Add a style", choices: ["minimal", "tailored", "sporty", "romantic", "classic"] },
     { id: "fit", title: "Fits and sizes", kind: "chips", add: "Add a fit or size", choices: ["relaxed", "fitted", "oversized", "straight"] },
     { id: "budget", title: "Budget", kind: "one", choices: [["Under $100 per item", "Under $100"], ["$100 to $300 per item", "$100 to $300"], ["Over $300 per item", "Over $300"]] },
-    { id: "avoid", title: "What to avoid", kind: "text", placeholder: "Logos, itchy wool" },
     { id: "walk-rack", title: "Your rack", kind: "note", note: "The Rack is where your agent's picks show up." },
     { id: "walk-reasons", title: "Save or pass", kind: "note", note: "Save and dismiss can include a reason. Your agent reads those reasons." },
     { id: "walk-agents", title: "Connect an agent", kind: "note", note: "The Agents page is where you connect ChatGPT, Claude, or another app." }
@@ -3487,7 +3513,6 @@
     if (choices.fit.length) parts.push("Fit: " + choices.fit.join(", "));
     var budget = budgetPhrase(choices.budget);
     if (budget) parts.push("Budget: " + budget);
-    if (choices.avoid) parts.push("Avoid: " + choices.avoid);
     return parts.join(". ").slice(0, 280);
   }
 
@@ -3516,13 +3541,11 @@
     var row = accountSettingsRow || {};
     var words = state.ownWords || "";
     var brands = row.brands_prefer && row.brands_prefer.length ? row.brands_prefer.slice() : sentenceList(words, "Brands");
-    var avoid = row.brands_avoid && row.brands_avoid.length ? row.brands_avoid[0] : (sentenceList(words, "Avoid")[0] || "");
     return {
       brands: brands,
       styles: sentenceList(words, "Styles"),
       fit: sentenceList(words, "Fit"),
-      budget: budgetChoiceFromWords(words),
-      avoid: avoid
+      budget: budgetChoiceFromWords(words)
     };
   }
 
@@ -3570,7 +3593,7 @@
     preferenceEdit = false;
     if (currentView !== "discover") go("#rack");
     setupStep = 0;
-    setupChoices = { brands: [], styles: [], fit: [], budget: "", avoid: "" };
+    setupChoices = { brands: [], styles: [], fit: [], budget: "" };
     showPreferenceDialog();
   }
 
@@ -3612,10 +3635,6 @@
       body.appendChild(h("label", { for: "setup-amount", text: "Custom amount per item" }));
       body.appendChild(h("input", { id: "setup-amount", type: "number", min: "1", max: "500", inputmode: "numeric", value: customAmount ? customAmount[1] : "" }));
     }
-    if (screen.id === "avoid") {
-      body.appendChild(h("label", { for: "setup-free", text: "Add something to avoid" }));
-      body.appendChild(h("input", { id: "setup-free", type: "text", maxlength: "80", value: setupChoices.avoid }));
-    }
     var row = h("div", { class: "stack" });
     row.appendChild(h("button", { type: "button", class: "texty", "data-action": "setup-skip", text: "Skip" }));
     row.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "setup-next", text: setupStep === preferenceScreens().length - 1 ? "Done" : "Next" }));
@@ -3644,7 +3663,6 @@
     if (extra && (screen.id === "brands" || screen.id === "styles" || screen.id === "fit")) {
       if (setupChoices[screen.id].indexOf(extra) === -1) setupChoices[screen.id].push(extra);
     }
-    if (screen.id === "avoid" && input) setupChoices.avoid = input.value.trim();
     var amount = document.getElementById("setup-amount");
     if (screen.id === "budget" && amount && String(amount.value || "").trim()) {
       var custom = parseInt(amount.value, 10);
@@ -3665,7 +3683,7 @@
       setup_step: "ready",
       setup_app: skipped ? "skipped" : "done",
       brands_prefer: skipped ? [] : setupChoices.brands.slice(),
-      brands_avoid: skipped || !setupChoices.avoid ? [] : [setupChoices.avoid]
+      brands_avoid: []
     };
     window.__museSetupRecord = { skipped: skipped, words: words, settings: patch, brands: skipped ? [] : setupChoices.brands.slice(), styles: skipped ? [] : setupChoices.styles.slice() };
     if (!skipped) {
@@ -4268,8 +4286,13 @@
       var count = pieceCount(cat, sub);
       var slot = btn.querySelector(".cat-count");
       if (slot) slot.textContent = String(count);
-      if (sub && !count) btn.setAttribute("aria-disabled", "true");
-      else btn.removeAttribute("aria-disabled");
+      if (sub && !count) {
+        btn.setAttribute("aria-disabled", "true");
+        btn.setAttribute("tabindex", "-1");
+      } else {
+        btn.removeAttribute("aria-disabled");
+        btn.removeAttribute("tabindex");
+      }
     });
   }
 
@@ -4488,8 +4511,13 @@
         node.removeAttribute("aria-hidden");
       }
     }
-    placeNavCount(saved, String(pageTotals.account ? Math.max(Object.keys(state.saved).length, pageTotals.saves) : Object.keys(state.saved).length));
-    placeNavCount(closetCount, String(pageTotals.account ? Math.max(Object.keys(closetMap()).length, pageTotals.closet) : Object.keys(closetMap()).length));
+    function knownCount(ids) {
+      return ids.filter(function (id) { return !!byId(id); }).length;
+    }
+    var savedKnown = knownCount(Object.keys(state.saved));
+    var closetKnown = knownCount(Object.keys(closetMap()));
+    placeNavCount(saved, String(pageTotals.account ? Math.max(savedKnown, pageTotals.saves) : savedKnown));
+    placeNavCount(closetCount, String(pageTotals.account ? Math.max(closetKnown, pageTotals.closet) : closetKnown));
     var bag = document.getElementById("bag-count");
     if (bag) bag.textContent = String(state.bag.length);
     paintAccountButton(document.querySelector("[data-action='open-account']"));
@@ -7421,14 +7449,13 @@
       document.querySelector("[data-action='setup-next']").click();
       document.querySelector("[data-value='Under $100']").click();
       document.querySelector("[data-action='setup-next']").click();
-      document.getElementById("setup-free").value = "logos";
-      document.querySelector("[data-action='setup-next']").click();
+      check("r036-avoid", document.getElementById("setup-title").textContent === "Your rack" && document.getElementById("first-run").textContent.indexOf("What to avoid") === -1);
       check("first-run-rack", document.getElementById("setup-title").textContent === "Your rack");
       document.querySelector("[data-action='setup-next']").click();
       document.querySelector("[data-action='setup-next']").click();
       document.querySelector("[data-action='setup-next']").click();
       var heard = window.__museSetupRecord;
-      check("first-run-saved", heard.skipped === false && heard.words.indexOf("Vuori") !== -1 && heard.words.indexOf("minimal") !== -1 && heard.words.indexOf("relaxed, size M") !== -1 && heard.words.indexOf("usually under $100 per item") !== -1 && heard.settings.weekly_budget === undefined && heard.brands[0] === "Vuori" && heard.styles[0] === "minimal");
+      check("first-run-saved", heard.skipped === false && heard.words.indexOf("Vuori") !== -1 && heard.words.indexOf("minimal") !== -1 && heard.words.indexOf("relaxed, size M") !== -1 && heard.words.indexOf("usually under $100 per item") !== -1 && heard.words.indexOf("Avoid:") === -1 && heard.settings.brands_avoid.length === 0 && heard.settings.weekly_budget === undefined && heard.brands[0] === "Vuori" && heard.styles[0] === "minimal");
       go("#style");
       check("first-run-style", !document.getElementById("own-words") && state.ownWords.indexOf("Vuori") !== -1);
       var savedPrefApi = window.__museSessionApi;
@@ -7472,11 +7499,10 @@
       document.querySelector("#first-run [data-action='setup-next']").click();
       document.querySelector("#first-run [data-value='$100 to $300']").click();
       document.querySelector("#first-run [data-action='setup-next']").click();
-      document.querySelector("#first-run [data-action='setup-next']").click();
       var rules = window.__museSessionApi.get_rules();
       var taste = window.__museSessionApi.get_taste_summary();
       var budgetHits = (taste.own_words.match(/Budget:/g) || []);
-      check("edit-preferences-saved", rules.brands_prefer.join("|") === "COS" && rules.brands.join("|") === "COS" && rules.styles.join("|") === "tailored" && budgetHits.length === 1 && taste.own_words.indexOf("usually $100-300 per item") !== -1 && taste.own_words.indexOf("usually under $100") === -1);
+      check("edit-preferences-saved", rules.brands_prefer.join("|") === "COS" && rules.brands.join("|") === "COS" && rules.styles.join("|") === "tailored" && budgetHits.length === 1 && taste.own_words.indexOf("usually $100-300 per item") !== -1 && taste.own_words.indexOf("usually under $100") === -1 && taste.own_words.indexOf("Avoid:") === -1 && taste.own_words.indexOf("What to avoid") === -1);
       go("#style");
       var styleHasEdit = !!document.querySelector("#style [data-action='redo-setup']");
       window.__museUsage = { plan: "free", upgrade: null, agents: { cap: 3, used: 1, remaining: 2 }, classes: { read: { cap: 400, used: 10, remaining: 390 }, write: { cap: 40, used: 0, remaining: 40 }, learn: { cap: 80, used: 1, remaining: 79 }, user_edit: { cap: 40, used: 32, remaining: 8 } }, picks: { today: { cap: 60, used: 2, remaining: 58 }, stored: { cap: 12, used: 4, remaining: 8 } }, resets_at: "2026-11-26T00:00:00.000Z" };
@@ -8078,7 +8104,52 @@
       var hatsBtn = document.querySelector("#subcats [data-sub='Hats']");
       hatsBtn.click();
       check("accessories-hats", hatsBtn.getAttribute("aria-disabled") === "true" ? ui.subcategory !== "Hats" : (ui.category === "Accessories" && ui.subcategory === "Hats" && (location.hash || "").indexOf("accessories/hats") !== -1));
+      check("r037-zero-pill", hatsBtn.getAttribute("aria-disabled") !== "true" || (hatsBtn.getAttribute("tabindex") === "-1" && ui.subcategory !== "Hats"));
+      go(categoryHash("Accessories", "Hats"));
+      var currentZero = document.querySelector("#subcats [data-sub='Hats']");
+      check("r037-current", !!currentZero && currentZero.getAttribute("aria-pressed") === "true" && currentZero.getAttribute("aria-disabled") !== "true" && currentZero.getAttribute("tabindex") !== "-1");
       clearFilters();
+      var countBefore = document.getElementById("count").textContent;
+      var cardsBefore = document.querySelectorAll("#grid .card").length;
+      var orderBeforeCount = ORDER.slice();
+      var dismissedBeforeCount = state.dismissed;
+      var savedBeforeCount = state.saved;
+      ORDER = ORDER.concat(["off-grid-dismissed"]);
+      state.dismissed = Object.assign({}, state.dismissed, { "off-grid-dismissed": { reasons: [], note: "" } });
+      state.saved = Object.assign({}, state.saved, { "leftover-fixture": true });
+      go("#discover");
+      var countAfter = document.getElementById("count").textContent;
+      var cardsAfter = document.querySelectorAll("#grid .card").length;
+      var countMatch = /^(\d+) of (\d+)$/.exec(countAfter);
+      check("r038-count", countAfter === countBefore && cardsAfter === cardsBefore && !!countMatch && Number(countMatch[1]) === cardsAfter && Number(countMatch[2]) < ORDER.length);
+      check("r038-nav", document.getElementById("saved-count").textContent.indexOf("leftover") === -1 && document.getElementById("saved-count").textContent === String(Object.keys(savedBeforeCount).filter(function (id) { return !!byId(id); }).length));
+      ORDER = orderBeforeCount;
+      state.dismissed = dismissedBeforeCount;
+      state.saved = savedBeforeCount;
+      var grantsBeforeBanner = agentGrants.slice();
+      agentGrants = [];
+      go("#discover");
+      var banner = document.getElementById("agent-banner");
+      var bannerLink = banner && banner.querySelector("a");
+      check("r039-banner", !!banner && banner.querySelector("p").textContent === "No agent connected" && !!bannerLink && bannerLink.getAttribute("href") === "#agents" && bannerLink.textContent === "Agents");
+      agentGrants = [{ client_id: "https://claude.example/banner", status: "healthy", label: "Closet scout" }];
+      go("#discover");
+      check("r039-connected", !document.getElementById("agent-banner"));
+      agentGrants = [{ client_id: "https://claude.example/banner", status: "disconnected" }];
+      go("#discover");
+      check("r039-disconnected", !!document.getElementById("agent-banner"));
+      var feedWas = catalogFeed;
+      var recWas = recommendationPieces.slice();
+      catalogFeed = false;
+      ORDER = [];
+      recommendationPieces = [];
+      go("#discover");
+      check("r039-empty-stays", !!document.getElementById("empty") && document.getElementById("empty").textContent.indexOf("Nothing from your bot yet.") !== -1 && !!document.getElementById("agent-banner") && document.getElementById("saved-count").textContent === "0" && document.getElementById("closet-count").textContent === "0");
+      catalogFeed = feedWas;
+      ORDER = orderBeforeCount;
+      recommendationPieces = recWas;
+      agentGrants = grantsBeforeBanner;
+      go("#discover");
       var aliasId = "alias-denim-jean";
       FACTS[aliasId] = {
         id: aliasId,
