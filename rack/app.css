@@ -237,9 +237,7 @@ h1, .store-title {
   box-sizing: border-box;
   padding: 16px;
   overflow: hidden;
-  background:
-    radial-gradient(120% 70% at 50% 0%, rgba(255, 255, 255, .72), transparent 58%),
-    var(--well);
+  background: var(--well);
   color: var(--ink);
 }
 .frame.type-card, .thumb.type-card { aspect-ratio: 4 / 5; width: 100%; min-width: 0; }
@@ -512,6 +510,16 @@ th { font-size: 12px; line-height: 18px; letter-spacing: .08em; text-transform: 
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+/* .store-nav button adds side padding; keep the orb a true 44px circle so a photo is not squeezed into a pill. */
+.store-nav button.account-nav,
+.utilities button.account-nav,
+button.account-nav {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  overflow: hidden;
 }
 .account-nav:hover,
 .account-nav:focus-visible {
@@ -1091,6 +1099,8 @@ button.style-title {
 .reason .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .reason .by { display: flex; align-items: center; gap: 8px; }
 .reason .orb { width: 20px; height: 20px; border-radius: 50%; background: var(--well); flex: none; }
+.reason .orb.has-mark { display: inline-flex; align-items: center; justify-content: center; background: var(--surface); box-shadow: inset 0 0 0 1px var(--rule); }
+.reason .orb.has-mark img { width: 14px; height: 14px; object-fit: contain; display: block; }
 .card .frame .passed { z-index: 1; }
 .coach-lead { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .coach-actions { display: flex; align-items: center; gap: 8px; flex: none; }

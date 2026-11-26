@@ -1116,7 +1116,7 @@ button.account-nav[aria-current="page"]:hover {
 .home h1 { font: 700 80px/84px Georgia, "Times New Roman", serif; letter-spacing: -0.03em; max-width: 12em; }
 .home-hero {
   padding: var(--space-16) 0 var(--space-12);
-  background: linear-gradient(180deg, var(--color-canvas) 0%, var(--color-subtle) 55%, var(--color-well) 100%);
+  background: none;
 }
 .home-lead { font: var(--text-lead); }
 @media (min-width: 1100px) {
@@ -1126,9 +1126,9 @@ button.account-nav[aria-current="page"]:hover {
 .hero h1 { font: 700 80px/84px Georgia, "Times New Roman", serif; letter-spacing: -0.03em; max-width: 900px; }
 .hero .lead { font: var(--text-lead); font-size: 20px; line-height: 30px; color: var(--color-muted); max-width: 600px; margin-top: var(--space-6); }
 .hero .ctas { display: flex; gap: var(--space-3); margin-top: var(--space-8); align-items: center; justify-content: center; flex-wrap: wrap; }
-.hero .floats { position: absolute; inset: 0; pointer-events: none; }
+.hero .floats { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-6); pointer-events: none; }
 .float {
-  position: absolute;
+  position: static;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1142,11 +1142,16 @@ button.account-nav[aria-current="page"]:hover {
   white-space: nowrap;
 }
 .float img, .float .app-logo { width: 24px; height: 24px; object-fit: contain; }
-.f-claude { left: 4%; top: 29%; }
-.f-chatgpt { right: 6%; top: 13%; }
-.f-grok { left: 13%; top: 58%; }
-.f-gemini { right: 11%; top: 76%; }
-.f-copilot { right: 2.5%; top: 43%; }
+/* Marks float only where the side gutters clear the 900px headline. Narrower screens get a row under the lead. */
+@media (min-width: 1440px) {
+  .hero .floats { position: absolute; inset: 0; display: block; margin: 0; }
+  .float { position: absolute; }
+  .f-claude { left: calc(50% - 640px); top: 30%; }
+  .f-grok { left: calc(50% - 600px); top: 60%; }
+  .f-chatgpt { right: calc(50% - 630px); top: 14%; }
+  .f-copilot { right: calc(50% - 660px); top: 42%; }
+  .f-gemini { right: calc(50% - 610px); top: 72%; }
+}
 .works {
   display: flex;
   justify-content: center;
