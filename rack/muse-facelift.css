@@ -1415,3 +1415,105 @@ html.keyboard .agent-banner a:focus-visible {
   .card .photo-btn img,
   .card .photo-btn.is-hot img { transform: none; }
 }
+
+/* ---- Mya's polish pass, 26 Nov 2026 (requested directly; no FREEZE open). ---- */
+
+/* Category bar: the active pill wraps the label and its chevron. */
+.cat-nav > .cat-item { border-radius: var(--radius-full); padding-right: 4px; }
+.cat-nav > .cat-item:has(> [data-action="cat"][aria-current="page"]) { background: var(--color-well); }
+.cat-nav > .cat-item > [data-action="cat"][aria-current="page"] { background: transparent; }
+.cat-nav > .cat-item > .cat-toggle { border-radius: var(--radius-full); }
+
+/* Rack header: centered crumb, title and pills; one ruled toolbar row. */
+.rack-stack > .breadcrumb { justify-content: center; gap: 8px; }
+.rack-stack > .breadcrumb button { min-height: 32px; }
+.rack-stack > #rack-heading,
+.rack-stack > .store-title { text-align: center; margin: 0; }
+.rack-stack > .subcats {
+  justify-content: center;
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-1);
+}
+.subcat .n, .reason-edit-tabs .subcat .n {
+  margin-left: 2px;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.subcat[aria-pressed="true"] .n { color: #C9C6BE; }
+.rack-stack > .toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border-subtle);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.rack-stack > .toolbar .count { flex: none; }
+.rack-stack > .toolbar .texty { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 var(--space-3); }
+@media (max-width: 480px) {
+  .rack-stack > .toolbar [data-action="open-filters"] { display: none; }
+}
+.rack-stack > .toolbar .sort-box { min-width: 132px; }
+.rack-stack > .chips { justify-content: center; }
+.rack-stack > .grid { margin-top: var(--space-4); }
+@media (max-width: 720px) {
+  .rack-stack > .subcats { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; }
+  .rack-stack > .toolbar { grid-template-columns: minmax(0, 1fr) auto auto; }
+}
+
+/* Style: the reason tabs sit centered with room above the list. */
+.reason-edit-tabs { justify-content: center; gap: var(--space-2); margin: var(--space-5) 0 var(--space-8); }
+.reason-edit-tabs + * { margin-top: 0; }
+
+/* Agents page: room between the connected list and the setup steps. */
+#agents-page #agents-connect-head { margin-top: var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--color-border-subtle); }
+#agents-page > [data-action="open-agents"] { margin-top: var(--space-6); }
+
+/* Piece drawer: wider, with I bought this, Save and Pass on one row. */
+#drawer { width: min(600px, 100vw); }
+.drawer-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.drawer-actions > a, .drawer-actions > button { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+.drawer-actions > .btn-primary,
+.drawer-actions > [data-action="remove-closet"] { flex-basis: 100%; }
+.drawer-info details > :not(summary) { text-align: center; }
+.drawer-info details .reason .by { justify-content: center; }
+.drawer-info summary { justify-content: center; }
+.drawer-info summary h3 { flex: 0 1 auto; text-align: center; }
+@media (max-width: 720px) {
+  #drawer { width: 100vw; }
+}
+
+/* Landing below the hero: full desktop width, everything centered. */
+#landing.home { max-width: 1280px; }
+#landing .wrap { max-width: none; width: 100%; padding: 0 var(--space-8); box-sizing: border-box; }
+#landing .works { margin: var(--space-8) 0 0; }
+#landing .sec-head { align-items: center; text-align: center; margin: 0 auto var(--space-12); max-width: 760px; }
+#landing .feat-grid { gap: var(--space-6); }
+#landing .feat-body { align-items: center; text-align: center; padding: var(--space-6) var(--space-5) var(--space-8); }
+#landing .feat-body h3 { white-space: normal; text-wrap: balance; }
+#landing .feat-body p { max-width: 34ch; margin: 0 auto; }
+#landing .steps3 { gap: var(--space-8); }
+#landing .step3 { align-items: center; text-align: center; }
+#landing .step3 p { max-width: 36ch; }
+#landing .privacy { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-6); padding: var(--space-16) var(--space-12); }
+#landing .privacy ul { align-items: center; }
+#landing .privacy li { display: inline-grid; grid-template-columns: 20px auto; justify-content: center; text-align: left; }
+#landing .faq { max-width: 760px; margin: 0 auto; text-align: left; }
+#landing .faq details p { text-align: left; max-width: none; }
+#landing .band { justify-content: space-between; text-align: left; }
+#landing .l-foot { align-items: center; }
+@media (max-width: 1100px) {
+  #landing .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  #landing .wrap { padding: 0 var(--space-4); }
+  #landing .feat-grid, #landing .steps3 { grid-template-columns: minmax(0, 1fr); }
+  #landing .privacy { padding: var(--space-8) var(--space-5); }
+  #landing .band { align-items: center; text-align: center; }
+  #landing .l-foot { flex-direction: column; }
+}

@@ -23,6 +23,7 @@ Claim here before you branch. Clear the row when the PR merges or you drop it.
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 | ----- | ---- | ------ | -- | ------------ | ---------- |
 | Lane | docs refresh | `muse/chief/handoff-status-2026-11-24` | #51 | 1:13 PM Nov 24 | |
+| Claude Code | Drop the passed overlay, rack header, landing, drawer, Style and Agents polish | `muse/ux/polish-pass-header-landing-drawer` | #112 | 1:38 PM Nov 26 | |
 | Claude Code | Faster pass and Undo toasts, drop See new picks, Remove agent on Agents, pass shows on Style at once | `muse/ux/faster-toasts-agent-remove` | #110 | 1:14 PM Nov 26 | |
 
 Branch prefixes: `muse/chief/`, `muse/ux/`, `muse/auth/`, `muse/data/`, `muse/platform/`, `muse/qa/`, `muse/growth/`. Do not push to another owner's branch.
