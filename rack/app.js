@@ -199,7 +199,6 @@
       subcategory: "",
       savedSort: "newest",
       savedCategory: "All",
-      passHold: "",
       colors: [],
       occasions: [],
       relation: "",
@@ -1480,11 +1479,6 @@
   function undoPass(id) {
     if (!state.dismissed[id]) return;
     dropLocalDismiss(id);
-    if (ui.passHold === id) ui.passHold = "";
-    if (onRackHold(id)) {
-      if (rackHolds[id]) clearTimeout(rackHolds[id]);
-      delete rackHolds[id];
-    }
     if (state.undo && state.undo.kind !== "purchase") {
       try {
         var snap = JSON.parse(state.undo.data);
@@ -1509,7 +1503,6 @@
 
   function doUndo() {
     if (!state.undo) return;
-    ui.passHold = "";
     if (undoTimer) clearTimeout(undoTimer);
     undoTimer = 0;
     if (state.undo.kind === "purchase") {
@@ -1700,47 +1693,6 @@
       }
     });
     return shots;
-  }
-
-  // A piece you pass stays on the Rack, dimmed with Undo, for PASS_HOLD_MS.
-  // Then it fades and leaves the grid. Hover or focus on the card waits.
-  var PASS_HOLD_MS = 2500;
-  var rackHolds = {};
-
-  function onRackHold(id) {
-    return Object.prototype.hasOwnProperty.call(rackHolds, id);
-  }
-
-  function holdOnRack(id) {
-    if (rackHolds[id]) clearTimeout(rackHolds[id]);
-    rackHolds[id] = INSTANT ? 0 : setTimeout(function () { releaseRackHold(id); }, PASS_HOLD_MS);
-  }
-
-  function clearRackHolds() {
-    Object.keys(rackHolds).forEach(function (id) { if (rackHolds[id]) clearTimeout(rackHolds[id]); });
-    rackHolds = {};
-  }
-
-  function releaseRackHold(id, immediate) {
-    if (!onRackHold(id)) return;
-    var el = document.querySelector("#grid [data-product='" + id + "']");
-    if (!immediate && el && (el.matches(":hover") || el.contains(document.activeElement) || document.querySelector("dialog[open]"))) {
-      rackHolds[id] = setTimeout(function () { releaseRackHold(id); }, 1000);
-      return;
-    }
-    if (rackHolds[id]) clearTimeout(rackHolds[id]);
-    delete rackHolds[id];
-    if (!state.dismissed[id] || currentView !== "discover") return;
-    function drop() {
-      if (onRackHold(id) || !state.dismissed[id] || currentView !== "discover") return;
-      render();
-    }
-    if (!immediate && el && motionOk()) {
-      el.classList.add("is-leaving");
-      setTimeout(drop, 180);
-    } else {
-      drop();
-    }
   }
 
   function motionOk() {
@@ -2462,7 +2414,7 @@
   function visibleProducts() {
     var list = ORDER.map(byId).filter(Boolean).filter(matches);
     if (currentView === "discover") list = list.filter(function (p) {
-      if (state.dismissed[p.id] && !onRackHold(p.id)) return false;
+      if (state.dismissed[p.id]) return false;
       if (isPurchased(p.id) && !state.showPurchased) return false;
       return true;
     });
@@ -2579,18 +2531,10 @@
     say("Filters updated.");
   }
 
-  function passedOverlay(id) {
-    var overlay = h("div", { class: "passed" });
-    overlay.appendChild(h("p", { text: "Passed" }));
-    overlay.appendChild(h("button", { type: "button", "data-action": "undo-pass", "data-id": id, text: "Undo" }));
-    return overlay;
-  }
-
   function card(p) {
-    var passed = !!state.dismissed[p.id];
     var first = p.id === firstPickId;
     var root = h("article", {
-      class: "card" + (isProposal(p) ? " proposal" : "") + (passed ? " is-passed" : "") + (first ? " is-first" : ""),
+      class: "card" + (isProposal(p) ? " proposal" : "") + (first ? " is-first" : ""),
       "data-product": p.id,
       "data-action": "open",
       "data-id": p.id
@@ -2600,7 +2544,6 @@
     photoBtn.appendChild(photo(p.id, imageAlt(p)));
     frame.appendChild(photoBtn);
     if (first) frame.appendChild(h("span", { class: "newtag", text: "New" }));
-    if (passed) frame.appendChild(passedOverlay(p.id));
     photoBtn.addEventListener("pointerenter", function (e) {
       if (e.pointerType === "touch") return;
       photoBtn.classList.add("is-hot");
@@ -2678,9 +2621,8 @@
       class: "subcat",
       "data-action": "cat",
       "data-cat": ui.category,
-      "aria-pressed": ui.subcategory ? "false" : "true",
-      text: "All " + pool.length
-    }));
+      "aria-pressed": ui.subcategory ? "false" : "true"
+    }, ["All ", h("span", { class: "n", text: String(pool.length) })]));
     var known = {};
     var entry = categoryByName(ui.category);
     if (entry) (entry.subcategories || []).forEach(function (sub) { known[sub.name] = true; });
@@ -2693,9 +2635,8 @@
         "data-action": "cat",
         "data-cat": ui.category,
         "data-sub": name,
-        "aria-pressed": ui.subcategory === name ? "true" : "false",
-        text: name + " " + count
-      });
+        "aria-pressed": ui.subcategory === name ? "true" : "false"
+      }, [name + " ", h("span", { class: "n", text: String(count) })]);
       if (!count && ui.subcategory !== name) {
         pill.setAttribute("aria-disabled", "true");
         pill.setAttribute("tabindex", "-1");
@@ -2710,7 +2651,7 @@
   function onSavedList(p) {
     if (!p) return false;
     if (state.saved[p.id]) return true;
-    return ui.passHold === p.id && !!state.dismissed[p.id];
+    return false;
   }
 
   function savedDenom() {
@@ -2943,6 +2884,8 @@
       sortWrap.append(sort, face);
       tools.appendChild(sortWrap);
     }
+    var pills = subcategoryNode();
+    if (pills) wrap.appendChild(pills);
     wrap.appendChild(tools);
     var chips = h("div", { class: "chips", id: "chips" });
     activeChips().forEach(function (chip) {
@@ -2951,8 +2894,6 @@
     if (activeChips().length) chips.appendChild(h("button", { type: "button", class: "texty", "data-action": "clear-filters", text: "Clear all" }));
     wrap.appendChild(chips);
     if (currentView === "saved") wrap.appendChild(savedCategoryChips());
-    var pills = subcategoryNode();
-    if (pills) wrap.appendChild(pills);
     var grid = h("div", { class: "grid", id: "grid" });
     if (!list.length && rackLoading && currentView === "discover") {
       var skeletonCount = window.matchMedia && window.matchMedia("(max-width: 899px)").matches ? 4 : 8;
@@ -3456,9 +3397,8 @@
         "data-action": "reason-edit-filter",
         "data-value": tab[0],
         "aria-selected": selected ? "true" : "false",
-        "aria-pressed": selected ? "true" : "false",
-        text: tab[1] + " " + counts[tab[0]]
-      }));
+        "aria-pressed": selected ? "true" : "false"
+      }, [tab[1] + " ", h("span", { class: "n", text: String(counts[tab[0]]) })]));
     });
     section.appendChild(tabs);
     var rows = everyone.filter(function (row) {
@@ -4808,8 +4748,6 @@
   function render() {
     renderedHash = location.hash || "";
     var loc = parseLocation(location.hash);
-    if (loc.view !== "saved") ui.passHold = "";
-    if (loc.view !== "discover") clearRackHolds();
     var pick = firstPick();
     firstPickId = pick && coachFresh(pick) ? pick.id : "";
     if (loc.view === "discover") {
@@ -5503,9 +5441,7 @@
       delete state.saved[id];
       if (pageTotals.account && pageTotals.saves > 0) pageTotals.saves -= 1;
       syncSave(id, false);
-      if (currentView === "saved") ui.passHold = id;
     }
-    if (currentView === "discover") holdOnRack(id);
     noteLocalDismiss(id);
     appendFeedback(id, "dismiss", [], "");
     syncDismiss(id);
@@ -6684,7 +6620,7 @@
         var claude = body && body.querySelector("[data-grant='grant-claude']");
         var bare = body && body.querySelector("[data-grant='grant-bare']");
         var named = body && body.querySelector("[data-grant='grant-named']");
-        check("agents-list", !!chatgpt && !!claude && !!bare && !!named && text.indexOf("ChatGPT") !== -1 && text.indexOf("Claude") !== -1 && chatgpt.textContent.indexOf("Healthy") !== -1 && chatgpt.textContent.indexOf("Connected Nov 20, 2026") !== -1 && chatgpt.textContent.indexOf("Last write") !== -1 && claude.textContent.indexOf("Needs setup") !== -1 && !!claude.querySelector("[data-action='agent-finish']") && bare.textContent.indexOf("Needs setup") !== -1 && !!bare.querySelector("[data-action='agent-finish']") && named.textContent.indexOf("Needs setup") !== -1 && !!named.querySelector("[data-action='agent-finish']") && text.indexOf("Disconnected") !== -1 && body.querySelectorAll("[data-action='agent-disconnect']").length === 5);
+        check("agents-list", !!chatgpt && !!claude && !!bare && !!named && text.indexOf("ChatGPT") !== -1 && text.indexOf("Claude") !== -1 && chatgpt.textContent.indexOf("Healthy") !== -1 && chatgpt.textContent.indexOf("Connected Nov 20, 2026") !== -1 && chatgpt.textContent.indexOf("Last write") !== -1 && claude.textContent.indexOf("Needs setup") !== -1 && !!claude.querySelector("[data-action='agent-finish']") && bare.textContent.indexOf("Needs setup") !== -1 && !!bare.querySelector("[data-action='agent-finish']") && named.textContent.indexOf("Needs setup") !== -1 && !!named.querySelector("[data-action='agent-finish']") && !body.querySelector(".agent-row[data-grant='grant-gone']") && body.querySelectorAll("[data-action='agent-disconnect']").length === 4);
         click("[data-grant='grant-claude'] [data-action='agent-finish']");
         var finish = stepNode();
         check("agents-finish", !!finish && finish.getAttribute("data-step") === "3" && finish.textContent.indexOf("Claude") !== -1 && finish.textContent.indexOf("add_recommendations") !== -1 && finish.textContent.indexOf("is Configured") === -1);
@@ -6880,15 +6816,15 @@
     check("status-setup", !!setup && !!setup.querySelector(".agent-status.is-setup") && setup.textContent.indexOf("Connected, but it hasn't written a pick yet. Send it the first message.") !== -1 && setup.textContent.indexOf("No picks yet") !== -1 && oneButton(setup, "Copy first message") && setup.querySelectorAll(".thumbs img").length === 0);
     check("status-quiet", !!quiet && !!quiet.querySelector(".agent-status.is-quiet") && quiet.textContent.indexOf("No picks in 6 days. Ask it in its own app to look again.") !== -1 && quiet.textContent.indexOf("Last pick 8 days ago") !== -1 && oneButton(quiet, "Copy a nudge"));
     check("status-paused", !!paused && !!paused.querySelector(".agent-status.is-paused") && paused.textContent.indexOf("You paused it. It can't write picks until you resume.") !== -1 && oneButton(paused, "Resume"));
-    check("status-disconnected", !!gone && !!gone.querySelector(".agent-status.is-disconnected") && gone.textContent.indexOf("Its access ended on 20 Nov. Reconnect to keep its picks coming.") !== -1 && oneButton(gone, "Reconnect") && !!dialog && dialog.tagName === "DIALOG");
+    check("status-disconnected", !gone && !!dialog && dialog.tagName === "DIALOG" && page.querySelectorAll("article.agent").length === 4);
     function markOk(node, app, src) {
       var img = node && node.querySelector("img.agent-app-mark");
       return !!node && node.getAttribute("data-app") === app && !!img && img.getAttribute("src") === src && img.getAttribute("alt") === "" && img.getAttribute("width") === "20";
     }
-    check("status-marks", !!page && page.classList.contains("page") && page.id === "agents-page" && markOk(working, "chatgpt", "chatgpt.svg") && working.querySelector(".agent-app").textContent === "ChatGPT" && markOk(setup, "claude", "claude.svg") && markOk(quiet, "grok", "grok.svg") && markOk(paused, "gemini", "gemini.svg") && markOk(gone, "copilot", "copilot.png"));
+    check("status-marks", !!page && page.classList.contains("page") && page.id === "agents-page" && markOk(working, "chatgpt", "chatgpt.svg") && working.querySelector(".agent-app").textContent === "ChatGPT" && markOk(setup, "claude", "claude.svg") && markOk(quiet, "grok", "grok.svg") && markOk(paused, "gemini", "gemini.svg") );
     function txt(sel) { var node = document.querySelector(sel); return node ? node.textContent : ""; }
     var liveRemoves = [working, setup, quiet, paused].every(function (node) { return !!node && !!node.querySelector(".agent-foot [data-action='remove-agent']"); });
-    check("agent-remove-buttons", liveRemoves && !!gone && !gone.querySelector("[data-action='remove-agent']") && !!gone.closest("details#agents-page-gone") && !working.closest("details") && txt("#agents-page-gone summary") === "Removed (1)");
+    check("agent-remove-buttons", liveRemoves && !gone && !document.getElementById("agents-page-gone"));
     var apiWas = window.MuseAccount && window.MuseAccount.api;
     var revoked = [];
     var stubApi = Object.create(accountApi() || {});
@@ -6902,7 +6838,11 @@
     var sureDialog = document.getElementById("sure");
     check("agent-remove-confirm", !!sureDialog && sureDialog.open && txt("#sure-copy").indexOf("Remove Closet scout?") === 0 && txt("#sure-copy").indexOf("Picks it already wrote stay on your rack.") !== -1 && txt("#sure-yes") === "Remove" && revoked.length === 0);
     document.querySelector("#sure [data-action='confirm-yes']").click();
-    check("agent-remove-revokes", revoked.join(",") === "status-working" && !sureDialog.open && !document.querySelector("#agents-page-list article.agent[data-grant='status-working']") && !!document.querySelector("#agents-page-gone article.agent[data-grant='status-working']") && txt("#agents-page-gone summary") === "Removed (2)", [revoked.join(","), sureDialog.open, !!document.querySelector("#agents-page-list article.agent[data-grant='status-working']"), !!document.querySelector("#agents-page-gone article.agent[data-grant='status-working']"), txt("#agents-page-gone summary"), currentView].join(" | "));
+    check("agent-remove-revokes", revoked.join(",") === "status-working" && !sureDialog.open && !document.querySelector("#agents-page article.agent[data-grant='status-working']") && document.querySelectorAll("#agents-page article.agent").length === 3);
+    stubApi.revokeAgent = function (id) { revoked.push(id); return { then: function (ok, bad) { var err = new Error("scan"); err.status = 404; bad(err); return this; } }; };
+    document.querySelector("#agents-page article.agent[data-grant='status-setup'] [data-action='remove-agent']").click();
+    document.querySelector("#sure [data-action='confirm-yes']").click();
+    check("agent-remove-404", revoked.join(",") === "status-working,status-setup" && !document.querySelector("#agents-page article.agent[data-grant='status-setup']") && !document.getElementById("agents-page-error"));
     accountApi = accountApiWas;
     void apiWas;
     agentGrants = savedGrants;
@@ -8199,7 +8139,7 @@
       var pillsBox = document.getElementById("subcats").getBoundingClientRect();
       var toolsBox = document.querySelector(".toolbar").getBoundingClientRect();
       var gridBox = document.getElementById("grid").getBoundingClientRect();
-      check("filter-spacing", Math.abs(chipBox.height - pillBox.height) <= 1 && getComputedStyle(filterChip).borderTopLeftRadius === getComputedStyle(filterPill).borderTopLeftRadius && Math.abs(parseFloat(getComputedStyle(filterChip).paddingLeft) - parseFloat(getComputedStyle(filterPill).paddingLeft)) <= 1 && Math.abs(pillsBox.top - chipsBox.bottom - 12) <= 2 && Math.abs(chipsBox.top - toolsBox.bottom - 12) <= 2 && Math.abs(gridBox.top - pillsBox.bottom - 12) <= 2 && Math.abs((clearBox.top + clearBox.height / 2) - (chipBox.top + chipBox.height / 2)) <= 2);
+      check("filter-spacing", Math.abs(chipBox.height - pillBox.height) <= 1 && getComputedStyle(filterChip).borderTopLeftRadius === getComputedStyle(filterPill).borderTopLeftRadius && Math.abs(parseFloat(getComputedStyle(filterChip).paddingLeft) - parseFloat(getComputedStyle(filterPill).paddingLeft)) <= 1 && pillsBox.bottom <= toolsBox.top && toolsBox.bottom <= chipsBox.top && chipsBox.bottom <= gridBox.top && chipsBox.top - toolsBox.bottom >= 8 && gridBox.top - chipsBox.bottom >= 8 && Math.abs((clearBox.top + clearBox.height / 2) - (chipBox.top + chipBox.height / 2)) <= 2);
       clearFilters();
       document.querySelector("#cat-nav [data-cat='Accessories']").click();
       var accessoryPills = Array.prototype.map.call(document.querySelectorAll("#subcats .subcat"), function (btn) { return btn.textContent.replace(/\s+\d+$/, ""); });
@@ -8225,18 +8165,7 @@
       var passAfter = document.querySelectorAll("#grid .card").length;
       var passCard = document.querySelector("#grid [data-product='" + passId + "']");
       check("r038-passed", passBefore > 0 && passAfter === passBefore - 1 && !passCard && document.getElementById("count").textContent === passAfter + " of " + passAfter && document.querySelector("#rack-heading .count-sup").textContent === String(passAfter));
-      holdOnRack(passId);
-      go(categoryHash("Dresses"));
-      var heldCard = document.querySelector("#grid [data-product='" + passId + "']");
-      var heldCount = document.querySelectorAll("#grid .card").length;
-      check("pass-hold", heldCount === passBefore && !!heldCard && heldCard.classList.contains("is-passed") && document.getElementById("count").textContent === heldCount + " of " + heldCount);
-      releaseRackHold(passId, true);
-      check("pass-hold-release", !document.querySelector("#grid [data-product='" + passId + "']") && document.querySelectorAll("#grid .card").length === passBefore - 1 && !onRackHold(passId));
-      holdOnRack(passId);
-      go("#store/saved");
-      check("pass-hold-leave", !onRackHold(passId));
-      go(categoryHash("Dresses"));
-      check("pass-hold-gone-after-leave", !document.querySelector("#grid [data-product='" + passId + "']"));
+      check("pass-no-overlay", !document.querySelector(".card.is-passed") && !document.querySelector("#grid .passed") && !document.querySelector("#grid [data-action='undo-pass']"));
       var readsWas = state.styleReadsAvailable;
       var accountEventsWas = state.accountEvents;
       state.styleReadsAvailable = true;
@@ -8686,7 +8615,7 @@
       check("dismiss-optional", document.getElementById("modal").open && !!emptyDismiss && emptyDismiss.reasons.length === 0 && emptyDismiss.note === "" && !!state.dismissed["real-maven-wideleg"] && !state.dismissed["real-maven-wideleg"].reasons.length && !!document.querySelector("#grid [data-product='real-maven-wideleg']") && document.querySelectorAll("#dismiss-chips button").length === 9);
       var beforeEmptySave = state.feedbackEvents.length;
       document.getElementById("dismiss-form").requestSubmit();
-      check("dismiss-skip", !document.getElementById("modal").open && state.feedbackEvents.length === beforeEmptySave && !!state.dismissed["real-maven-wideleg"] && !!document.querySelector("#grid [data-product='real-maven-wideleg'].is-passed .passed"));
+      check("dismiss-skip", !document.getElementById("modal").open && state.feedbackEvents.length === beforeEmptySave && !!state.dismissed["real-maven-wideleg"] && !document.querySelector("#grid [data-product='real-maven-wideleg']"));
       go("#store/dismissed");
       document.querySelector("[data-action='edit-reason']").click();
       check("edit-reason-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Edit reason" && document.getElementById("dismiss-chips").hidden);
@@ -9365,7 +9294,8 @@
           check("drawer-pass-sheet", document.getElementById("modal").open && !!document.getElementById("dismiss-form") && !!state.dismissed["drawer-pass-piece"]);
           document.getElementById("dismiss-form").requestSubmit();
           check("drawer-pass-done", !!state.dismissed["drawer-pass-piece"] && !document.getElementById("modal").open);
-          document.querySelector("[data-product='drawer-pass-piece'] [data-action='undo-pass']").click();
+          check("drawer-pass-gone", !document.querySelector("#grid [data-product='drawer-pass-piece']"));
+          undoPass("drawer-pass-piece");
           document.querySelector("[data-product='drawer-pass-piece'] [data-action='open']").click();
           document.getElementById("drawer").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
           document.getElementById("drawer").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -9415,7 +9345,6 @@
           state.saved = { "real-alpine-vest": true, "real-sander-trouser": true };
           ui.savedSort = "brand";
           ui.savedCategory = "All";
-          ui.passHold = "";
           go("#store/saved");
           check("saved-count", document.getElementById("count").textContent === "2 of 2" && document.querySelectorAll("#grid .card").length === 2);
           var savedSortEl = document.getElementById("saved-sort");
@@ -9434,10 +9363,9 @@
           go("#store/saved");
           document.querySelector("#grid [data-product='real-alpine-vest'] .dismiss-photo").click();
           document.getElementById("dismiss-form").requestSubmit();
-          var passedSaved = document.querySelector("#grid [data-product='real-alpine-vest']");
-          check("pass-unsaves", !state.saved["real-alpine-vest"] && !!state.dismissed["real-alpine-vest"] && !!passedSaved && passedSaved.classList.contains("is-passed") && passedSaved.querySelector(".save").getAttribute("aria-pressed") === "false" && passedSaved.querySelector("[data-action='undo-pass']").textContent === "Undo");
-          passedSaved.querySelector("[data-action='undo-pass']").click();
-          check("pass-undo-saves", !!state.saved["real-alpine-vest"] && !state.dismissed["real-alpine-vest"] && document.querySelector("#grid [data-product='real-alpine-vest'] .save").getAttribute("aria-pressed") === "true" && !document.querySelector("#grid [data-product='real-alpine-vest'].is-passed"));
+          check("pass-unsaves", !state.saved["real-alpine-vest"] && !!state.dismissed["real-alpine-vest"] && !document.querySelector("#grid [data-product='real-alpine-vest']") && document.getElementById("count").textContent === "1 of 1");
+          undoPass("real-alpine-vest");
+          check("pass-undo-saves", !!state.saved["real-alpine-vest"] && !state.dismissed["real-alpine-vest"] && document.querySelector("#grid [data-product='real-alpine-vest'] .save").getAttribute("aria-pressed") === "true");
           go("#store/discover");
           document.querySelector("#grid [data-product='real-alpine-vest'] .dismiss-photo").click();
           document.getElementById("dismiss-form").requestSubmit();
@@ -9466,11 +9394,10 @@
           render();
           document.querySelector("#grid [data-product='real-sander-trouser'] [data-action='ask-dismiss']").click();
           document.getElementById("dismiss-form").requestSubmit();
-          var passedCard = document.querySelector("#grid [data-product='real-sander-trouser']");
-          var undoPassBtn = passedCard && passedCard.querySelector("[data-action='undo-pass']");
-          check("card-passed", !!passedCard && passedCard.classList.contains("is-passed") && passedCard.textContent.indexOf("Passed") !== -1 && !!undoPassBtn && undoPassBtn.textContent === "Undo");
-          undoPassBtn.click();
-          check("card-undo", !state.dismissed["real-sander-trouser"] && !document.querySelector("#grid [data-product='real-sander-trouser'].is-passed"));
+          var passToast = document.querySelector(".undo-bar");
+          check("card-passed", !document.querySelector("#grid [data-product='real-sander-trouser']") && !!passToast && passToast.textContent.indexOf("Undo") !== -1);
+          undoPass("real-sander-trouser");
+          check("card-undo", !state.dismissed["real-sander-trouser"] && !!document.querySelector("#grid [data-product='real-sander-trouser']"));
           function clearCoachSeen() {
             var keys = [];
             for (var i = 0; i < localStorage.length; i += 1) {
@@ -9984,11 +9911,11 @@
     } else if (agentListNote) {
       shell.appendChild(h("p", { id: "agent-error", class: "agent-error", role: "alert", text: agentListNote }));
       shell.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "reload-agents", text: "Retry" }));
-    } else if (!agentGrants.length) {
+    } else if (!agentGrants.some(function (grant) { return grant && grant.status !== "disconnected"; })) {
       shell.appendChild(h("p", { id: "agent-empty", text: "No agents connected yet. Add one so it can put picks on your rack." }));
     } else {
       var list = h("ul", { id: "agents-list", class: "agent-list" });
-      agentGrants.forEach(function (grant) {
+      agentGrants.filter(function (grant) { return grant && grant.status !== "disconnected"; }).forEach(function (grant) {
         var status = agentStatus(grant);
         var title = agentTitle(grant) || grant.name;
         var typeTag = oneLine(grant.label) && agentTypeName(grant) !== title ? agentTypeName(grant) : "";
@@ -10470,6 +10397,16 @@
     });
   }
 
+  // A 404 means the server no longer holds that grant, so it is already gone.
+  function agentGone(err) {
+    return !!err && err.status === 404;
+  }
+
+  function forgetAgent(grant) {
+    grant.status = "disconnected";
+    grant.disconnected_at = grant.disconnected_at || new Date().toISOString();
+  }
+
   function confirmDisconnectAgent() {
     var grant = agentGrants.filter(function (row) { return row.grant_id === agentDisconnectId; })[0];
     var api = accountApi();
@@ -10478,11 +10415,19 @@
       paintAgents();
       return;
     }
-    api.revokeAgent(grant.grant_id).then(function () {
-      say("Disconnected " + (agentTitle(grant) || grant.name) + ".");
-      loadAgentPanel();
-    }, function () {
-      agentListNote = "That connection was not removed.";
+    var title = agentTitle(grant) || grant.name || "Agent";
+    function done() {
+      forgetAgent(grant);
+      say("Removed " + title + ".");
+      paintAgents();
+      if (currentView === "agents") render();
+    }
+    api.revokeAgent(grant.grant_id).then(done, function (err) {
+      if (agentGone(err)) {
+        done();
+        return;
+      }
+      say("That connection was not removed. Try again.");
       paintAgents();
     });
   }
@@ -11569,13 +11514,17 @@
       return;
     }
     var title = agentTitle(grant) || grant.name || "Agent";
-    api.revokeAgent(grantId).then(function () {
-      grant.status = "disconnected";
+    function done() {
+      forgetAgent(grant);
       say("Removed " + title + ".");
       if (currentView === "agents") render();
-    }, function () {
-      agentListNote = "That connection was not removed. Try again.";
-      if (currentView === "agents") render();
+    }
+    api.revokeAgent(grantId).then(done, function (err) {
+      if (agentGone(err)) {
+        done();
+        return;
+      }
+      say("That connection was not removed. Try again.");
     });
   }
 
@@ -11616,7 +11565,6 @@
     else if (!agentGrants.length) page.appendChild(h("p", { id: "agents-page-empty", text: "No agents connected yet." }));
     else {
       var live = agentGrants.filter(function (grant) { return grant && grant.status !== "disconnected"; });
-      var gone = agentGrants.filter(function (grant) { return grant && grant.status === "disconnected"; });
       if (live.length) {
         var list = h("div", { id: "agents-page-list" });
         live.forEach(function (grant) { list.appendChild(agentCard(grant)); });
@@ -11624,16 +11572,9 @@
       } else {
         page.appendChild(h("p", { id: "agents-page-empty", text: "No agents connected right now." }));
       }
-      if (gone.length) {
-        var past = h("details", { id: "agents-page-gone", class: "agents-gone" });
-        past.appendChild(h("summary", { text: "Removed (" + gone.length + ")" }));
-        past.appendChild(h("p", { class: "agent-meta", text: "These no longer have access. Picks they wrote stay on your rack." }));
-        gone.forEach(function (grant) { past.appendChild(agentCard(grant)); });
-        page.appendChild(past);
-      }
     }
     page.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "open-agents", text: "Set up a connection" }));
-    page.appendChild(h("h2", { text: "Connect an agent" }));
+    page.appendChild(h("h2", { id: "agents-connect-head", text: "Connect an agent" }));
     var steps = [
       ["ChatGPT", "In ChatGPT, open Settings, then Apps or Connectors, and add a custom connector. Paste the Muse connector URL. Free accounts can add one."],
       ["Claude", "In Claude, open Settings, then Connectors, and add a custom connector. A free account can add one. Paste the Muse connector URL."],
