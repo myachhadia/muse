@@ -22,6 +22,7 @@ Claim here before you branch. Clear the row when the PR merges or you drop it.
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 | ----- | ---- | ------ | -- | ------------ | ---------- |
 | Lane | docs refresh | `muse/chief/handoff-status-2026-11-24` | #51 | 1:13 PM Nov 24 | |
+| Claude Code | Passed card leaves the Rack, round avatar photo, agent sign-off on reasons, landing marks and flat hero | `muse/ux/pass-avatar-reason-landing` | | 2:45 PM Nov 26 | |
 
 Branch prefixes: `muse/chief/`, `muse/ux/`, `muse/auth/`, `muse/data/`, `muse/platform/`, `muse/qa/`, `muse/growth/`. Do not push to another owner's branch.
 

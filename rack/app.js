@@ -1484,6 +1484,10 @@
   function undoPass(id) {
     if (!state.dismissed[id]) return;
     if (ui.passHold === id) ui.passHold = "";
+    if (onRackHold(id)) {
+      if (rackHolds[id]) clearTimeout(rackHolds[id]);
+      delete rackHolds[id];
+    }
     if (state.undo && state.undo.kind !== "purchase") {
       try {
         var snap = JSON.parse(state.undo.data);
@@ -1699,6 +1703,47 @@
       }
     });
     return shots;
+  }
+
+  // A piece you pass stays on the Rack, dimmed with Undo, for PASS_HOLD_MS.
+  // Then it fades and leaves the grid. Hover or focus on the card waits.
+  var PASS_HOLD_MS = 5000;
+  var rackHolds = {};
+
+  function onRackHold(id) {
+    return Object.prototype.hasOwnProperty.call(rackHolds, id);
+  }
+
+  function holdOnRack(id) {
+    if (rackHolds[id]) clearTimeout(rackHolds[id]);
+    rackHolds[id] = INSTANT ? 0 : setTimeout(function () { releaseRackHold(id); }, PASS_HOLD_MS);
+  }
+
+  function clearRackHolds() {
+    Object.keys(rackHolds).forEach(function (id) { if (rackHolds[id]) clearTimeout(rackHolds[id]); });
+    rackHolds = {};
+  }
+
+  function releaseRackHold(id, immediate) {
+    if (!onRackHold(id)) return;
+    var el = document.querySelector("#grid [data-product='" + id + "']");
+    if (!immediate && el && (el.matches(":hover") || el.contains(document.activeElement) || document.querySelector("dialog[open]"))) {
+      rackHolds[id] = setTimeout(function () { releaseRackHold(id); }, 2000);
+      return;
+    }
+    if (rackHolds[id]) clearTimeout(rackHolds[id]);
+    delete rackHolds[id];
+    if (!state.dismissed[id] || currentView !== "discover") return;
+    function drop() {
+      if (onRackHold(id) || !state.dismissed[id] || currentView !== "discover") return;
+      render();
+    }
+    if (!immediate && el && motionOk()) {
+      el.classList.add("is-leaving");
+      setTimeout(drop, 180);
+    } else {
+      drop();
+    }
   }
 
   function motionOk() {
@@ -2420,6 +2465,7 @@
   function visibleProducts() {
     var list = ORDER.map(byId).filter(Boolean).filter(matches);
     if (currentView === "discover") list = list.filter(function (p) {
+      if (state.dismissed[p.id] && !onRackHold(p.id)) return false;
       if (isPurchased(p.id) && !state.showPurchased) return false;
       return true;
     });
@@ -4766,6 +4812,7 @@
     renderedHash = location.hash || "";
     var loc = parseLocation(location.hash);
     if (loc.view !== "saved") ui.passHold = "";
+    if (loc.view !== "discover") clearRackHolds();
     var pick = firstPick();
     firstPickId = pick && coachFresh(pick) ? pick.id : "";
     if (loc.view === "discover") {
@@ -5435,6 +5482,7 @@
       syncSave(id, false);
       if (currentView === "saved") ui.passHold = id;
     }
+    if (currentView === "discover") holdOnRack(id);
     appendFeedback(id, "dismiss", [], "");
     syncDismiss(id);
     if (firstPick() && firstPick().id === id) markCoachSeen(id);
@@ -7188,6 +7236,9 @@
       profileSession.avatarUrl = "https://cdn.example/ada.jpg";
       render();
       check("avatar-photo", document.querySelector("button.account-nav img").getAttribute("src") === "https://cdn.example/ada.jpg" && document.querySelector("#profile .profile-orb img").getAttribute("src") === "https://cdn.example/ada.jpg" && document.querySelector("button.account-nav").textContent.trim() === "" && document.querySelector("#profile .profile-orb").textContent.trim() === "");
+      var navBox = document.querySelector("button.account-nav").getBoundingClientRect();
+      var navImgBox = document.querySelector("button.account-nav img").getBoundingClientRect();
+      check("avatar-photo-round", Math.round(navBox.width) === Math.round(navBox.height) && Math.round(navImgBox.width) === Math.round(navBox.width) && Math.round(navImgBox.height) === Math.round(navBox.height), Math.round(navImgBox.width) + "x" + Math.round(navImgBox.height));
       profileSession.avatarUrl = "http://cdn.example/ada.jpg";
       render();
       check("avatar-photo-https", !document.querySelector("button.account-nav img") && !document.querySelector("#profile .profile-orb img"));
@@ -8136,7 +8187,19 @@
       go(categoryHash("Dresses"));
       var passAfter = document.querySelectorAll("#grid .card").length;
       var passCard = document.querySelector("#grid [data-product='" + passId + "']");
-      check("r038-passed", passBefore > 0 && passAfter === passBefore && !!passCard && passCard.classList.contains("is-passed") && document.getElementById("count").textContent === passAfter + " of " + passAfter && document.querySelector("#rack-heading .count-sup").textContent === String(passAfter));
+      check("r038-passed", passBefore > 0 && passAfter === passBefore - 1 && !passCard && document.getElementById("count").textContent === passAfter + " of " + passAfter && document.querySelector("#rack-heading .count-sup").textContent === String(passAfter));
+      holdOnRack(passId);
+      go(categoryHash("Dresses"));
+      var heldCard = document.querySelector("#grid [data-product='" + passId + "']");
+      var heldCount = document.querySelectorAll("#grid .card").length;
+      check("pass-hold", heldCount === passBefore && !!heldCard && heldCard.classList.contains("is-passed") && document.getElementById("count").textContent === heldCount + " of " + heldCount);
+      releaseRackHold(passId, true);
+      check("pass-hold-release", !document.querySelector("#grid [data-product='" + passId + "']") && document.querySelectorAll("#grid .card").length === passBefore - 1 && !onRackHold(passId));
+      holdOnRack(passId);
+      go("#store/saved");
+      check("pass-hold-leave", !onRackHold(passId));
+      go(categoryHash("Dresses"));
+      check("pass-hold-gone-after-leave", !document.querySelector("#grid [data-product='" + passId + "']"));
       state.dismissed = passDismissedWas;
       clearFilters();
       var countBefore = document.getElementById("count").textContent;
@@ -9239,6 +9302,14 @@
           var byline = document.querySelector("#drawer .reason .by");
           check("drawer-pass", !!passBtn && passBtn.textContent.indexOf("Pass") !== -1 && document.getElementById("drawer").open);
           check("drawer-picked-by", !!picked && picked.textContent === "Picked by Closet scout on Claude");
+          check("drawer-reason-mark", !!byline && !!byline.querySelector(".orb.has-mark img[src='claude.svg']") && byline.textContent.indexOf("\u2014 Closet scout") === 0);
+          var oldPick = { id: "pre-agent", name: "Gold hoop", source: "bot", relationship: "bot_recommendation", why_muse_picked: "A simple everyday hoop.", added_at: "2026-11-22T12:00:00.000Z", product_url: "https://shop.example/hoop", source_name: "Reformation" };
+          var grantsWas = agentGrants.slice();
+          check("reason-only-agent", reasonAttribution(oldPick) === "Closet scout on Claude \u00b7 22 Nov");
+          agentGrants.push({ client_id: "https://chatgpt.example/other", label: "Weekend", agent_type: "ChatGPT", name: "ChatGPT", status: "healthy" });
+          check("reason-many-agents", reasonAttribution(oldPick) === "Your agent \u00b7 22 Nov");
+          agentGrants.length = 0;
+          grantsWas.forEach(function (g) { agentGrants.push(g); });
           check("drawer-reason", !!quote && quote.textContent.indexOf("The slip is simple") !== -1 && !!byline && byline.textContent.indexOf("Closet scout on Claude") !== -1 && byline.textContent.indexOf("23 Nov") !== -1 && !!document.querySelector("#drawer .purchased-badge") === false);
           passBtn.click();
           check("drawer-pass-sheet", document.getElementById("modal").open && !!document.getElementById("dismiss-form") && !!state.dismissed["drawer-pass-piece"]);
@@ -9323,7 +9394,8 @@
           go("#store/saved");
           check("pass-leaves-saved", !state.saved["real-alpine-vest"] && !document.querySelector("#grid [data-product='real-alpine-vest']"));
           go("#store/discover");
-          document.querySelector("#grid [data-product='real-alpine-vest'] [data-action='undo-pass']").click();
+          check("pass-from-saved-off-rack", !document.querySelector("#grid [data-product='real-alpine-vest']"));
+          undoPass("real-alpine-vest");
           state.saved = savedWas;
           ui.savedSort = sortWas;
           ui.savedCategory = catWas;
@@ -9632,10 +9704,25 @@
     return fallback;
   }
 
+  // Picks written before agents were recorded per item carry no agent id.
+  // When the account has only ever had one agent, that agent wrote them.
+  function onlyAgentGrant() {
+    var clients = {};
+    var only = null;
+    agentGrants.forEach(function (grant) {
+      var client = oneLine(grant && grant.client_id);
+      if (!client) return;
+      if (!clients[client]) only = grant;
+      clients[client] = true;
+    });
+    return Object.keys(clients).length === 1 ? grantForClient(oneLine(only.client_id)) : null;
+  }
+
   function pickedByParts(p) {
     if (!p || p.relationship === "user_added" || p.source === "user") return null;
     var grant = grantForClient(p.agent_client_id);
     var name = oneLine(p.agent_name);
+    if (!grant && !name && !oneLine(p.agent_client_id)) grant = onlyAgentGrant();
     var app = "";
     if (grant) {
       name = oneLine(grant.label) || name || oneLine(grant.name);
@@ -9667,6 +9754,7 @@
     var who = "";
     if (parts && parts.name && parts.app) who = parts.name + " on " + parts.app;
     else if (parts) who = parts.name || parts.app;
+    if (!who && p && p.why_muse_picked && p.source !== "user" && p.relationship !== "user_added") who = "Your agent";
     var day = reasonWhen(p);
     if (who && day) return who + " · " + day;
     return who || day;
@@ -9679,8 +9767,15 @@
     var byText = reasonAttribution(p);
     if (byText) {
       var by = h("div", { class: "by" });
-      by.appendChild(h("span", { class: "orb", "aria-hidden": "true" }));
-      by.appendChild(h("span", { class: "small", text: byText }));
+      var orb = h("span", { class: "orb", "aria-hidden": "true" });
+      var grant = grantForClient(p.agent_client_id) || (!oneLine(p.agent_client_id) && !oneLine(p.agent_name) ? onlyAgentGrant() : null);
+      var mark = AGENT_APPS_MARKS[agentAppKey(grant || { name: p.agent_name || "" })];
+      if (mark) {
+        orb.classList.add("has-mark");
+        orb.appendChild(h("img", { src: mark.src, alt: "", width: "14", height: "14" }));
+      }
+      by.appendChild(orb);
+      by.appendChild(h("span", { class: "small", text: "\u2014 " + byText }));
       block.appendChild(by);
     }
     return block;
