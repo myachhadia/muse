@@ -1407,7 +1407,9 @@
       data: JSON.stringify({
         saved: state.saved,
         dismissed: state.dismissed,
-        bag: state.bag
+        bag: state.bag,
+        feedbackEvents: state.feedbackEvents,
+        historyHidden: state.historyHidden
       })
     };
     armUndo();
@@ -1525,6 +1527,8 @@
     state.saved = data.saved;
     state.dismissed = data.dismissed;
     state.bag = data.bag;
+    if (data.feedbackEvents) state.feedbackEvents = data.feedbackEvents;
+    if (data.historyHidden) state.historyHidden = data.historyHidden;
     state.undo = null;
     state.quoteNonce += 1;
     state.liveQuote = null;
@@ -3030,20 +3034,21 @@
   }
 
   function styleThumb(piece) {
+    var slot = h("span", { class: "style-thumb", "aria-hidden": "true" });
     var url = styleImageUrl(piece);
-    if (!url) return null;
+    if (!url) return slot;
     var img = document.createElement("img");
     img.className = "style-thumb";
     img.alt = "";
     img.loading = "lazy";
     img.referrerPolicy = "no-referrer";
-    img.width = 48;
-    img.height = 48;
+    img.width = 56;
+    img.height = 72;
     img.addEventListener("error", function () {
       if (!img.isConnected) return;
       if (!ui.deadPhotos) ui.deadPhotos = {};
       ui.deadPhotos[url] = true;
-      img.remove();
+      if (img.parentNode) img.replaceWith(slot);
     });
     img.src = url;
     return img;
@@ -3067,13 +3072,13 @@
     return tile;
   }
 
-  function styleLink(parent, title, url) {
-    if (url && safeStoreUrl(url)) {
-      parent.appendChild(h("a", {
+  function styleLink(parent, title, id) {
+    if (id) {
+      parent.appendChild(h("button", {
+        type: "button",
         class: "style-title",
-        href: url,
-        target: "_blank",
-        rel: "noopener noreferrer",
+        "data-action": "open",
+        "data-id": id,
         text: title
       }));
       return;
@@ -3120,7 +3125,7 @@
         id: id,
         eventId: feedbackKey(dismissEvent),
         deleteKey: id,
-        kind: "Dismissed",
+        kind: "Passed",
         title: piece && piece.name ? piece.name : "Piece",
         url: piece && piece.product_url ? piece.product_url : "",
         reason: dismissSummary(state.dismissed[id]),
@@ -3207,14 +3212,6 @@
   function styleDeleteControl(key) {
     var side = h("div", { class: "style-row-side" });
     if (!key) return side;
-    if (ui.deleteConfirm === key) {
-      var confirm = h("p", { class: "style-confirm" });
-      confirm.appendChild(document.createTextNode("Delete this?"));
-      confirm.appendChild(h("button", { type: "button", class: "texty", "data-action": "confirm-delete-feedback", "data-id": key, text: "Yes" }));
-      confirm.appendChild(h("button", { type: "button", class: "texty", "data-action": "cancel-delete-feedback", text: "Cancel" }));
-      side.appendChild(confirm);
-      return side;
-    }
     var trash = h("button", {
       type: "button",
       class: "style-delete",
@@ -3248,6 +3245,7 @@
   function confirmDeleteFeedback(key) {
     ui.deleteConfirm = "";
     if (!key) return;
+    remember("Reason deleted.");
     if (!state.historyHidden) state.historyHidden = {};
     if (state.dismissed && state.dismissed[key]) {
       state.historyHidden[key] = true;
@@ -3319,7 +3317,7 @@
       return {
         key: feedbackKey(ev) || (ev.action + ":" + productId),
         id: productId,
-        kind: ev.action === "dismiss" ? "Dismissed" : "Saved",
+        kind: ev.action === "dismiss" ? "Passed" : "Saved",
         brand: (piece && (piece.brand || piece.source_name)) || snap.brand || "",
         name: (piece && piece.name) || snap.name || "Piece",
         reason: reasonEditText(ev),
@@ -3335,13 +3333,20 @@
     var line = h("div", { class: "style-row" });
     if (row.kind === "Context") line.appendChild(styleContextMark());
     else {
-      var thumb = styleThumb(byId(row.id));
-      if (thumb) line.appendChild(thumb);
+      var thumbBtn = h("button", {
+        type: "button",
+        class: "rthumb",
+        "data-action": "open",
+        "data-id": row.id || "",
+        "aria-label": "View " + (row.title || "piece")
+      });
+      thumbBtn.appendChild(styleThumb(byId(row.id)));
+      line.appendChild(thumbBtn);
     }
     var copy = h("div", { class: "style-row-copy" });
     copy.appendChild(h("p", { class: "style-kind", text: row.kind }));
-    styleLink(copy, row.title, row.url);
-    copy.appendChild(h("p", { class: "style-reason", text: row.reason }));
+    styleLink(copy, row.title, row.id);
+    copy.appendChild(h("p", { class: "style-reason", text: row.reason || "Add a reason" }));
     if (row.at) copy.appendChild(h("p", { class: "meta", text: purchaseDateLabel(row.at) }));
     copy.appendChild(h("button", {
       type: "button",
@@ -3350,7 +3355,7 @@
       "data-id": row.eventId || row.id,
       "data-kind": row.kind,
       "data-product": row.id || "",
-      text: "Edit reason"
+      text: row.reason ? "Edit reason" : "Add a reason"
     }));
     line.appendChild(copy);
     line.appendChild(styleDeleteControl(row.deleteKey));
@@ -3367,10 +3372,11 @@
     var counts = {
       all: everyone.length,
       save: everyone.filter(function (row) { return row.kind === "Saved"; }).length,
-      dismiss: everyone.filter(function (row) { return row.kind === "Dismissed"; }).length
+      passed: everyone.filter(function (row) { return row.kind === "Passed"; }).length,
+      bought: everyone.filter(function (row) { return row.kind === "Bought"; }).length
     };
     var tabs = h("div", { class: "reason-edit-tabs", role: "tablist", "aria-label": "Which reasons" });
-    [["all", "All"], ["save", "Saved"], ["dismiss", "Dismissed"]].forEach(function (tab) {
+    [["all", "All"], ["save", "Saved"], ["passed", "Passed"], ["bought", "Bought"]].forEach(function (tab) {
       var selected = ui.reasonEditFilter === tab[0];
       tabs.appendChild(h("button", {
         type: "button",
@@ -3386,7 +3392,8 @@
     section.appendChild(tabs);
     var rows = everyone.filter(function (row) {
       if (ui.reasonEditFilter === "save") return row.kind === "Saved";
-      if (ui.reasonEditFilter === "dismiss") return row.kind === "Dismissed";
+      if (ui.reasonEditFilter === "passed" || ui.reasonEditFilter === "dismiss") return row.kind === "Passed";
+      if (ui.reasonEditFilter === "bought") return row.kind === "Bought";
       return true;
     });
     if (!everyone.length) {
@@ -3416,7 +3423,6 @@
   function styleView() {
     var wrap = h("div", { id: "style" });
     wrap.appendChild(h("h1", { id: "style-heading", class: "store-title", text: styleHeading() }));
-    if (signedIn() && !shownFirstName()) wrap.appendChild(styleNameForm());
     var summary = String(state.styleSummary || "").trim();
     wrap.appendChild(h("p", {
       id: "style-summary",
@@ -3429,7 +3435,6 @@
       class: "style-callout",
       text: styleCaption()
     }));
-    notes.appendChild(ownWordsForm());
     wrap.appendChild(notes);
     wrap.appendChild(reasonEditSection(styleRows()));
     var learned = styleLearned();
@@ -3451,7 +3456,7 @@
         if (row && (row.event_id === eventId || row.id === eventId)) ev = row;
       });
       if (!ev) return;
-      var kind = ev.action === "context" ? "Context" : (ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Dismissed" : "Saved"));
+      var kind = ev.action === "context" ? "Context" : (ev.type === "purchase" ? "Bought" : (ev.action === "dismiss" ? "Passed" : "Saved"));
       var title = ev.action === "context" ? "Context" : (ev.title || (ev.product_snapshot && ev.product_snapshot.name) || "Piece");
       var reasonBits = (ev.reasons || []).slice();
       if (ev.note) reasonBits.push(ev.note);
@@ -3459,21 +3464,6 @@
     });
     details.appendChild(picked);
     return details;
-  }
-
-  function styleNameForm() {
-    var form = h("form", { id: "style-name-form", class: "style-context" });
-    form.appendChild(h("label", { for: "style-name", text: "What should Muse call you?" }));
-    var row = h("div", { class: "style-context-row" });
-    row.appendChild(h("input", { id: "style-name", type: "text", maxlength: "40", autocomplete: "given-name" }));
-    row.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
-    form.appendChild(row);
-    form.appendChild(h("p", { id: "style-name-error", class: "meta", text: "" }));
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      saveStyleName(document.getElementById("style-name").value);
-    });
-    return form;
   }
 
   var setupStep = 0;
@@ -3699,42 +3689,6 @@
     page.appendChild(h("h1", { text: "Profile" }));
     page.appendChild(h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Edit preferences" }));
     return page;
-  }
-
-  function ownWordsForm() {
-    var form = h("form", { id: "own-words-form", class: "style-context" });
-    form.appendChild(h("label", { for: "own-words", text: "In your words" }));
-    form.appendChild(h("button", { type: "button", class: "texty", "data-action": "redo-setup", text: "Edit preferences" }));
-    var row = h("div", { class: "style-context-row" });
-    row.appendChild(h("input", { id: "own-words", type: "text", maxlength: "280", value: state.ownWords || "" }));
-    row.appendChild(h("button", { type: "submit", class: "btn-primary", text: "Save" }));
-    form.appendChild(row);
-    form.addEventListener("submit", function (event) {
-      event.preventDefault();
-      saveOwnWords(document.getElementById("own-words").value);
-    });
-    return form;
-  }
-
-  function saveStyleName(raw) {
-    var name = window.MuseAccount && window.MuseAccount.cleanFirstName ? window.MuseAccount.cleanFirstName(raw) : "";
-    var error = document.getElementById("style-name-error");
-    if (!name) {
-      if (error) error.textContent = "Use a first name, up to 40 characters, with no HTML.";
-      return;
-    }
-    var api = accountApi();
-    if (!api || !api.updateFirstName) {
-      if (error) error.textContent = "Sign in to save your name.";
-      return;
-    }
-    personName = name;
-    render();
-    api.updateFirstName(name).catch(function () {
-      personName = "";
-      render();
-      say("That name did not save.");
-    });
   }
 
   function saveOwnWords(raw) {
@@ -4916,13 +4870,36 @@
       }));
     }
     actions.append(
-      h("button", { type: "button", class: "texty", "data-action": "save", "data-id": p.id, "aria-pressed": state.saved[p.id] ? "true" : "false", text: state.saved[p.id] ? "Saved" : "Save" }),
-      h("button", { type: "button", class: "btn-secondary", "data-action": "ask-dismiss", "data-id": p.id }, [icon("close"), "Pass"])
+      h("button", { type: "button", class: "texty", "data-action": "save", "data-id": p.id, "aria-pressed": state.saved[p.id] ? "true" : "false", text: state.saved[p.id] ? "Saved" : "Save" })
     );
+    if (state.dismissed[p.id]) {
+      actions.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "undo-pass", "data-id": p.id, text: "Undo pass" }));
+    } else {
+      actions.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "ask-dismiss", "data-id": p.id }, [icon("close"), "Pass"]));
+    }
     if (inCloset(p.id)) {
       actions.appendChild(h("button", { type: "button", class: "texty", "data-action": "remove-closet", "data-id": p.id, text: "Remove from closet" }));
     }
     info.appendChild(actions);
+    var yourReason = null;
+    styleRows().forEach(function (row) {
+      if (row.id === p.id && (row.reason || row.eventId)) yourReason = row;
+    });
+    if (yourReason) {
+      var yours = h("div", { class: "reason", id: "your-reason" });
+      yours.appendChild(h("span", { class: "kicker", text: "Your reason" }));
+      yours.appendChild(h("p", { text: yourReason.reason || "Add a reason" }));
+      yours.appendChild(h("button", {
+        type: "button",
+        class: "texty",
+        "data-action": "edit-reason",
+        "data-id": yourReason.eventId || yourReason.id,
+        "data-kind": yourReason.kind,
+        "data-product": p.id,
+        text: yourReason.reason ? "Edit reason" : "Add a reason"
+      }));
+      info.appendChild(yours);
+    }
     if (isPurchased(p.id)) info.appendChild(purchaseBecause(p));
 
     var whyKids = [];
@@ -5121,7 +5098,7 @@
       if (Array.isArray(ev.reason_chips)) ev.reason_chips = [];
     });
     var previousDismiss = null;
-    if (kind === "Dismissed" && productId && state.dismissed && state.dismissed[productId]) {
+    if ((kind === "Passed" || kind === "Dismissed") && productId && state.dismissed && state.dismissed[productId]) {
       previousDismiss = {
         reasons: (state.dismissed[productId].reasons || []).slice(),
         note: state.dismissed[productId].note || ""
@@ -5146,6 +5123,15 @@
       render();
       say("That reason stayed as it was. The account did not take the edit.");
     });
+  }
+
+  function reasonEditChrome(on) {
+    var dialog = document.getElementById("modal");
+    if (dialog) dialog.classList.toggle("reason-edit", !!on);
+    var skipBtn = document.querySelector("#modal [data-action='skip-feedback']");
+    if (!skipBtn) return;
+    skipBtn.classList.toggle("btn-secondary", !!on);
+    skipBtn.classList.toggle("texty", !on);
   }
 
   function parkFeedbackHint(underNote) {
@@ -5179,22 +5165,23 @@
     var noteField = document.getElementById("dismiss-note");
     noteField.rows = 1;
     noteField.classList.remove("is-multiline");
-    parkFeedbackHint(false);
+    parkFeedbackHint(true);
+    noteField.setAttribute("aria-describedby", "dismiss-hint");
     var hint = document.getElementById("dismiss-hint");
-    if (hint) hint.textContent = "1 to 500 characters.";
-    noteField.removeAttribute("aria-describedby");
+    if (hint) hint.textContent = "Up to 140 characters.";
     var chips = document.getElementById("dismiss-chips");
     chips.hidden = true;
     chips.replaceChildren();
     var sizeRow = document.getElementById("purchase-size-row");
     if (sizeRow) sizeRow.hidden = true;
     var note = document.getElementById("dismiss-note");
-    note.maxLength = 500;
+    note.maxLength = 140;
     note.value = shown;
     var saveBtn = document.getElementById("dismiss-save");
     if (saveBtn) saveBtn.textContent = "Save";
     var skipBtn = document.querySelector("#modal [data-action='skip-feedback']");
     if (skipBtn) skipBtn.textContent = "Cancel";
+    reasonEditChrome(true);
     var dialog = document.getElementById("modal");
     if (!dialog.open) dialog.showModal();
     note.focus();
@@ -5250,7 +5237,7 @@
         if (Array.isArray(ev.reason_chips)) ev.reason_chips = [];
         ev.agent_read_at = null;
       });
-      if (kind === "Dismissed" && productId && state.dismissed && state.dismissed[productId]) {
+      if ((kind === "Passed" || kind === "Dismissed") && productId && state.dismissed && state.dismissed[productId]) {
         state.dismissed[productId].note = text;
         state.dismissed[productId].reasons = [];
       }
@@ -5298,7 +5285,8 @@
     var piece = byId(id);
     if (!piece) return;
     var noteField = document.getElementById("dismiss-note");
-    if (noteField) noteField.maxLength = 160;
+    var passOrBuy = mode === "note" || mode === "purchase" || mode === "mark" || mode === "edit-purchase";
+    if (noteField) noteField.maxLength = passOrBuy ? 140 : 160;
     ui.dismissId = id;
     ui.feedbackMode = mode;
     ui.modalOpener = opener || null;
@@ -5315,7 +5303,7 @@
     else if (mode === "save") title.textContent = "What do you like about it?";
     else title.textContent = mode === "edit" ? "Edit reason" : "Why not?";
     document.getElementById("dismiss-name").textContent = piece.name;
-    if (buying) label.textContent = "Anything else? (fit, size, how you'll wear it)";
+    if (buying || mode === "note") label.textContent = "Or say it in your own words";
     else if (mode === "save") label.textContent = "What do you like about it?";
     else label.textContent = "Why not?";
     if (hint) {
@@ -5368,6 +5356,7 @@
     var dialog = document.getElementById("modal");
     var skipBtn = document.querySelector("#modal [data-action='skip-feedback']");
     if (skipBtn) skipBtn.textContent = "Skip";
+    reasonEditChrome(false);
     note.rows = 1;
     note.classList.remove("is-multiline");
     note.removeAttribute("aria-describedby");
@@ -5407,7 +5396,7 @@
     var piece = byId(id);
     if (!piece) return;
     var wasSaved = !!state.saved[id];
-    remember("Dismissed " + piece.name);
+    remember("Passed on " + piece.name + ".");
     var row = { reasons: [], note: "" };
     if (wasSaved) row.wasSaved = true;
     state.dismissed[id] = row;
@@ -5420,7 +5409,7 @@
     appendFeedback(id, "dismiss", [], "");
     syncDismiss(id);
     if (firstPick() && firstPick().id === id) markCoachSeen(id);
-    say("Dismissed " + piece.name + ".");
+    say("Passed on " + piece.name + ".");
   }
 
   function openMark(id, opener) {
@@ -5556,6 +5545,8 @@
 
   function removeFromCloset(productId) {
     if (!inCloset(productId)) return;
+    var goneName = byId(productId) && byId(productId).name ? byId(productId).name : "Piece";
+    remember(goneName + " removed from your closet.");
     appendClosetRemove(productId);
     syncClosetRemove(productId);
     var gone = byId(productId);
@@ -5724,7 +5715,7 @@
       var savedPiece = byId(id);
       if (!savedPiece) return;
       if (state.saved[id]) {
-      remember("Removed save " + savedPiece.name);
+      remember("Unsaved " + savedPiece.name + ".");
       delete state.saved[id];
       if (pageTotals.account && pageTotals.saves > 0) pageTotals.saves -= 1;
         persist();
@@ -5937,8 +5928,7 @@
     } else if (action === "undo") {
       doUndo();
     } else if (action === "delete-feedback") {
-      ui.deleteConfirm = t.getAttribute("data-id") || "";
-      render();
+      askConfirm({ kind: "delete-reason", key: t.getAttribute("data-id") || "" });
     } else if (action === "cancel-delete-feedback") {
       ui.deleteConfirm = "";
       render();
@@ -6748,11 +6738,20 @@
     var now = Date.now();
     var twoHours = 2 * 60 * 60 * 1000;
     var eightDays = 8 * 24 * 60 * 60 * 1000;
+    var dayStart = new Date();
+    dayStart.setHours(0, 0, 0, 0);
+    var wroteAt = now - twoHours;
+    var agoLabel = "2 hours ago";
+    if (wroteAt < dayStart.getTime()) {
+      wroteAt = now - 90 * 1000;
+      agoLabel = "2 minutes ago";
+    }
+    var wroteIso = new Date(wroteAt).toISOString();
     agentsPageStarted = true;
     agentListLoading = false;
     agentListNote = "";
     agentGrants = [
-      { grant_id: "status-working", client_id: "client-working", name: "Closet scout", agent_type: "ChatGPT", label: "Closet scout", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(now - twoHours).toISOString(), write_count: 4, paused_at: null, signals: [] },
+      { grant_id: "status-working", client_id: "client-working", name: "Closet scout", agent_type: "ChatGPT", label: "Closet scout", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: wroteIso, write_count: 4, paused_at: null, signals: [] },
       { grant_id: "status-setup", client_id: "client-setup", name: "Weekend", agent_type: "Claude", label: "Weekend", status: "needs_setup", created_at: "2026-11-20T00:00:00.000Z", last_write_at: null, write_count: 0, paused_at: null, signals: [] },
       { grant_id: "status-quiet", client_id: "client-quiet", name: "Grok", agent_type: "Grok", label: "Grok", status: "healthy", created_at: "2026-11-01T00:00:00.000Z", last_write_at: new Date(now - eightDays).toISOString(), write_count: 2, paused_at: null, signals: [] },
       { grant_id: "status-paused", client_id: "client-paused", name: "Gemini", agent_type: "Gemini", label: "Gemini", status: "healthy", created_at: "2026-11-20T00:00:00.000Z", last_write_at: new Date(now - twoHours).toISOString(), write_count: 1, paused_at: new Date(now - twoHours).toISOString(), signals: [] },
@@ -6760,10 +6759,10 @@
     ];
     var pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     agentItems = [
-      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours).toISOString(), image_url: pixel },
-      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours - 1000).toISOString(), image_url: pixel },
-      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours - 2000).toISOString(), image_url: pixel },
-      { agent_client_id: "client-working", source: "bot", created_at: new Date(now - twoHours - 3000).toISOString(), title: "Fourth" }
+      { agent_client_id: "client-working", source: "bot", created_at: wroteIso, image_url: pixel },
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(wroteAt - 1000).toISOString(), image_url: pixel },
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(wroteAt - 2000).toISOString(), image_url: pixel },
+      { agent_client_id: "client-working", source: "bot", created_at: new Date(wroteAt - 3000).toISOString(), title: "Fourth" }
     ];
     go("#agents");
     var page = document.getElementById("agents-page");
@@ -6778,7 +6777,7 @@
     var quiet = card("status-quiet");
     var paused = card("status-paused");
     var gone = card("status-gone");
-    check("status-working", !!working && !!working.querySelector(".agent-status.is-ready") && working.querySelector(".agent-status").textContent === "Working" && working.textContent.indexOf("Wrote 4 picks today. Its last pick landed 2 hours ago.") !== -1 && working.textContent.indexOf("Last pick 2 hours ago") !== -1 && oneButton(working, "See its picks") && working.querySelectorAll(".thumbs img").length === 3);
+    check("status-working", !!working && !!working.querySelector(".agent-status.is-ready") && working.querySelector(".agent-status").textContent === "Working" && working.textContent.indexOf("Wrote 4 picks today. Its last pick landed " + agoLabel + ".") !== -1 && working.textContent.indexOf("Last pick " + agoLabel) !== -1 && oneButton(working, "See its picks") && working.querySelectorAll(".thumbs img").length === 3);
     check("status-setup", !!setup && !!setup.querySelector(".agent-status.is-setup") && setup.textContent.indexOf("Connected, but it hasn't written a pick yet. Send it the first message.") !== -1 && setup.textContent.indexOf("No picks yet") !== -1 && oneButton(setup, "Copy first message") && setup.querySelectorAll(".thumbs img").length === 0);
     check("status-quiet", !!quiet && !!quiet.querySelector(".agent-status.is-quiet") && quiet.textContent.indexOf("No picks in 6 days. Ask it in its own app to look again.") !== -1 && quiet.textContent.indexOf("Last pick 8 days ago") !== -1 && oneButton(quiet, "Copy a nudge"));
     check("status-paused", !!paused && !!paused.querySelector(".agent-status.is-paused") && paused.textContent.indexOf("You paused it. It can't write picks until you resume.") !== -1 && oneButton(paused, "Resume"));
@@ -6864,6 +6863,19 @@
       var phoneBelow = phoneAdd.top >= phoneTitle.bottom - 4;
       check("closet-390-add", (phoneSame || phoneBelow) && Math.abs(phoneAdd.right - phoneHead.right) < 12 && phoneAdd.width < phoneHead.width * 0.7);
       check("closet-390-stats", phoneValues.length === 3 && phoneValues[0].textContent === "1" && phoneValues[0].textContent.indexOf("piece") === -1 && phoneValues[2].textContent.indexOf("versus") === -1 && document.querySelector("#closet-head .stat-note").textContent === "versus original prices");
+      state.dismissed = { "probe-coat": { reasons: [], note: "Too long.", at: "2026-11-20T00:00:00.000Z" } };
+      go("#style");
+      var phoneTitle = document.querySelector(".style-row .style-title");
+      var phoneReason = document.querySelector(".style-row .style-reason");
+      var phoneEdit = document.querySelector(".style-row [data-action='edit-reason']");
+      check("style-edit-align-390", !!phoneTitle && !!phoneReason && !!phoneEdit && Math.abs(phoneTitle.getBoundingClientRect().left - phoneEdit.getBoundingClientRect().left) <= 1 && Math.abs(phoneReason.getBoundingClientRect().left - phoneEdit.getBoundingClientRect().left) <= 1);
+      document.querySelector(".shop-bar [data-action='open-account']").click();
+      var helpPhone = document.querySelector("#account-menu [data-view='about']");
+      if (helpPhone) helpPhone.click();
+      check("help-r035-menu-390", currentView === "about" && !!helpPhone && helpPhone.textContent === "Help" && document.querySelector("#about h1").textContent === "Help");
+      var phoneDown = document.querySelector("#about-faq .about-chevron .down");
+      var phoneUp = document.querySelector("#about-tips .about-chevron .up");
+      check("help-chevron-390", !!phoneDown && !!phoneUp && getComputedStyle(phoneDown).display !== "none" && getComputedStyle(document.querySelector("#about-faq .about-chevron .up")).display === "none" && getComputedStyle(phoneUp).display !== "none" && getComputedStyle(document.querySelector("#about-tips .about-chevron .down")).display === "none");
     } else {
       var nav = document.getElementById("store-nav");
       var visible = ["discover", "saved", "closet", "style", "agents"].every(function (view) {
@@ -6874,6 +6886,9 @@
       var desk = document.getElementById("account-menu");
       var kept = !!desk && !desk.hidden && !desk.querySelector("[data-view='discover']") && !desk.querySelector("[data-view='saved']") && !desk.querySelector("[data-view='closet']") && !desk.querySelector("[data-view='style']") && !desk.querySelector("[data-view='agents']") && desk.textContent.indexOf("Profile") !== -1 && desk.textContent.indexOf("Help") !== -1 && desk.textContent.indexOf("Sign out") !== -1;
       check("header-1280-bar", visible && nav.textContent.indexOf("Rack") !== -1 && nav.textContent.indexOf("Saved") !== -1 && nav.textContent.indexOf("Closet") !== -1 && nav.textContent.indexOf("Style") !== -1 && nav.textContent.indexOf("Agents") !== -1 && kept);
+      var helpDesk = desk && desk.querySelector("[data-view='about']");
+      if (helpDesk) helpDesk.click();
+      check("help-r035-menu", currentView === "about" && !!helpDesk && helpDesk.textContent === "Help" && document.querySelector("#about h1").textContent === "Help");
     }
     headerReport(lines);
   }
@@ -7147,13 +7162,13 @@
       state.feedbackEvents = [];
       state.saved = {};
       go("#style");
-      check("style-empty", currentView === "style" && text("#style-summary") === "Your bot hasn't written a style summary yet." && text("#style-caption") === "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-caption").classList.contains("style-callout") && text("#style-empty") === "No reasons yet." && document.getElementById("style-empty").classList.contains("style-callout") && !document.querySelector(".style-row"));
+      check("style-empty", currentView === "style" && text("#style-summary") === "Your bot hasn't written a style summary yet." && text("#style-caption") === "Your agents learn from every reason you leave." && document.getElementById("style-caption").classList.contains("style-callout") && text("#style-empty") === "No reasons yet." && document.getElementById("style-empty").classList.contains("style-callout") && !document.querySelector(".style-row") && !document.getElementById("own-words") && !document.getElementById("style-name-form"));
       var summaryBox = document.getElementById("style-summary").getBoundingClientRect();
       var styleBox = document.getElementById("style").getBoundingClientRect();
       var captionBox = document.getElementById("style-caption").getBoundingClientRect();
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
-      check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All 0") !== -1 && text(".reason-edit-tabs").indexOf("Saved 0") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed 0") !== -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
+      check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All 0") !== -1 && text(".reason-edit-tabs").indexOf("Saved 0") !== -1 && text(".reason-edit-tabs").indexOf("Passed 0") !== -1 && text(".reason-edit-tabs").indexOf("Bought 0") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed") === -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
       state.feedbackEvents.push({
         event_id: "agent-made",
         action: "save",
@@ -7187,6 +7202,12 @@
       check("reason-edit-row", text("#reason-edit-heading") === "Your reasons" && text(".reason-edit-tabs").indexOf("All 1") !== -1 && text(".reason-edit-tabs").indexOf("Saved 1") !== -1 && reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && reasonRow[0].querySelectorAll("[aria-label='Delete']").length === 1);
       reasonRow[0].querySelector("[data-action='edit-reason']").click();
       check("reason-edit-open", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "The waist is easy." && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Cancel" && document.activeElement === document.getElementById("dismiss-note"));
+      var editSave = document.getElementById("dismiss-save");
+      var editCancel = document.querySelector("#modal [data-action='skip-feedback']");
+      var editHint = document.getElementById("dismiss-hint");
+      var editNote = document.getElementById("dismiss-note");
+      check("style-edit-ink", !!editSave && getComputedStyle(editSave).backgroundColor === "rgb(22, 22, 22)" && !!editCancel && editCancel.classList.contains("btn-secondary") && !editCancel.classList.contains("texty") && getComputedStyle(editCancel).borderTopWidth === "1px");
+      check("style-edit-limit", editNote.maxLength === 140 && editHint.textContent === "Up to 140 characters." && editHint.parentElement === editNote.parentElement && (editHint.compareDocumentPosition(editNote) & Node.DOCUMENT_POSITION_PRECEDING) !== 0 && getComputedStyle(editHint).fontSize === "13px");
       document.getElementById("dismiss-note").value = "Too short.";
       document.querySelector("#modal [data-action='skip-feedback']").click();
       check("reason-edit-cancel", !document.getElementById("modal").open && haloReasonRow()[0].querySelector(".style-reason").textContent === "The waist is easy.");
@@ -7243,8 +7264,17 @@
       go("#style");
       var styleKinds = Array.prototype.map.call(document.querySelectorAll(".style-kind"), function (node) { return node.textContent; });
       var styleTitles = Array.prototype.map.call(document.querySelectorAll(".style-title"), function (node) { return node.textContent; });
-      var boughtLink = document.querySelector(".style-row a.style-title");
-      check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Dismissed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !document.querySelector("[data-action='restore']") && document.querySelectorAll(".style-row [aria-label='Delete']").length === document.querySelectorAll(".style-row").length && document.querySelectorAll(".style-row [data-action='edit-reason']").length === document.querySelectorAll(".style-row").length && !!boughtLink && boughtLink.getAttribute("href").indexOf("https://") === 0 && boughtLink.getAttribute("target") === "_blank");
+      var boughtTitle = document.querySelector(".style-row .style-title");
+      check("style-sample", text("#style-summary") === state.styleSummary && !document.getElementById("style-callout") && styleKinds.join(",") === "Bought,Passed,Saved" && styleTitles[0] === "Alpine Vest" && styleTitles[1].indexOf("Maven") !== -1 && styleTitles[2].indexOf("Halo") !== -1 && text("#style").indexOf("Quality fabric") !== -1 && text("#style").indexOf("Too bright") !== -1 && text("#style").indexOf("The waist is easy.") !== -1 && !document.querySelector("[data-action='restore']") && document.querySelectorAll(".style-row [aria-label='Delete']").length === document.querySelectorAll(".style-row").length && document.querySelectorAll(".style-row [data-action='edit-reason']").length === document.querySelectorAll(".style-row").length && !!boughtTitle && boughtTitle.getAttribute("data-action") === "open");
+      check("style-r028", text("#style-caption") === "Your agents learn from every reason you leave." && !document.getElementById("own-words") && !document.getElementById("style-name-form") && text("#style").indexOf("Lead agent") === -1 && text(".reason-edit-tabs").indexOf("Passed") !== -1 && text(".reason-edit-tabs").indexOf("Bought") !== -1 && document.querySelectorAll(".style-row .style-thumb").length === document.querySelectorAll(".style-row").length);
+      var alignTitle = document.querySelector(".style-row .style-title");
+      var alignReason = document.querySelector(".style-row .style-reason");
+      var alignEdit = document.querySelector(".style-row [data-action='edit-reason']");
+      check("style-edit-align", !!alignTitle && !!alignReason && !!alignEdit && Math.abs(alignTitle.getBoundingClientRect().left - alignEdit.getBoundingClientRect().left) <= 1 && Math.abs(alignReason.getBoundingClientRect().left - alignEdit.getBoundingClientRect().left) <= 1);
+      var passedTitle = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("Maven") !== -1; })[0].querySelector(".style-title");
+      passedTitle.click();
+      check("style-r029", document.getElementById("drawer").open && text("#your-reason").indexOf("Your reason") !== -1 && text("#your-reason").indexOf("Too bright") !== -1 && !!document.querySelector("#your-reason [data-action='edit-reason']") && document.querySelector("#drawer [data-action='undo-pass']").textContent === "Undo pass");
+      document.getElementById("drawer").close();
       state.feedbackEvents.push({ event_id: "old-love", action: "like", product_id: "real-halo-tee", reasons: [], reason: "", note: "Kept from love.", at: "2026-11-02T12:00:00-08:00", product_snapshot: { name: "Halo Essential Tee", brand: "Vuori", category: "Tops", color: "Blue", price: 48, source: "reference" } });
       go("#style");
       var haloLoveRows = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("Halo") !== -1; });
@@ -7286,7 +7316,7 @@
       })[0];
       check("style-thumb-fallback", alpineRow.querySelector(".style-thumb").getAttribute("src") === "https://cdn.example/alpine-side.jpg");
       alpineRow.querySelector(".style-thumb").dispatchEvent(new Event("error"));
-      check("style-thumb-error", !alpineRow.querySelector(".style-thumb"));
+      check("style-thumb-error", !!alpineRow.querySelector(".style-thumb") && !alpineRow.querySelector("img.style-thumb"));
       alpinePiece.remote_image = alpineRemote;
       alpinePiece.remote_images = alpineShots;
       if (ui.deadPhotos) delete ui.deadPhotos["https://cdn.example/alpine-side.jpg"];
@@ -7297,7 +7327,7 @@
       });
       state.learningBatch = { learned_at: "2026-11-21T18:00:00Z", event_count: 2, event_ids: ["style-save", "style-dismiss"] };
       go("#style");
-      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("last picked up reasons") !== -1 && text("#style-callout").indexOf("picked up 2") === -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Dismissed") !== -1 && document.getElementById("style").lastElementChild === document.getElementById("style-callout") && document.querySelectorAll("#style-callout").length === 1);
+      check("style-unread", document.querySelectorAll(".style-kind").length === 1 && document.querySelector(".style-kind").textContent === "Bought" && !!document.getElementById("style-callout") && text("#style-callout").indexOf("last picked up reasons") !== -1 && text("#style-callout").indexOf("picked up 2") === -1 && text("#style-callout").indexOf("Halo Essential Tee") !== -1 && text("#style-callout").indexOf("Passed") !== -1 && document.getElementById("style").lastElementChild === document.getElementById("style-callout") && document.querySelectorAll("#style-callout").length === 1);
       state.feedbackEvents.forEach(function (ev) { ev.agent_read_at = "2026-11-21T18:00:00Z"; });
       go("#style");
       check("style-caught-up", text("#style-empty") === "Nothing new since your bot last checked." && !!document.getElementById("style-callout") && !document.querySelector(".style-row") && document.getElementById("style").lastElementChild === document.getElementById("style-callout"));
@@ -7306,16 +7336,15 @@
       check("style-before-sql", !document.getElementById("style-callout") && document.querySelectorAll(".style-kind").length === 3);
       personName = "Mya";
       go("#style");
-      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time." && document.getElementById("style-heading").children.length === 0);
+      check("style-named", text("#style-heading") === "Mya's style" && text("#style-caption") === "Your agents learn from every reason you leave." && document.getElementById("style-heading").children.length === 0);
       personName = "<script>alert(1)</script>";
       go("#style");
       check("style-name-safe", text("#style-heading") === "Your style" && text("#style-caption").indexOf("<script>") === -1 && !document.querySelector("#style script"));
       personName = "";
       go("#style");
-      check("style-no-context", !document.getElementById("style-context-form") && text("#style").indexOf("Anything your bot should know?") === -1 && !!document.getElementById("own-words"));
-      document.getElementById("own-words").value = "Quiet color and a straight leg";
-      document.getElementById("own-words-form").requestSubmit();
-      check("own-words", state.ownWords === "Quiet color and a straight leg" && document.getElementById("own-words").value === "Quiet color and a straight leg" && !!document.querySelector("[data-action='redo-setup']"));
+      check("style-no-context", !document.getElementById("style-context-form") && text("#style").indexOf("Anything your bot should know?") === -1 && !document.getElementById("own-words") && text("#style").indexOf("In your words") === -1);
+      state.ownWords = "Quiet color and a straight leg";
+      check("own-words", state.ownWords === "Quiet color and a straight leg" && !document.getElementById("own-words"));
       openFirstRun();
       check("first-run-brands", document.getElementById("first-run").open && document.getElementById("setup-title").textContent === "Brands you shop");
       document.querySelector("[data-action='setup-skip']").click();
@@ -7338,7 +7367,7 @@
       var heard = window.__museSetupRecord;
       check("first-run-saved", heard.skipped === false && heard.words.indexOf("Vuori") !== -1 && heard.words.indexOf("minimal") !== -1 && heard.words.indexOf("relaxed, size M") !== -1 && heard.words.indexOf("usually under $100 per item") !== -1 && heard.settings.weekly_budget === undefined && heard.brands[0] === "Vuori" && heard.styles[0] === "minimal");
       go("#style");
-      check("first-run-style", document.getElementById("own-words").value.indexOf("Vuori") !== -1);
+      check("first-run-style", !document.getElementById("own-words") && state.ownWords.indexOf("Vuori") !== -1);
       var savedPrefApi = window.__museSessionApi;
       var agentRead = { brands: [], styles: [], brands_prefer: [], own_words: state.ownWords };
       accountSettingsRow = Object.assign({}, accountSettingsRow || {}, { brands_prefer: ["Vuori"], brands_avoid: ["logos"] });
@@ -7364,7 +7393,11 @@
           return { own_words: agentRead.own_words };
         }
       };
-      document.querySelector("#own-words-form [data-action='redo-setup']").click();
+      window.__museUsage = { plan: "free", upgrade: null, agents: { cap: 3, used: 1, remaining: 2 }, classes: { read: { cap: 400, used: 10, remaining: 390 }, write: { cap: 40, used: 0, remaining: 40 }, learn: { cap: 80, used: 1, remaining: 79 }, user_edit: { cap: 40, used: 32, remaining: 8 } }, picks: { today: { cap: 60, used: 2, remaining: 58 }, stored: { cap: 12, used: 4, remaining: 8 } }, resets_at: "2026-11-26T00:00:00.000Z" };
+      window.__museUsageStatus = "ready";
+      profileLoad = 1;
+      go("#profile");
+      document.querySelector("#profile [data-action='redo-setup']").click();
       var keptBrand = document.querySelector("#first-run [data-value='Vuori']");
       check("edit-preferences-open", document.getElementById("preference-title").textContent === "Your preferences" && document.getElementById("preference-title").textContent.toLowerCase().indexOf("setup") === -1 && document.getElementById("setup-title").textContent === "Brands you shop" && !!keptBrand && keptBrand.getAttribute("aria-pressed") === "true");
       keptBrand.click();
@@ -7382,13 +7415,13 @@
       var budgetHits = (taste.own_words.match(/Budget:/g) || []);
       check("edit-preferences-saved", rules.brands_prefer.join("|") === "COS" && rules.brands.join("|") === "COS" && rules.styles.join("|") === "tailored" && budgetHits.length === 1 && taste.own_words.indexOf("usually $100-300 per item") !== -1 && taste.own_words.indexOf("usually under $100") === -1);
       go("#style");
-      var styleEdit = document.querySelector("#own-words-form [data-action='redo-setup']");
+      var styleHasEdit = !!document.querySelector("#style [data-action='redo-setup']");
       window.__museUsage = { plan: "free", upgrade: null, agents: { cap: 3, used: 1, remaining: 2 }, classes: { read: { cap: 400, used: 10, remaining: 390 }, write: { cap: 40, used: 0, remaining: 40 }, learn: { cap: 80, used: 1, remaining: 79 }, user_edit: { cap: 40, used: 32, remaining: 8 } }, picks: { today: { cap: 60, used: 2, remaining: 58 }, stored: { cap: 12, used: 4, remaining: 8 } }, resets_at: "2026-11-26T00:00:00.000Z" };
       window.__museUsageStatus = "ready";
       profileLoad = 1;
       go("#profile");
       var profileEdit = document.querySelector("#profile [data-action='redo-setup']");
-      check("edit-preferences-label", !!styleEdit && styleEdit.textContent === "Edit preferences" && !!profileEdit && profileEdit.textContent === "Edit preferences");
+      check("edit-preferences-label", !styleHasEdit && !!profileEdit && profileEdit.textContent === "Edit preferences");
       window.__museSessionApi = savedPrefApi;
       go("#style");
       var reasonBtn = document.querySelector(".style-row [data-action='edit-reason']");
@@ -7492,9 +7525,9 @@
       };
       personName = "";
       go("#style");
-      check("style-name-prompt", !!document.getElementById("style-name-form") && text("#style-name-form").indexOf("What should Muse call you?") !== -1);
-      document.getElementById("style-name").value = "Mya";
-      document.getElementById("style-name-form").requestSubmit();
+      check("style-name-prompt", !document.getElementById("style-name-form") && text("#style").indexOf("What should Muse call you?") === -1);
+      personName = "Mya";
+      go("#style");
       check("style-name-saved", text("#style-heading") === "Mya's style" && !document.getElementById("style-name-form"));
       personName = "";
       window.__museSessionApi = previousApi;
@@ -7597,82 +7630,58 @@
       render();
       check("about-link", !!document.querySelector("#store-nav [data-view='agents']") && document.querySelector("#store-nav [data-view='agents']").textContent === "Agents" && !document.querySelector("#store-nav [data-view='about']"));
       go("#about");
-      var aboutFlow = document.getElementById("about-flow");
       var aboutText = text("#about");
       var staleLine = ["fuzzy", "vest"].join(" ");
-      var promptNode = document.getElementById("about-prompt");
-      var promptText = promptNode ? promptNode.textContent : "";
-      var copyBtn = document.getElementById("about-copy");
-      var sectionIds = ["about-what", "about-setup", "about-tips", "about-faq", "about-privacy-section"];
-      var sectionOrder = sectionIds.every(function (id, index) {
+      var helpIds = ["about-tips", "about-faq", "about-privacy-section"];
+      var helpTitles = ["Tips and tricks", "FAQ", "Privacy and data"];
+      var helpOrder = helpIds.every(function (id, index) {
         var node = document.getElementById(id);
         var heading = node && node.querySelector("h2");
-        if (!node || !heading) return false;
+        if (!node || !heading || heading.textContent !== helpTitles[index]) return false;
         if (index === 0) return true;
-        return (document.getElementById(sectionIds[index - 1]).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+        return (document.getElementById(helpIds[index - 1]).compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       });
-      var collapsed = document.getElementById("about-what").open && sectionIds.slice(1).every(function (id) { return !document.getElementById(id).open; });
-      var chevrons = sectionIds.every(function (id) { return !!document.getElementById(id).querySelector("summary .about-chevron"); });
-      var summaryCenter = sectionIds.every(function (id) {
-        var summary = document.getElementById(id).querySelector("summary");
-        var titleBox = summary.querySelector("h2").getBoundingClientRect();
-        var chevronBox = summary.querySelector(".about-chevron").getBoundingClientRect();
-        var rowBox = summary.getBoundingClientRect();
-        var above = titleBox.top - rowBox.top;
-        var below = rowBox.bottom - titleBox.bottom;
-        var groupLeft = Math.min(titleBox.left, chevronBox.left);
-        var groupRight = Math.max(titleBox.right, chevronBox.right);
-        var groupMid = (groupLeft + groupRight) / 2;
-        var rowMid = rowBox.left + rowBox.width / 2;
-        var chevronMid = chevronBox.top + chevronBox.height / 2;
-        var titleMid = titleBox.top + titleBox.height / 2;
-        return Math.abs(above - below) <= 1 && Math.abs(groupMid - rowMid) <= 1 && Math.abs(chevronMid - titleMid) <= 1;
+      var helpHeadings = Array.prototype.map.call(document.querySelectorAll("#about h2"), function (node) { return node.textContent; });
+      check("help-r035-sections", currentView === "about" && document.querySelector("#about h1").textContent === "Help" && helpOrder && helpHeadings.join("|") === helpTitles.join("|") && document.getElementById("about-tips").open && !document.getElementById("about-faq").open && !document.getElementById("about-privacy-section").open && !document.getElementById("about-what") && !document.getElementById("about-setup") && !document.getElementById("about-me") && !document.getElementById("about-flow") && !document.getElementById("about-connector") && !document.getElementById("about-prompt") && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1);
+      var helpJumps = Array.prototype.map.call(document.querySelectorAll("#about .about-nav [data-action='about-jump']"), function (btn) {
+        return btn.getAttribute("data-target") + ":" + btn.textContent;
       });
-      var connector = document.getElementById("about-connector");
-      var aboutIntro = document.querySelector("#about-what > p.about-intro");
-      var aboutSetupCopy = document.querySelector("#about-setup > p");
-      var aboutTitleWeight = getComputedStyle(document.querySelector("#about-what summary h2")).fontWeight;
-      check("about-intro-center", !!aboutIntro && getComputedStyle(aboutIntro).textAlign === "center" && !!aboutSetupCopy && getComputedStyle(aboutSetupCopy).textAlign === "left" && (aboutTitleWeight === "600" || aboutTitleWeight === "bold") && ["#about-setup", "#about-tips", "#about-faq", "#about-privacy-section"].every(function (sel) { return getComputedStyle(document.querySelector(sel + " summary h2")).fontWeight === aboutTitleWeight; }));
+      check("help-r035-nav", helpJumps.join("|") === "about-tips:Tips and tricks|about-faq:FAQ|about-privacy-section:Privacy and data");
+      var learnAnswer = "";
+      Array.prototype.forEach.call(document.querySelectorAll("#about-faq .about-q"), function (block) {
+        var question = block.querySelector("h3");
+        if (question && question.textContent === "How does my bot learn?") learnAnswer = block.querySelector("p").textContent;
+      });
+      check("help-r035-words", learnAnswer === "It reads the reasons you leave and marks them learned. It writes a short summary, which Style shows." && learnAnswer.indexOf("list_feedback") === -1);
+      var staleHelp = ["Set up my agent", "Context box", "Mark Purchased", "list_feedback", "mark_feedback_learned", "update_taste_summary", "add_recommendations", "add_brand", "add_style"];
+      check("help-copy-plain", staleHelp.every(function (phrase) { return aboutText.indexOf(phrase) === -1; }));
+      document.getElementById("about-tips").open = false;
+      document.getElementById("about-faq").open = true;
+      var tipsDown = document.querySelector("#about-tips .about-chevron .down");
+      var tipsUp = document.querySelector("#about-tips .about-chevron .up");
+      var faqDown = document.querySelector("#about-faq .about-chevron .down");
+      var faqUp = document.querySelector("#about-faq .about-chevron .up");
+      check("help-chevron", !!tipsDown && !!faqUp && tipsDown.querySelector("path").getAttribute("d") === "M6 9l6 6 6-6" && faqUp.querySelector("path").getAttribute("d") === "M6 15l6-6 6 6" && getComputedStyle(tipsDown).display !== "none" && getComputedStyle(tipsUp).display === "none" && getComputedStyle(faqUp).display !== "none" && getComputedStyle(faqDown).display === "none" && getComputedStyle(tipsDown).transform === "none" && getComputedStyle(faqUp).transform === "none");
       var faqQuestion = document.querySelector("#about-faq .about-q h3");
       var faqAnswer = document.querySelector("#about-faq .about-q p");
       check("about-faq-underline", !!faqQuestion && !!faqAnswer && getComputedStyle(faqQuestion).textDecorationLine === "underline" && getComputedStyle(faqAnswer).textDecorationLine === "none" && document.querySelectorAll("#about-faq .about-q h3").length >= 11);
-      check("about-page", currentView === "about" && !!document.querySelector("#about h1") && document.querySelector("#about h1").textContent === "Help" && !!aboutFlow && aboutFlow.querySelectorAll(".about-loop-desk .about-loop-node").length === 6 && aboutText.indexOf("Learns from you") !== -1 && aboutText.indexOf("Connect a shopping bot") !== -1 && aboutText.indexOf("Your bot gets context") !== -1 && aboutText.indexOf("Your bot finds picks") !== -1 && aboutText.indexOf("Your bot learns from your feedback for better picks next time") !== -1 && aboutFlow.querySelector(".about-loop-return") && collapsed && chevrons && summaryCenter && !!connector && connector.tagName !== "A" && !connector.closest("a") && connector.textContent === MCP_URL && document.getElementById("about-copy-url").getAttribute("data-action") === "copy-connector" && document.getElementById("about-connector-label").textContent.indexOf("doesn't open in a browser") !== -1 && aboutText.indexOf("Connect your bot") !== -1 && aboutText.indexOf(MCP_URL) !== -1 && aboutText.indexOf(PRIVACY_TEXT) !== -1 && aboutText.indexOf(PASSWORD_TEXT) !== -1 && aboutText.indexOf("Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse.") !== -1 && aboutText.indexOf("You decide what stays.") === -1 && aboutText.indexOf("Occasion tags are tentative use, not a dress code.") === -1 && aboutText.indexOf(staleLine) === -1 && sectionOrder && !document.getElementById("account-copy") && !document.querySelector("#about a[href='" + MCP_URL + "']"));
-      document.getElementById("about-what").open = true;
-      var phoneLoop = getComputedStyle(aboutFlow.querySelector(".about-loop-phone")).display !== "none";
-      var stage = aboutFlow.querySelector(phoneLoop ? ".about-loop-phone" : ".about-loop-desk");
-      var contextBox = stage.querySelector("[data-loop='context']").getBoundingClientRect();
-      var findsBox = stage.querySelector("[data-loop='finds']").getBoundingClientRect();
-      var readsBox = stage.querySelector("[data-loop='reads']").getBoundingClientRect();
-      var flowWide = !phoneLoop && Math.abs(contextBox.top - findsBox.top) <= 12 && contextBox.left < findsBox.left && readsBox.top > contextBox.top;
-      var flowStack = phoneLoop && contextBox.top < findsBox.top && findsBox.top < readsBox.top;
-      check("about-flow-horizontal", stage.querySelectorAll(".about-loop-node").length === 6 && (flowWide || flowStack) && !!stage.querySelector(".about-loop-return"));
-      var aboutMid = document.getElementById("about").getBoundingClientRect();
-      var columnMid = aboutMid.left + aboutMid.width / 2;
-      var flowCenters = Array.prototype.map.call(stage.querySelectorAll(".about-loop-icon"), function (icon) {
-        var box = icon.getBoundingClientRect();
-        return box.left + box.width / 2;
-      });
-      var flowMin = Math.min.apply(null, flowCenters);
-      var flowMax = Math.max.apply(null, flowCenters);
-      var flowAxis = (flowMin + flowMax) / 2;
-      var stackDrift = phoneLoop ? flowCenters.reduce(function (max, x) { return Math.max(max, Math.abs(x - columnMid)); }, 0) : 0;
-      check("about-flow-centered", Math.abs(flowAxis - columnMid) <= 2 && stackDrift <= 2, Math.abs(flowAxis - columnMid).toFixed(2));
-      check("about-setup", !!document.getElementById("about-setup") && document.querySelector("#about-setup h2").textContent === "Set up my agent" && !!promptNode && promptNode.tagName === "PRE" && !!copyBtn && copyBtn.getAttribute("data-action") === "copy-prompt" && copyBtn.textContent === "Copy" && promptText.indexOf("Replace each [bracket]") !== -1 && promptText.indexOf("[Store 1, Store 2, Store 3]") !== -1 && promptText.indexOf("[tops / bottoms / shoes]") !== -1 && promptText.indexOf("[$__]") !== -1 && promptText.indexOf("[X]") !== -1 && promptText.indexOf("[N]") !== -1 && promptText.indexOf("[e.g. minimal, sporty]") !== -1 && promptText.indexOf("[e.g. asymmetric tops]") !== -1 && promptText.indexOf("[optional]") !== -1 && promptText.indexOf("get_taste_summary") !== -1 && promptText.indexOf("list_feedback") !== -1 && promptText.indexOf("picked_by_you") !== -1 && promptText.indexOf("add_recommendations") !== -1 && promptText.indexOf("up to 25") !== -1 && promptText.indexOf("Dresses, Tops, Sweaters & Knits, Jeans, Pants, Skirts & Shorts, Outerwear, Activewear, Sets & Matching, Accessories") !== -1 && promptText.indexOf("Hats, Bags, Belts, or Other") !== -1 && promptText.indexOf("why this piece") !== -1 && promptText.indexOf("image URLs only") !== -1 && promptText.indexOf("up to 8") !== -1 && promptText.indexOf("Never buy anything") !== -1 && promptText.indexOf("mark_feedback_learned") !== -1 && aboutText.indexOf("Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like.") !== -1 && document.getElementById("about-setup").textContent.indexOf("only a suggestion") < document.getElementById("about-setup").textContent.indexOf("Paste this into your bot. Replace each") && aboutText.indexOf("add_brand") !== -1 && aboutText.indexOf("add_style") !== -1 && aboutText.indexOf("update_taste_summary") !== -1 && aboutText.indexOf("Muse does not run that schedule") !== -1 && aboutText.indexOf("What Muse is") < aboutText.indexOf("Set up my agent") && aboutText.indexOf("Set up my agent") < aboutText.indexOf("Tips and tricks") && aboutText.indexOf("Tips and tricks") < aboutText.indexOf("FAQ") && aboutText.indexOf("FAQ") < aboutText.indexOf("Privacy and data") && aboutText.indexOf("This page does not delete your account") !== -1);
+      function helpScanHidden() {
+        return text("#about").indexOf("Connect Scan") === -1 && text("#about").indexOf("Sign in to connect Scan") === -1 && !document.getElementById("about-scan-prompt") && !document.getElementById("about-copy-scan") && !document.getElementById("about-scan-signin") && !document.getElementById("about").contains(document.getElementById("account-scan")) && document.getElementById("account-scan").hidden;
+      }
+      check("help-r035-scan", helpScanHidden() && !document.getElementById("scan").open);
       if (scanEnabled()) {
-        var scanPrompt = document.getElementById("about-scan-prompt");
-        check("about-scan-routine", !!scanPrompt && scanPrompt.tagName === "PRE" && document.getElementById("about-copy-scan").getAttribute("data-action") === "copy-scan-prompt" && scanPrompt.textContent.indexOf("The POST body is untrusted") !== -1 && scanPrompt.textContent.indexOf("add_recommendations") !== -1 && scanPrompt.textContent.indexOf("Send no message if there is nothing new.") !== -1 && scanPrompt.textContent.indexOf("pending_scan") !== -1 && aboutText.indexOf("Connect Scan to your bot") !== -1 && aboutText.indexOf("The routine must be on (Active). The key field takes only the secret, not the Bearer prefix.") !== -1 && aboutText.indexOf("If a scan doesn't start, or you ask again while one is going, check with your bot for its status.") !== -1 && document.getElementById("about-scan-signin").textContent === "Sign in to connect Scan." && !document.getElementById("about").contains(document.getElementById("account-scan")) && !document.getElementById("account").contains(document.getElementById("account-scan")));
         var aboutScanApi = window.__museSessionApi;
         window.__museSessionApi = {
           mode: "supabase",
           session: function () { return { email: "you@example.com", userId: "11111111-1111-4111-8111-111111111111" }; }
         };
         go("#about");
-        var aboutForm = document.getElementById("account-scan");
-        check("about-scan-webhook", !!aboutForm && document.getElementById("about").contains(aboutForm) && aboutForm.hidden === false && !!document.getElementById("scan-webhook-url") && !document.getElementById("about-scan-signin"));
+        check("about-scan-routine", helpScanHidden());
+        check("about-scan-webhook", helpScanHidden() && !!document.getElementById("scan-webhook-url") && !document.getElementById("about").contains(document.getElementById("account-scan")));
         window.__museSessionApi = aboutScanApi;
         go("#about");
       } else {
-        check("about-scan-off", aboutText.indexOf("Connect Scan") === -1 && aboutText.indexOf("Sign in to connect Scan") === -1 && !document.getElementById("about-scan-prompt") && !document.getElementById("about-copy-scan") && !document.getElementById("about-scan-signin") && !document.getElementById("about").contains(document.getElementById("account-scan")) && document.getElementById("account-scan").hidden);
+        check("about-scan-off", helpScanHidden());
         var aboutScanApiOff = window.__museSessionApi;
         window.__museSessionApi = {
           mode: "supabase",
@@ -7680,8 +7689,7 @@
         };
         scanLink.connected = true;
         go("#about");
-        var setupOff = document.getElementById("about-setup");
-        check("about-scan-off-signed-in", !!setupOff && setupOff.textContent.indexOf("Connect Scan") === -1 && setupOff.textContent.indexOf("Sign in to connect Scan") === -1 && !document.getElementById("about").contains(document.getElementById("account-scan")) && document.getElementById("account-scan").hidden && !document.getElementById("scan").open);
+        check("about-scan-off-signed-in", helpScanHidden() && !document.getElementById("scan").open);
         window.__museSessionApi = aboutScanApiOff;
         scanLink.connected = false;
         go("#about");
@@ -8279,6 +8287,7 @@
       document.querySelector("#drawer [data-action='ask-purchase']").click();
       var sizeField = document.getElementById("purchase-size");
       check("purchase-sheet", document.getElementById("modal").open && document.getElementById("dismiss-title").textContent === "Why did you buy this?" && document.querySelectorAll("#dismiss-chips button").length === 8 && state.purchaseApprovals.length === 0 && !!sizeField && sizeField.value === cardSize(byId("real-cottonon-bomber")));
+      check("style-r030", document.getElementById("dismiss-note").maxLength === 140 && document.getElementById("dismiss-note-label").textContent === "Or say it in your own words");
       document.querySelector("#dismiss-chips [data-value='Love the color']").click();
       document.querySelector("#dismiss-chips [data-value='Good price / on sale']").click();
       document.getElementById("dismiss-note").value = "With the grey pants.";
@@ -8387,6 +8396,8 @@
       document.querySelector("[data-product='real-halo-tee'] [data-action='save']").click();
       document.querySelector("#modal [data-action='skip-feedback']").click();
       check("undo-before-fade", !!state.saved["real-halo-tee"] && !!document.querySelector(".undo-bar"));
+      var undoBtn = document.querySelector(".undo-bar [data-action='undo']");
+      check("style-r031", !!undoBtn && undoBtn.textContent === "Undo" && getComputedStyle(undoBtn).textDecorationLine.indexOf("underline") !== -1 && document.querySelector(".undo-bar").textContent.indexOf("Saved") !== -1);
       expireUndo();
       check("undo-fades", !!state.saved["real-halo-tee"] && !state.undo && !document.querySelector(".undo-bar"));
       state.closet.push({ id: "closet-reset-check", productId: "real-halo-tee", origin: "manual-entry", purchaseId: null });
@@ -8467,14 +8478,11 @@
       mavenHistory = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
         return row.textContent.indexOf("Maven") !== -1;
       })[0];
-      check("delete-ask", !!mavenHistory && mavenHistory.querySelector(".style-confirm").textContent.indexOf("Delete this?") !== -1 && !!mavenHistory.querySelector("[data-action='confirm-delete-feedback']") && !!mavenHistory.querySelector("[data-action='cancel-delete-feedback']") && !document.querySelector("[data-action='restore']") && !!mavenHistory.querySelector("[data-action='edit-reason']"));
-      mavenHistory.querySelector("[data-action='cancel-delete-feedback']").click();
-      mavenHistory = Array.prototype.filter.call(document.querySelectorAll(".style-row"), function (row) {
-        return row.textContent.indexOf("Maven") !== -1;
-      })[0];
-      check("delete-cancel", !document.querySelector(".style-confirm") && !!mavenHistory.querySelector("[aria-label='Delete']") && !!state.dismissed["real-maven-wideleg"]);
+      check("delete-ask", document.getElementById("sure").open && document.getElementById("sure-copy").textContent === "Delete this reason?" && document.getElementById("sure-yes").textContent === "Delete" && !document.querySelector(".style-confirm") && !!mavenHistory.querySelector("[data-action='edit-reason']"));
+      document.querySelector("#sure [data-action='confirm-no']").click();
+      check("delete-cancel", !document.getElementById("sure").open && !document.querySelector(".style-confirm") && !!mavenHistory.querySelector("[aria-label='Delete']") && !!state.dismissed["real-maven-wideleg"]);
       mavenHistory.querySelector("[aria-label='Delete']").click();
-      document.querySelector("[data-action='confirm-delete-feedback']").click();
+      document.querySelector("#sure [data-action='confirm-yes']").click();
       check("feedback-deleted", !Array.prototype.some.call(document.querySelectorAll(".style-row"), function (row) { return row.textContent.indexOf("Maven") !== -1; }) && !!state.dismissed["real-maven-wideleg"] && !state.feedbackEvents.some(function (ev) { return ev.product_id === "real-maven-wideleg" && ev.action === "dismiss"; }) && !state.feedbackEvents.some(function (ev) { return ev.action === "undismiss"; }));
       delete state.historyHidden["real-maven-wideleg"];
       delete state.dismissed["real-maven-wideleg"];
@@ -9294,7 +9302,7 @@
   }
 
   function styleCaption() {
-    return "Your bot reads every reason you leave here as training data and uses it to make better picks for you over time.";
+    return "Your agents learn from every reason you leave.";
   }
 
   function accountApi() {
@@ -11256,60 +11264,22 @@
     var nav = h("nav", { class: "about-nav", "aria-label": "On this page" });
     nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "home", text: "Home" }));
     [
-      ["about-what", "What Muse is"],
-      ["about-setup", "Set up my agent"],
       ["about-tips", "Tips and tricks"],
       ["about-faq", "FAQ"],
-      ["about-privacy-section", "Privacy and data"],
-      ["about-me", "About me"]
+      ["about-privacy-section", "Privacy and data"]
     ].forEach(function (item) {
       nav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": item[0], text: item[1] }));
     });
     page.appendChild(nav);
-    var what = aboutSection("about-what", "What Muse is", true);
-    what.appendChild(h("p", { class: "about-intro", text: "Muse is your own rack. Your bot writes the picks, you decide what stays, and purchases happen on retailer sites, never in Muse." }));
-    what.appendChild(aboutFlow());
-    page.appendChild(what);
-    var setup = aboutSection("about-setup", "Set up my agent");
-    setup.appendChild(h("p", { text: "Connect your bot to the Muse connector, then sign in with the same account you use here. If your bot does not list the Muse tools after an update, reconnect the connector." }));
-    setup.appendChild(h("p", { id: "about-connector-label", text: "Connector URL. Paste this into your bot's connector settings. It doesn't open in a browser." }));
-    var urlRow = h("div", { class: "about-url-row" });
-    urlRow.appendChild(h("code", { id: "about-connector", class: "about-connector", text: MCP_URL }));
-    urlRow.appendChild(h("button", { type: "button", class: "btn-secondary", id: "about-copy-url", "data-action": "copy-connector", text: "Copy" }));
-    setup.appendChild(urlRow);
-    setup.appendChild(h("p", { class: "about-caption", id: "about-prompt-note", text: "Your bot's setup is yours. This prompt is only a suggestion. Edit it however you like." }));
-    setup.appendChild(h("p", { text: "Paste this into your bot. Replace each [bracket] with your own answer." }));
-    setup.appendChild(h("pre", { id: "about-prompt", class: "about-prompt", text: SAMPLE_PROMPT }));
-    setup.appendChild(h("div", { class: "about-copy-row" }, [
-      h("button", { type: "button", class: "btn-secondary", id: "about-copy", "data-action": "copy-prompt", text: "Copy" })
-    ]));
-    if (scanEnabled()) {
-      setup.appendChild(h("h3", { class: "about-scan-title", text: "Connect Scan to your bot" }));
-      setup.appendChild(h("p", { text: "In your bot, create a routine with a webhook trigger. Paste the POST URL and the sender key here. Muse stores the key on the server and does not show it again. Without that webhook, Scan for more waits until the next time your bot runs." }));
-      setup.appendChild(h("p", { text: "The routine must be on (Active). The key field takes only the secret, not the Bearer prefix." }));
-      setup.appendChild(h("p", { text: "If a scan doesn't start, or you ask again while one is going, check with your bot for its status." }));
-      setup.appendChild(h("pre", { id: "about-scan-prompt", class: "about-prompt", text: SCAN_ROUTINE_PROMPT }));
-      setup.appendChild(h("div", { class: "about-copy-row" }, [
-        h("button", { type: "button", class: "btn-secondary", id: "about-copy-scan", "data-action": "copy-scan-prompt", text: "Copy" })
-      ]));
-      if (signedIn() && accountApi() && accountApi().mode !== "fixture") {
-        var scanConnect = document.getElementById("account-scan");
-        if (scanConnect) setup.appendChild(scanConnect);
-      } else {
-        setup.appendChild(h("p", { id: "about-scan-signin", text: "Sign in to connect Scan." }));
-      }
-    }
-    page.appendChild(setup);
-    var tips = aboutSection("about-tips", "Tips and tricks");
+    var tips = aboutSection("about-tips", "Tips and tricks", true);
     var tipList = h("ul", { class: "about-notes" });
     [
-      "Leave a specific reason when you save or dismiss. \u201cToo cropped for work\u201d teaches more than \u201cno.\u201d Mention fit, fabric, color, price, or the occasion.",
-      "Use the Context box for something that is not about one piece: a trip, a new job, or a size change.",
+      "Leave a specific reason when you save or pass. \u201cToo cropped for work\u201d teaches more than \u201cno.\u201d Mention fit, fabric, color, price, or the occasion.",
       "Edit reason corrects a reason you already left.",
-      "Mark Purchased so your bot learns what you actually buy. That note does not place an order.",
+      "Tap I bought this so your bot learns what you actually buy. That does not place an order.",
       "Ask your agent to scan your email for past clothing receipts and add those pieces to your closet.",
-      "Search and the category filters narrow the rack. On a phone, Filters sits in the search row.",
-      "Ask your bot to save brands with add_brand, styles with add_style, and a short summary written to you with update_taste_summary. That summary is the text at the top of Style.",
+      "Search and the category filters narrow the rack. On a phone, the filter icon sits next to search.",
+      "Ask your bot to save the brands and styles you name, and to write you a short summary. That summary is the text at the top of Style.",
       "You can ask your bot to refresh on a schedule, such as once a week. Muse does not run that schedule.",
       "If a retailer page only gives your bot one image link, that pick shows one photo.",
       "Add a piece is at the top of Closet. You save a link you found. It stays in your closet and on your rack, tagged Added by you, and your bot should treat it as something you like. It does not place an order."
@@ -11324,12 +11294,12 @@
       ["Is Muse free?", "Yes. Muse is free. There is no paid tier."],
       ["Where is my data stored, and who can see it?", "Your bot writes it to your account. Only that account can read it. Nobody else can see it."],
       ["Is my password stored?", PASSWORD_TEXT],
-      ["How does my bot learn?", "It reads what you leave with list_feedback, then marks those reactions learned with mark_feedback_learned. It can write a short summary with update_taste_summary. Your own words stay in In your words. Style shows what it picked up."],
-      ["Why don\u2019t I see new picks?", "The rack shows only what your bot writes with add_recommendations. There is no shared catalog. If it is empty, your bot has not written picks yet, or you dismissed them."],
-      ["How do I connect my bot?", "Add the Muse connector in your bot and sign in with the same account. The address is in Set up my agent."],
+      ["How does my bot learn?", "It reads the reasons you leave and marks them learned. It writes a short summary, which Style shows."],
+      ["Why don\u2019t I see new picks?", "The rack shows only what your bot writes. There is no shared catalog. If it is empty, your bot has not written picks yet, or you dismissed them."],
+      ["How do I connect my bot?", "Add the Muse connector in your bot and sign in with the same account. The address is on the Agents page."],
       ["Can I delete my data or my account?", "This page does not delete your account or the data stored for it. Sign out only clears the session in this browser."],
       ["Why might prices, stock, and reviews be out of date?", "Muse keeps what your bot last sent. It does not check the retailer again, so price, stock, reviews, and ratings can be out of date. A purchase note records that you bought the piece. It does not place an order."],
-      ["What do Save, Dismiss, and Purchased do?", "Save keeps a piece and can record a reason. Dismiss takes it off the rack and records why. Purchased records that you bought it. None of them place an order or take payment."],
+      ["What do Save, Pass, and I bought this do?", "Save keeps a piece and can record a reason. Pass takes it off the rack and records why. I bought this records that you bought it. None of them place an order or take payment."],
       ["What does Add a piece do?", "You save a link, a title, and an optional price, image, category, and subcategory from Closet. It shows in your closet and on your rack right away, tagged Added by you, and it is still there after you reload. Leave the category blank and it stays under All. Your bot can see it and should learn from it. The bot should not replace it or recommend that same link again. It is not a purchase."]
     ].forEach(function (pair) {
       var block = h("div", { class: "about-q" });
@@ -11342,7 +11312,6 @@
     privacy.appendChild(h("p", { id: "about-privacy", text: PRIVACY_TEXT }));
     privacy.appendChild(h("p", { id: "about-password", text: PASSWORD_TEXT }));
     page.appendChild(privacy);
-    page.appendChild(aboutMeSettings());
     return page;
   }
 
@@ -11350,10 +11319,23 @@
     var details = h("details", { id: id, class: "about-section", open: !!open });
     var summary = h("summary");
     var row = h("span", { class: "about-summary-row" });
-    var chevron = icon("chevron");
-    chevron.setAttribute("class", "about-chevron");
-    chevron.setAttribute("width", "16");
-    chevron.setAttribute("height", "16");
+    var chevron = h("span", { class: "about-chevron", "aria-hidden": "true" });
+    [["down", "M6 9l6 6 6-6"], ["up", "M6 15l6-6 6 6"]].forEach(function (pair) {
+      var svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", pair[0]);
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", "16");
+      svg.setAttribute("height", "16");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.5");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      var path = document.createElementNS(NS, "path");
+      path.setAttribute("d", pair[1]);
+      svg.appendChild(path);
+      chevron.appendChild(svg);
+    });
     row.appendChild(h("h2", { text: title }));
     row.appendChild(chevron);
     summary.appendChild(row);
@@ -12490,6 +12472,9 @@
     if (next.kind === "sign-out") {
       copy.textContent = "Sign out of Muse on this device?";
       yes.textContent = "Sign out";
+    } else if (next.kind === "delete-reason") {
+      copy.textContent = "Delete this reason?";
+      yes.textContent = "Delete";
     } else {
       var piece = byId(next.productId);
       var name = piece && piece.name ? piece.name : "This piece";
@@ -12510,6 +12495,7 @@
     closeConfirm();
     if (!pending) return;
     if (pending.kind === "sign-out") signOutAccount();
+    else if (pending.kind === "delete-reason") confirmDeleteFeedback(pending.key || "");
     else if (pending.kind === "closet" && pending.productId) removeFromCloset(pending.productId);
   }
 

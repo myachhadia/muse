@@ -686,7 +686,45 @@ textarea#dismiss-note { resize: none; }
   text-decoration-thickness: auto;
   text-underline-offset: auto;
 }
+button.style-title,
+button.rthumb {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.style-title {
+  font-size: 18px;
+  line-height: 26px;
+}
 .style-reason { margin: 0; }
+.style-row-copy [data-action="edit-reason"] {
+  display: inline-block;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+#modal.reason-edit .stack > button { flex: 1 1 0; min-height: 48px; }
+#modal.reason-edit #dismiss-save {
+  background: var(--color-ink, #161616);
+  border: 1px solid var(--color-ink, #161616);
+  color: var(--color-on-inverse, #fff);
+  box-shadow: var(--shadow-xs);
+}
+#modal.reason-edit #dismiss-save:hover:not(:disabled) {
+  background: var(--color-ink, #161616);
+  border-color: var(--color-ink, #161616);
+}
+#modal.reason-edit .form-row #dismiss-hint {
+  margin: 6px 0 0;
+  font: var(--text-small);
+  color: var(--color-muted);
+}
 .connect-bot {
   width: min(40rem, 100%);
   margin: 8px auto 28px;
@@ -1839,8 +1877,11 @@ button.purchased-badge { min-height: 44px; text-align: left; }
 .about-section > summary h2 { flex: 0 1 auto; margin: 0; padding: 0; text-align: center; font-weight: 600; }
 .about-section > :not(summary) { width: min(100%, 34rem); text-align: left; }
 .about .about-intro { text-align: center; }
-.about-chevron { flex: 0 0 auto; display: block; margin: 0; padding: 0; transform: rotate(90deg); transform-origin: center; transition: transform 160ms ease; }
-.about-section[open] > summary .about-chevron { transform: rotate(-90deg); }
+.about-chevron { flex: 0 0 auto; display: block; width: 16px; height: 16px; margin: 0; padding: 0; }
+.about-chevron svg { display: block; width: 16px; height: 16px; overflow: visible; }
+.about-chevron .up { display: none; }
+.about-section[open] > summary .about-chevron .down { display: none; }
+.about-section[open] > summary .about-chevron .up { display: block; }
 .about-prompt {
   margin: 0 0 var(--about-space);
   padding: 12px;
