@@ -23,6 +23,7 @@ Claim here before you branch. Clear the row when the PR merges or you drop it.
 | Owner | Task | Branch | PR | Started (PT) | Blocked on |
 | ----- | ---- | ------ | -- | ------------ | ---------- |
 | Lane | docs refresh | `muse/chief/handoff-status-2026-11-24` | #51 | 1:13 PM Nov 24 | |
+| Claude Code | Removed agents free their slot on the server (too_many_agents) | `muse/server/free-agent-slots` | #115 | 1:58 PM Nov 26 | |
 | Claude Code | Drop counts and the first-pick coach, centered reason box caret, closet reason box | `muse/ux/no-counts-no-coach` | #114 | 1:49 PM Nov 26 | |
 | Claude Code | Drop the passed overlay, rack header, landing, drawer, Style and Agents polish | `muse/ux/polish-pass-header-landing-drawer` | #112 | 1:38 PM Nov 26 | |
 | Claude Code | Faster pass and Undo toasts, drop See new picks, Remove agent on Agents, pass shows on Style at once | `muse/ux/faster-toasts-agent-remove` | #110 | 1:14 PM Nov 26 | |
