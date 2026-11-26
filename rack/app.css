@@ -656,13 +656,17 @@ button.account-nav {
   text-underline-offset: 3px;
 }
 #modal .form-row #dismiss-hint { margin: 0; }
-textarea#dismiss-note { resize: none; }
+/* One line tall with even padding so the caret sits in the middle; fitNote grows it as you type. */
+textarea#dismiss-note,
 #dismiss-note.is-multiline {
-  min-height: 82px;
-  height: 82px;
-  padding: 8px 12px;
-  line-height: 22px;
-  resize: vertical;
+  display: block;
+  box-sizing: border-box;
+  min-height: 44px;
+  height: 44px;
+  padding: 11px 12px;
+  line-height: 20px;
+  resize: none;
+  overflow-y: hidden;
 }
 .style-thumb, .style-mark {
   width: 48px;

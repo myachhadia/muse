@@ -2622,7 +2622,7 @@
       "data-action": "cat",
       "data-cat": ui.category,
       "aria-pressed": ui.subcategory ? "false" : "true"
-    }, ["All ", h("span", { class: "n", text: String(pool.length) })]));
+    }, ["All"]));
     var known = {};
     var entry = categoryByName(ui.category);
     if (entry) (entry.subcategories || []).forEach(function (sub) { known[sub.name] = true; });
@@ -2636,7 +2636,7 @@
         "data-cat": ui.category,
         "data-sub": name,
         "aria-pressed": ui.subcategory === name ? "true" : "false"
-      }, [name + " ", h("span", { class: "n", text: String(count) })]);
+      }, [name]);
       if (!count && ui.subcategory !== name) {
         pill.setAttribute("aria-disabled", "true");
         pill.setAttribute("tabindex", "-1");
@@ -2677,7 +2677,7 @@
         "data-action": "saved-cat",
         "data-cat": name,
         "aria-pressed": (ui.savedCategory || "All") === name ? "true" : "false",
-        text: name + " " + (counts[name] || 0)
+        text: name
       }));
     });
     return row;
@@ -2828,12 +2828,8 @@
     if (currentView === "discover" && ui.category !== "All" && !rackLoading) {
       var headingName = ui.subcategory || ui.category;
       var heading = h("h1", { class: "store-title", id: "rack-heading" });
-      heading.append(document.createTextNode(headingName + " "), h("span", { class: "count-sup", text: String(list.length) }));
+      heading.textContent = headingName;
       wrap.appendChild(heading);
-    }
-    if (currentView === "discover" && firstPickId) {
-      var coachPiece = byId(firstPickId);
-      if (coachPiece) wrap.appendChild(coachRow(coachPiece));
     }
     var tools = h("div", { class: "toolbar" });
     var countTotal = ORDER.length;
@@ -2853,15 +2849,6 @@
     tools.appendChild(count);
     if (currentView === "discover" || currentView === "saved" || currentView === "purchased") {
       tools.appendChild(h("button", { type: "button", class: "texty", "data-action": "open-filters", text: filterLabel() }));
-      if (latestProposalDate()) {
-        tools.appendChild(h("button", {
-          type: "button",
-          class: "texty",
-          "data-action": "new-tonight",
-          "aria-pressed": ui.newTonight ? "true" : "false",
-          text: "New tonight"
-        }));
-      }
       var savedView = currentView === "saved";
       var sortLabels = savedView
         ? { newest: "Newest", price: "Price", brand: "Brand" }
@@ -3398,7 +3385,7 @@
         "data-value": tab[0],
         "aria-selected": selected ? "true" : "false",
         "aria-pressed": selected ? "true" : "false"
-      }, [tab[1] + " ", h("span", { class: "n", text: String(counts[tab[0]]) })]));
+      }, [tab[1]]));
     });
     section.appendChild(tabs);
     var rows = everyone.filter(function (row) {
@@ -3865,7 +3852,7 @@
         "data-source": item[0],
         "aria-pressed": pressed ? "true" : "false"
       });
-      btn.append(document.createTextNode(item[1] + " "), h("span", { class: "n", text: String(counts[item[0]]) }));
+      btn.append(document.createTextNode(item[1]));
       bar.appendChild(btn);
     });
     return bar;
@@ -4259,7 +4246,7 @@
   function catCountButton(label, cat, sub) {
     var btn = h("button", { type: "button", "data-action": "cat", "data-cat": cat });
     if (sub) btn.setAttribute("data-sub", sub);
-    btn.append(h("span", { class: "cat-label", text: label }), h("span", { class: "cat-count", text: "0" }));
+    btn.append(h("span", { class: "cat-label", text: label }));
     return btn;
   }
 
@@ -4748,8 +4735,7 @@
   function render() {
     renderedHash = location.hash || "";
     var loc = parseLocation(location.hash);
-    var pick = firstPick();
-    firstPickId = pick && coachFresh(pick) ? pick.id : "";
+    firstPickId = "";
     if (loc.view === "discover") {
       ui.category = loc.category;
       ui.subcategory = loc.subcategory;
@@ -4911,7 +4897,12 @@
       }));
       info.appendChild(yours);
     }
-    if (isPurchased(p.id)) info.appendChild(purchaseBecause(p));
+    // "Your reason" already shows the purchase reason; skip the repeat below it
+    // unless a purchase Undo or a recorded size only lives in that block.
+    var boughtEvent = isPurchased(p.id) ? latestPurchaseEvent(p.id) : null;
+    var purchaseUndo = state.undo && state.undo.kind === "purchase" && state.undo.productId === p.id;
+    var repeatsReason = !!(yourReason && yourReason.kind === "Bought" && !purchaseUndo && !(boughtEvent && boughtEvent.size));
+    if (isPurchased(p.id) && !repeatsReason) info.appendChild(purchaseBecause(p));
 
     var whyKids = [];
     if (p.why_muse_picked) whyKids.push(reasonBlock(p));
@@ -5195,6 +5186,7 @@
     reasonEditChrome(true);
     var dialog = document.getElementById("modal");
     if (!dialog.open) dialog.showModal();
+    fitNote(document.getElementById("dismiss-note"));
     note.focus();
   }
 
@@ -5236,6 +5228,7 @@
     var dialog = document.getElementById("modal");
     parkUndo();
     if (!dialog.open) dialog.showModal();
+    fitNote(document.getElementById("dismiss-note"));
     note.focus();
   }
 
@@ -5374,6 +5367,7 @@
     parkFeedbackHint(false);
     parkUndo();
     if (!dialog.open) dialog.showModal();
+    fitNote(note);
     note.focus();
   }
 
@@ -6127,7 +6121,18 @@
     }
   }
 
+  // The reason box starts one line tall with even padding, so the caret sits
+  // in the middle, then grows with the text up to a few lines.
+  function fitNote(field) {
+    if (!field || field.tagName !== "TEXTAREA") return;
+    field.style.height = "";
+    var next = Math.min(Math.max(field.scrollHeight + 2, 44), 140);
+    field.style.height = next + "px";
+    field.style.overflowY = field.scrollHeight + 2 > 140 ? "auto" : "hidden";
+  }
+
   function onInput(e) {
+    if (e.target.id === "dismiss-note") fitNote(e.target);
     if (e.target.id === "q") {
       ui.q = e.target.value;
       say(visibleProducts().length + " pieces.");
@@ -7306,7 +7311,7 @@
       var captionBox = document.getElementById("style-caption").getBoundingClientRect();
       var emptyBox = document.getElementById("style-empty").getBoundingClientRect();
       check("style-summary-width", Math.abs(summaryBox.width - styleBox.width) <= 1 && Math.abs(captionBox.left - styleBox.left) <= 1 && Math.abs(emptyBox.left - captionBox.left) <= 1);
-      check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All 0") !== -1 && text(".reason-edit-tabs").indexOf("Saved 0") !== -1 && text(".reason-edit-tabs").indexOf("Passed 0") !== -1 && text(".reason-edit-tabs").indexOf("Bought 0") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed") === -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
+      check("reason-edit-empty", text("#reason-edit-heading") === "Your reasons" && text("#reason-edit-lead") === "Changed your mind about a reason? Edit it here." && text(".reason-edit-tabs").indexOf("All") !== -1 && text(".reason-edit-tabs").indexOf("Saved") !== -1 && text(".reason-edit-tabs").indexOf("Passed") !== -1 && text(".reason-edit-tabs").indexOf("Bought") !== -1 && text(".reason-edit-tabs").indexOf("Dismissed") === -1 && !document.querySelector(".style-row") && !document.querySelector(".reason-edit-row"));
       state.feedbackEvents.push({
         event_id: "agent-made",
         action: "save",
@@ -7337,7 +7342,7 @@
         });
       }
       var reasonRow = haloReasonRow();
-      check("reason-edit-row", text("#reason-edit-heading") === "Your reasons" && text(".reason-edit-tabs").indexOf("All 1") !== -1 && text(".reason-edit-tabs").indexOf("Saved 1") !== -1 && reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && reasonRow[0].querySelectorAll("[aria-label='Delete']").length === 1);
+      check("reason-edit-row", text("#reason-edit-heading") === "Your reasons" && text(".reason-edit-tabs").indexOf("All") !== -1 && text(".reason-edit-tabs").indexOf("Saved") !== -1 && reasonRow.length === 1 && !document.querySelector(".reason-edit-row") && reasonRow[0].querySelector(".style-kind").textContent === "Saved" && reasonRow[0].textContent.indexOf("The waist is easy.") !== -1 && reasonRow[0].querySelectorAll("[data-action='edit-reason']").length === 1 && reasonRow[0].querySelectorAll("[aria-label='Delete']").length === 1);
       reasonRow[0].querySelector("[data-action='edit-reason']").click();
       check("reason-edit-open", document.getElementById("modal").open && document.getElementById("dismiss-note").value === "The waist is easy." && document.querySelector("#modal [data-action='skip-feedback']").textContent === "Cancel" && document.activeElement === document.getElementById("dismiss-note"));
       var editSave = document.getElementById("dismiss-save");
@@ -8124,7 +8129,7 @@
       document.querySelector("#cat-nav > .cat-item > [data-cat='Outerwear']").click();
       check("layers", !!document.querySelector("[data-product='real-cottonon-bomber']") && !!document.querySelector("[data-product='real-alpine-vest']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
       check("category-url", (location.hash || "").indexOf("outerwear") !== -1 && text("#breadcrumb").indexOf("All Clothing") !== -1 && text("#breadcrumb").indexOf("Outerwear") !== -1);
-      check("rack-heading", !!document.getElementById("rack-heading") && document.getElementById("rack-heading").childNodes[0].textContent.indexOf("Outerwear") === 0 && document.querySelector("#rack-heading .count-sup").textContent === String(document.querySelectorAll("#grid .card").length));
+      check("rack-heading", !!document.getElementById("rack-heading") && document.getElementById("rack-heading").textContent === "Outerwear" && !document.querySelector("#rack-heading .count-sup"));
       check("no-picked-label", text("#grid").indexOf("Picked for you") === -1 && !!document.querySelector("#grid .name-btn"));
       clearFilters();
       check("category-cleared", (location.hash || "").indexOf("outerwear") === -1);
@@ -8145,8 +8150,7 @@
       var accessoryPills = Array.prototype.map.call(document.querySelectorAll("#subcats .subcat"), function (btn) { return btn.textContent.replace(/\s+\d+$/, ""); });
       check("accessories-pills", text("#breadcrumb").indexOf("Accessories") !== -1 && accessoryPills.join("|") === "All|Hats|Bags|Belts|Other");
       var accessoryShown = document.querySelectorAll("#grid .card").length;
-      var accessoryTitle = document.querySelector("#rack-heading .count-sup").textContent;
-      check("r038-filter", document.getElementById("count").textContent === accessoryShown + " of " + accessoryTitle && accessoryTitle === String(accessoryShown));
+      check("r038-filter", document.getElementById("count").textContent === accessoryShown + " of " + accessoryShown && text("#rack-heading") === "Accessories" && !document.querySelector("#subcats .n, .cat-menu .cat-count"));
       var hatsBtn = document.querySelector("#subcats [data-sub='Hats']");
       hatsBtn.click();
       check("accessories-hats", hatsBtn.getAttribute("aria-disabled") === "true" ? ui.subcategory !== "Hats" : (ui.category === "Accessories" && ui.subcategory === "Hats" && (location.hash || "").indexOf("accessories/hats") !== -1));
@@ -8164,7 +8168,7 @@
       go(categoryHash("Dresses"));
       var passAfter = document.querySelectorAll("#grid .card").length;
       var passCard = document.querySelector("#grid [data-product='" + passId + "']");
-      check("r038-passed", passBefore > 0 && passAfter === passBefore - 1 && !passCard && document.getElementById("count").textContent === passAfter + " of " + passAfter && document.querySelector("#rack-heading .count-sup").textContent === String(passAfter));
+      check("r038-passed", passBefore > 0 && passAfter === passBefore - 1 && !passCard && document.getElementById("count").textContent === passAfter + " of " + passAfter);
       check("pass-no-overlay", !document.querySelector(".card.is-passed") && !document.querySelector("#grid .passed") && !document.querySelector("#grid [data-action='undo-pass']"));
       var readsWas = state.styleReadsAvailable;
       var accountEventsWas = state.accountEvents;
@@ -8847,8 +8851,7 @@
       var proposalLink = document.querySelector("#drawer a.btn-primary");
       check("proposal-drawer", document.getElementById("drawer").open && !document.querySelector("#drawer img") && text("#drawer").indexOf("A clean black shape.") !== -1 && text("#drawer").indexOf("2099-01-01") === -1 && text("#drawer").indexOf("New from Muse") !== -1 && text("#drawer").indexOf("Photo hidden until image rights are cleared.") === -1 && !!proposalLink && proposalLink.textContent === "Open at retailer" && proposalLink.target === "_blank" && proposalLink.rel.indexOf("noopener") !== -1 && proposalLink.rel.indexOf("noreferrer") !== -1 && proposalLink.getAttribute("href") === tonight.product_url && text("#drawer").indexOf("No rating on file.") === -1 && text("#drawer").indexOf("smooth waistband") === -1 && drawerSections().join("|") === "Why this reference|Fit and pattern" && text("#drawer").indexOf("Availability not confirmed yet.") !== -1 && text("#drawer").indexOf("Size availability is unknown.") === -1);
       document.getElementById("drawer").close();
-      document.querySelector("[data-action='new-tonight']").click();
-      check("new-tonight", document.querySelectorAll("#grid .card").length === 1 && !!document.querySelector("[data-product='test-muse-tonight']") && !document.querySelector("[data-product='test-muse-older']") && !document.querySelector("[data-product='real-cottonon-blue-top']"));
+      check("no-new-tonight", !document.querySelector("[data-action='new-tonight']"));
       clearFilters();
       check("picks-keep-state", localStorage.getItem(KEY) === savedBefore);
       [tonight.id, older.id, gone.id].forEach(function (id) {
@@ -9351,10 +9354,10 @@
           var savedNames = savedSortEl ? Array.prototype.map.call(savedSortEl.options, function (o) { return o.value; }).join("|") : "";
           var savedChips = document.querySelectorAll("#saved-chips .chip");
           var allChip = document.querySelector("#saved-chips [data-cat='All']");
-          var chipCounts = savedChips.length > 0 && Array.prototype.every.call(savedChips, function (chip) { return / \d+$/.test(chip.textContent); });
+          var chipCounts = savedChips.length > 0 && Array.prototype.every.call(savedChips, function (chip) { return !/\d/.test(chip.textContent); });
           var savedHeart = document.querySelector("#grid .save[aria-pressed='true'] svg");
           var heartFill = savedHeart ? getComputedStyle(savedHeart).fill : "";
-          check("saved-chips", savedNames === "newest|price|brand" && savedSortEl.value === "brand" && savedChips.length >= 2 && !!allChip && Number(allChip.textContent.replace(/.* /, "")) >= 2 && chipCounts && allChip.getAttribute("aria-pressed") === "true");
+          check("saved-chips", savedNames === "newest|price|brand" && savedSortEl.value === "brand" && savedChips.length >= 2 && !!allChip && allChip.textContent === "All" && chipCounts && allChip.getAttribute("aria-pressed") === "true");
           check("saved-heart", !!savedHeart && heartFill !== "none" && heartFill !== "rgba(0, 0, 0, 0)" && heartFill !== "transparent");
           var otherChip = document.querySelector("#saved-chips .chip:not([data-cat='All'])");
           if (otherChip) otherChip.click();
@@ -9415,34 +9418,7 @@
           agentGrants.push({ client_id: "https://claude.example/coach", label: "Closet scout", agent_type: "Claude", name: "Claude", status: "healthy" });
           clearCoachSeen();
           go("#store/discover");
-          var firstCard = document.querySelector("#grid .card.is-first");
-          var coach = document.querySelector(".coach");
-          check("first-pick", firstPick().id === "coach-old" && !!firstCard && firstCard.getAttribute("data-product") === "coach-old" && firstCard.querySelector(".newtag").textContent === "New" && !document.querySelector("#grid [data-product='coach-new'] .newtag"));
-          check("coach-row", !!coach && coach.textContent.indexOf("Your first pick is in.") !== -1 && coach.textContent.indexOf("Closet scout on Claude added it") !== -1 && coach.querySelector("[data-action='see-why']").textContent === "See why" && coach.querySelector("[data-action='dismiss-coach']").getAttribute("aria-label") === "Dismiss");
-          coach.querySelector("[data-action='see-why']").click();
-          var whyOpen = document.querySelector("#drawer details[open] > summary h3");
-          check("see-why", document.getElementById("drawer").open && !!whyOpen && whyOpen.textContent === "Why this piece" && text("#drawer").indexOf("The older one.") !== -1);
-          check("coach-seen", !document.querySelector(".coach") && !document.querySelector(".newtag") && coachSeenId() === "coach-old");
-          clearCoachSeen();
-          go("#store/discover");
-          document.querySelector("[data-action='dismiss-coach']").click();
-          check("coach-dismiss", !document.querySelector(".coach") && !document.querySelector(".newtag") && coachSeenId() === "coach-old");
-          clearCoachSeen();
-          delete state.saved["coach-old"];
-          go("#store/discover");
-          document.querySelector("#grid [data-product='coach-old'] [data-action='save']").click();
-          document.querySelector("#modal [data-action='skip-feedback']").click();
-          check("coach-save", !document.querySelector(".coach") && !document.querySelector(".newtag") && coachSeenId() === "coach-old");
-          delete state.saved["coach-old"];
-          clearCoachSeen();
-          state.dismissed["coach-old"] = { reasons: [], note: "" };
-          go("#store/discover");
-          check("coach-passed", !document.querySelector(".coach") && !document.querySelector(".card.is-first") && !document.querySelector(".newtag") && coachSeenId() === "");
-          delete state.dismissed["coach-old"];
-          coachOlder.added_at = new Date(Date.now() - 8 * coachDay).toISOString();
-          go("#store/discover");
-          check("coach-stale", firstPick().id === "coach-old" && !document.querySelector(".coach") && !document.querySelector(".newtag"));
-          clearCoachSeen();
+          check("no-coach", !document.querySelector(".coach") && !document.querySelector(".newtag") && !document.querySelector(".card.is-first"));
           var backOpener = document.querySelector("[data-product='real-alpine-vest'] [data-action='open']");
           ui.drawerOpener = backOpener;
           ui.focusKey = "open-real-alpine-vest";
