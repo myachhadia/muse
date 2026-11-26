@@ -6970,6 +6970,35 @@
     function check(name, cond, extra) {
       results.push((cond ? "PASS " : "FAIL ") + name + (extra ? " — " + extra : ""));
     }
+    check("fixture-photos", (function () {
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", "preview-fixtures.js", false);
+        xhr.send();
+        if (xhr.status !== 200 || !xhr.responseText) return false;
+        var box = {};
+        new Function("window", xhr.responseText)(box);
+        var items = box.MUSE_PREVIEW && box.MUSE_PREVIEW.items;
+        if (!items || !items.length) return false;
+        var seen = {};
+        for (var i = 0; i < items.length; i++) {
+          var item = items[i];
+          var url = item.image_url;
+          if (typeof url !== "string" || !/^https:\/\//.test(url)) return false;
+          var photos = [url].concat(item.image_urls || []);
+          for (var j = 0; j < photos.length; j++) {
+            var photo = photos[j];
+            if (typeof photo !== "string" || !/^https:\/\//.test(photo)) return false;
+            var key = photo.split("?")[0];
+            if (seen[key] && seen[key] !== item.id) return false;
+            seen[key] = item.id;
+          }
+        }
+        return true;
+      } catch (err) {
+        return false;
+      }
+    })());
     var headerProbeStarted = false;
     function finishReport() {
       if (!headerProbeStarted) {
@@ -10557,17 +10586,17 @@
   }
 
   var LANDING_PHOTOS = [
-    "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=640&q=70",
+    "https://images.pexels.com/photos/9604303/pexels-photo-9604303.jpeg?auto=compress&cs=tinysrgb&w=640",
+    "https://images.pexels.com/photos/17822244/pexels-photo-17822244.jpeg?auto=compress&cs=tinysrgb&w=640",
     "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1434389677669-e08b4cac3105?auto=format&fit=crop&w=640&q=70",
+    "https://images.pexels.com/photos/27786098/pexels-photo-27786098.jpeg?auto=compress&cs=tinysrgb&w=640",
     "https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1539533018447-63fcce2678e3?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1518310383802-640c2de311b2?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=640&q=70",
-    "https://images.unsplash.com/photo-1590874103328-eac38a683ce7?auto=format&fit=crop&w=640&q=70"
+    "https://images.pexels.com/photos/13917246/pexels-photo-13917246.jpeg?auto=compress&cs=tinysrgb&w=640",
+    "https://images.pexels.com/photos/39202949/pexels-photo-39202949.jpeg?auto=compress&cs=tinysrgb&w=640",
+    "https://images.pexels.com/photos/30887099/pexels-photo-30887099.jpeg?auto=compress&cs=tinysrgb&w=640",
+    "https://images.pexels.com/photos/32228253/pexels-photo-32228253.jpeg?auto=compress&cs=tinysrgb&w=640",
+    "https://images.pexels.com/photos/6371786/pexels-photo-6371786.jpeg?auto=compress&cs=tinysrgb&w=640",
+    "https://images.pexels.com/photos/7825919/pexels-photo-7825919.jpeg?auto=compress&cs=tinysrgb&w=640"
   ];
 
   function landingPhoto(index) {
@@ -10617,7 +10646,7 @@
     rack.appendChild(h("div", { class: "mu-head" }, [h("b", { text: "MUSE" }), h("span", { text: "Rack · Saved · Closet · Style" })]));
     var rackGrid = h("div", { class: "mgrid" });
     [
-      ["Wool overshirt", "A.P.C. · $275", true],
+      ["Olive shirt jacket", "A.P.C. · $275", true],
       ["Black midi skirt", "Madewell · $128", false],
       ["Boxy cotton tee", "COS · $45", false],
       ["Straight jean", "Everlane · $98", false]

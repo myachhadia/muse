@@ -339,13 +339,26 @@
     });
   }
 
+  function recommendationColor(item) {
+    var color = item && item.color;
+    if (!color || typeof color !== "object") return {};
+    var name = plainText(color.official_name);
+    var visual = plainText(color.visual_description);
+    if (!name && !visual) return {};
+    var out = {};
+    if (name) out.official_name = name;
+    if (visual) out.visual_description = visual;
+    return out;
+  }
+
   function recommendationPiece(item) {
     var price = item.price ? Number(item.price.amount) : null;
     var compareAt = item.price && item.price.compare_at != null ? Number(item.price.compare_at) : null;
     var shots = recommendationShots(item);
     var evidence = { provenance: item.recommendation_source || "Recommendation" };
     if (isFinite(compareAt) && compareAt > 0) evidence.compare_at_price = compareAt;
-    return {
+    var size = plainText(item.size);
+    var piece = {
       id: item.id,
       name: item.title,
       brand: item.brand_name || "",
@@ -363,7 +376,7 @@
       reviews: { rating: null, count: null, note: "No rating on file." },
       category: item.category || "",
       subcategory: item.subcategory || "",
-      color: {},
+      color: recommendationColor(item),
       buyability_reason: "A recommendation. Stock, reviews, and ratings are unknown. Opening the link is not a purchase.",
       currently_buyable: false,
       buyable_for_user: false,
@@ -380,6 +393,8 @@
       agent_client_id: plainText(item.agent_client_id),
       agent_name: plainText(item.agent_name)
     };
+    if (size) piece.user_size = { value: size };
+    return piece;
   }
 
   function clip(value) {

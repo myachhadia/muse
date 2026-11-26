@@ -23,13 +23,14 @@ window.MUSE_PREVIEW = {
       source: "bot",
       recommendation_source: "preview",
       url: "https://www.reformation.com/",
-      title: "Cobalt slip dress",
+      title: "Navy satin slip",
       category: "Dresses",
-      subcategory: "Mini",
+      subcategory: "Midi",
       brand_name: "Reformation",
       price: { amount: "228.00", currency: "USD", compare_at: "320.00" },
-      image_url: "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=640&q=70",
-      why_picked: "The slip is simple, and cobalt is a color she already wears.",
+      color: { official_name: "Navy", visual_description: "navy" },
+      image_url: "https://images.pexels.com/photos/32192276/pexels-photo-32192276.jpeg?auto=compress&cs=tinysrgb&w=640",
+      why_picked: "The slip is simple, and navy is a color she already wears.",
       created_at: "2026-11-23T12:00:00.000Z"
     },
     {
@@ -42,11 +43,8 @@ window.MUSE_PREVIEW = {
       subcategory: "T-Shirts",
       brand_name: "COS",
       price: { amount: "45.00", currency: "USD" },
+      color: { official_name: "White", visual_description: "white" },
       image_url: "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70",
-      image_urls: [
-        "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70",
-        "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=640&q=70"
-      ],
       why_picked: "A plain tee with a shoulder she likes.",
       created_at: "2026-11-23T11:00:00.000Z"
     },
@@ -60,7 +58,8 @@ window.MUSE_PREVIEW = {
       subcategory: "Pullovers",
       brand_name: "Arket",
       price: { amount: "89.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1434389677669-e08b4cac3105?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "Ivory", visual_description: "ivory" },
+      image_url: "https://images.pexels.com/photos/13917246/pexels-photo-13917246.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "The ivory knit is quiet and warm enough for the office.",
       created_at: "2026-11-23T10:00:00.000Z"
     },
@@ -74,7 +73,8 @@ window.MUSE_PREVIEW = {
       subcategory: "Straight",
       brand_name: "Everlane",
       price: { amount: "98.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "Indigo", visual_description: "indigo" },
+      image_url: "https://images.pexels.com/photos/27786098/pexels-photo-27786098.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "A straight leg she already reaches for.",
       created_at: "2026-11-23T09:00:00.000Z"
     },
@@ -88,7 +88,9 @@ window.MUSE_PREVIEW = {
       subcategory: "Wide Leg",
       brand_name: "Toteme",
       price: { amount: "340.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "Black", visual_description: "black" },
+      size: "6",
+      image_url: "https://images.pexels.com/photos/30887099/pexels-photo-30887099.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "The wool trouser is already in the closet.",
       created_at: "2026-11-23T08:00:00.000Z"
     },
@@ -102,7 +104,8 @@ window.MUSE_PREVIEW = {
       subcategory: "Midi & Maxi Skirts",
       brand_name: "Madewell",
       price: { amount: "128.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "Black", visual_description: "black" },
+      image_url: "https://images.pexels.com/photos/17822244/pexels-photo-17822244.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "The midi length works with the knits.",
       created_at: "2026-11-23T07:00:00.000Z"
     },
@@ -111,13 +114,14 @@ window.MUSE_PREVIEW = {
       source: "bot",
       recommendation_source: "preview",
       url: "https://www.apc-us.com/",
-      title: "Wool overshirt",
+      title: "Olive shirt jacket",
       category: "Outerwear",
       subcategory: "Jackets",
       brand_name: "A.P.C.",
       price: { amount: "275.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1539533018447-63fcce2678e3?auto=format&fit=crop&w=640&q=70",
-      why_picked: "A coat that layers over the ivory crew.",
+      color: { official_name: "Olive", visual_description: "olive" },
+      image_url: "https://images.pexels.com/photos/9604303/pexels-photo-9604303.jpeg?auto=compress&cs=tinysrgb&w=640",
+      why_picked: "A shirt jacket that layers over the ivory crew.",
       created_at: "2026-11-23T06:00:00.000Z"
     },
     {
@@ -130,7 +134,9 @@ window.MUSE_PREVIEW = {
       subcategory: "Other",
       brand_name: "Outdoor Voices",
       price: { amount: "100.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1518310383802-640c2de311b2?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "White", visual_description: "white" },
+      size: "S",
+      image_url: "https://images.pexels.com/photos/32228253/pexels-photo-32228253.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "She wears this to walk, not as a dress for dinner.",
       created_at: "2026-11-23T05:00:00.000Z"
     },
@@ -144,8 +150,9 @@ window.MUSE_PREVIEW = {
       subcategory: "Belts",
       brand_name: "Cuyana",
       price: { amount: "78.00", currency: "USD" },
-      image_url: null,
-      why_picked: "A narrow belt for the wool trouser. No photo was on the page.",
+      color: { official_name: "Black", visual_description: "black" },
+      image_url: "https://images.pexels.com/photos/6371786/pexels-photo-6371786.jpeg?auto=compress&cs=tinysrgb&w=640",
+      why_picked: "A narrow belt for the wool trouser.",
       created_at: "2026-11-23T04:00:00.000Z"
     },
     {
@@ -153,13 +160,14 @@ window.MUSE_PREVIEW = {
       source: "bot",
       recommendation_source: "preview",
       url: "https://www.stories.com/",
-      title: "Black linen midi dress with a square neck, covered buttons, and a skirt that moves when she walks to dinner",
+      title: "Black square-neck midi",
       category: "Dresses",
       subcategory: "Midi",
       brand_name: "& Other Stories",
       price: { amount: "168.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=640&q=70",
-      why_picked: "The print is small enough to wear on a work day.",
+      color: { official_name: "Black", visual_description: "black" },
+      image_url: "https://images.pexels.com/photos/29652530/pexels-photo-29652530.jpeg?auto=compress&cs=tinysrgb&w=640",
+      why_picked: "A black midi she can wear to dinner.",
       created_at: "2026-11-23T03:00:00.000Z"
     },
     {
@@ -172,7 +180,8 @@ window.MUSE_PREVIEW = {
       subcategory: "Jackets",
       brand_name: "Arket",
       price: { amount: "350.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "Black", visual_description: "black" },
+      image_url: "https://images.pexels.com/photos/39202949/pexels-photo-39202949.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "The leather is plain, not styled like a costume.",
       created_at: "2026-11-23T02:00:00.000Z"
     },
@@ -186,7 +195,8 @@ window.MUSE_PREVIEW = {
       subcategory: "T-Shirts",
       brand_name: "Reformation",
       price: { amount: "78.00", currency: "USD" },
-      image_url: "https://images.unsplash.com/photo-1590874103328-eac38a683ce7?auto=format&fit=crop&w=640&q=70",
+      color: { official_name: "White", visual_description: "white" },
+      image_url: "https://images.pexels.com/photos/7825919/pexels-photo-7825919.jpeg?auto=compress&cs=tinysrgb&w=640",
       why_picked: "The cloth is good, but the hem is too short.",
       created_at: "2026-11-23T01:00:00.000Z"
     }
