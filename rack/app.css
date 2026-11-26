@@ -2670,3 +2670,11 @@ details:not([open]) > :not(summary) { display: none; }
   #landing .privacy, #landing .band { display: flex; flex-direction: column; align-items: stretch; }
   #landing .feat-body h3, #landing .just, #landing .mt .t { white-space: normal; }
 }
+
+/* Agents page: Remove on each connected agent, removed agents tucked into a collapsed list. */
+.agent-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.agent-foot .agent-meta { margin: 0; }
+.agent-foot .agent-remove { min-height: 44px; padding: 0 16px; border-radius: 999px; font-size: 14px; flex: none; }
+.agents-gone { margin-top: 24px; }
+.agents-gone summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); font-size: 14px; }
+.agents-gone > .agent-meta { margin: 0 0 12px; }

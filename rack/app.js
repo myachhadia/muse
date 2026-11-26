@@ -1143,14 +1143,8 @@
       );
       return showing;
     }
-    if (newerThanRequest(request.requested_at).length) {
-      var found = h("div", { id: "scan-notice", class: "scan-notice", role: "status" });
-      found.append(
-        h("p", { class: "scan-notice-title", text: "New picks are on your rack." }),
-        h("button", { type: "button", class: "texty", "data-action": "see-new-picks", text: "See new picks" })
-      );
-      return found;
-    }
+    // New picks already sit first on the rack, so no "See new picks" notice.
+    if (newerThanRequest(request.requested_at).length) return null;
     if (request.fulfilled_at) return null;
     var pending = h("div", { id: "scan-notice", class: "scan-notice", role: "status" });
     pending.append(
@@ -1400,6 +1394,8 @@
   }
 
   var undoTimer = 0;
+  // How long an Undo toast stays up. Hover or focus on the toast pauses it.
+  var UNDO_MS = 3000;
 
   function remember(label) {
     state.undo = {
@@ -1423,11 +1419,11 @@
     var bar = document.querySelector(".undo-bar");
     if (!bar) return;
     if (bar.getAttribute("data-armed") === "true") {
-      undoTimer = setTimeout(expireUndo, Number(bar.getAttribute("data-remaining") || "6000"));
+      undoTimer = setTimeout(expireUndo, Number(bar.getAttribute("data-remaining") || String(UNDO_MS)));
       return;
     }
     bar.setAttribute("data-armed", "true");
-    var remaining = 6000;
+    var remaining = UNDO_MS;
     var started = Date.now();
     function schedule() {
       if (undoTimer) clearTimeout(undoTimer);
@@ -1483,6 +1479,7 @@
 
   function undoPass(id) {
     if (!state.dismissed[id]) return;
+    dropLocalDismiss(id);
     if (ui.passHold === id) ui.passHold = "";
     if (onRackHold(id)) {
       if (rackHolds[id]) clearTimeout(rackHolds[id]);
@@ -1707,7 +1704,7 @@
 
   // A piece you pass stays on the Rack, dimmed with Undo, for PASS_HOLD_MS.
   // Then it fades and leaves the grid. Hover or focus on the card waits.
-  var PASS_HOLD_MS = 5000;
+  var PASS_HOLD_MS = 2500;
   var rackHolds = {};
 
   function onRackHold(id) {
@@ -1728,7 +1725,7 @@
     if (!onRackHold(id)) return;
     var el = document.querySelector("#grid [data-product='" + id + "']");
     if (!immediate && el && (el.matches(":hover") || el.contains(document.activeElement) || document.querySelector("dialog[open]"))) {
-      rackHolds[id] = setTimeout(function () { releaseRackHold(id); }, 2000);
+      rackHolds[id] = setTimeout(function () { releaseRackHold(id); }, 1000);
       return;
     }
     if (rackHolds[id]) clearTimeout(rackHolds[id]);
@@ -3197,7 +3194,7 @@
       var piece = byId(id);
       rows.push({
         id: id,
-        eventId: feedbackKey(dismissEvent),
+        eventId: dismissEvent && dismissEvent.local ? "" : feedbackKey(dismissEvent),
         deleteKey: id,
         kind: "Passed",
         title: piece && piece.name ? piece.name : "Piece",
@@ -5468,6 +5465,32 @@
     state.dismissed[id] = next;
   }
 
+  // Signed-in Style lists a pass only once the account's events include it.
+  // Add a local stand-in now so the pass shows at once; the next account load
+  // replaces state.accountEvents with the server's copy.
+  function noteLocalDismiss(id) {
+    if (!Array.isArray(state.accountEvents)) return;
+    var key = "local-dismiss:" + id;
+    state.accountEvents = state.accountEvents.filter(function (ev) { return !ev || ev.event_id !== key; });
+    state.accountEvents.push({
+      event_id: key,
+      action: "dismiss",
+      product_id: id,
+      reason: "",
+      reason_chips: [],
+      note: "",
+      created_at: new Date().toISOString(),
+      agent_read_at: null,
+      local: true
+    });
+  }
+
+  function dropLocalDismiss(id) {
+    if (!Array.isArray(state.accountEvents)) return;
+    var key = "local-dismiss:" + id;
+    state.accountEvents = state.accountEvents.filter(function (ev) { return !ev || ev.event_id !== key; });
+  }
+
   function commitDismiss(id) {
     var piece = byId(id);
     if (!piece) return;
@@ -5483,6 +5506,7 @@
       if (currentView === "saved") ui.passHold = id;
     }
     if (currentView === "discover") holdOnRack(id);
+    noteLocalDismiss(id);
     appendFeedback(id, "dismiss", [], "");
     syncDismiss(id);
     if (firstPick() && firstPick().id === id) markCoachSeen(id);
@@ -5902,6 +5926,8 @@
       closeConfirm();
     } else if (action === "confirm-yes") {
       runConfirm();
+    } else if (action === "remove-agent") {
+      askConfirm({ kind: "agent", grantId: t.getAttribute("data-id") || "" });
     } else if (action === "reload-usage") {
       profileLoad = 0;
       window.__museUsage = null;
@@ -6138,10 +6164,6 @@
       document.getElementById("mark").close();
     } else if (action === "open-scan") {
       openScan(t);
-    } else if (action === "see-new-picks") {
-      if (state.scanRequest && state.scanRequest.requested_at) ui.addedAfter = state.scanRequest.requested_at;
-      say("Showing new picks.");
-      render();
     } else if (action === "show-all-picks") {
       ui.addedAfter = "";
       say("Showing all picks.");
@@ -6846,7 +6868,7 @@
     var dialog = document.getElementById("agents");
     function card(id) { return page && page.querySelector("article.agent[data-grant='" + id + "']"); }
     function oneButton(node, label) {
-      var buttons = node ? node.querySelectorAll("button") : [];
+      var buttons = node ? node.querySelectorAll(".agent-line button") : [];
       return buttons.length === 1 && buttons[0].textContent === label;
     }
     var working = card("status-working");
@@ -6864,6 +6886,25 @@
       return !!node && node.getAttribute("data-app") === app && !!img && img.getAttribute("src") === src && img.getAttribute("alt") === "" && img.getAttribute("width") === "20";
     }
     check("status-marks", !!page && page.classList.contains("page") && page.id === "agents-page" && markOk(working, "chatgpt", "chatgpt.svg") && working.querySelector(".agent-app").textContent === "ChatGPT" && markOk(setup, "claude", "claude.svg") && markOk(quiet, "grok", "grok.svg") && markOk(paused, "gemini", "gemini.svg") && markOk(gone, "copilot", "copilot.png"));
+    function txt(sel) { var node = document.querySelector(sel); return node ? node.textContent : ""; }
+    var liveRemoves = [working, setup, quiet, paused].every(function (node) { return !!node && !!node.querySelector(".agent-foot [data-action='remove-agent']"); });
+    check("agent-remove-buttons", liveRemoves && !!gone && !gone.querySelector("[data-action='remove-agent']") && !!gone.closest("details#agents-page-gone") && !working.closest("details") && txt("#agents-page-gone summary") === "Removed (1)");
+    var apiWas = window.MuseAccount && window.MuseAccount.api;
+    var revoked = [];
+    var stubApi = Object.create(accountApi() || {});
+    function settleNow(value) { return { then: function (ok) { ok(value); return this; } }; }
+    stubApi.revokeAgent = function (id) { revoked.push(id); return settleNow({ revoked: true }); };
+    stubApi.listAgents = function () { return settleNow({ agents: agentGrants }); };
+    stubApi.session = function () { return { email: "ada@example.com" }; };
+    var accountApiWas = accountApi;
+    accountApi = function () { return stubApi; };
+    working.querySelector("[data-action='remove-agent']").click();
+    var sureDialog = document.getElementById("sure");
+    check("agent-remove-confirm", !!sureDialog && sureDialog.open && txt("#sure-copy").indexOf("Remove Closet scout?") === 0 && txt("#sure-copy").indexOf("Picks it already wrote stay on your rack.") !== -1 && txt("#sure-yes") === "Remove" && revoked.length === 0);
+    document.querySelector("#sure [data-action='confirm-yes']").click();
+    check("agent-remove-revokes", revoked.join(",") === "status-working" && !sureDialog.open && !document.querySelector("#agents-page-list article.agent[data-grant='status-working']") && !!document.querySelector("#agents-page-gone article.agent[data-grant='status-working']") && txt("#agents-page-gone summary") === "Removed (2)", [revoked.join(","), sureDialog.open, !!document.querySelector("#agents-page-list article.agent[data-grant='status-working']"), !!document.querySelector("#agents-page-gone article.agent[data-grant='status-working']"), txt("#agents-page-gone summary"), currentView].join(" | "));
+    accountApi = accountApiWas;
+    void apiWas;
     agentGrants = savedGrants;
     agentItems = savedItems;
     agentListNote = savedNote;
@@ -7761,11 +7802,7 @@
       state.scanRequest.fulfilled_at = "2026-11-23T01:00:01.000Z";
       render();
       if (scanEnabled()) {
-        check("scan-new-picks", !!document.querySelector("[data-action='see-new-picks']") && !document.querySelector("#scan-notice .scan-spinner") && text("#scan-notice").indexOf("See new picks") !== -1);
-        document.querySelector("[data-action='see-new-picks']").click();
-        check("scan-new-filter", document.querySelectorAll("#grid .card").length === 1 && document.querySelector("#grid .card").getAttribute("data-product") === "hosted-new" && !!document.querySelector("[data-action='show-all-picks']"));
-        document.querySelector("[data-action='show-all-picks']").click();
-        check("scan-new-all", document.querySelectorAll("#grid .card").length === 2 && !ui.addedAfter);
+        check("scan-new-picks", !document.querySelector("[data-action='see-new-picks']") && !document.getElementById("scan-notice") && document.querySelectorAll("#grid .card").length === 2);
       }
       catalogFeed = hostedFeed;
       ORDER = hostedOrder;
@@ -8200,6 +8237,19 @@
       check("pass-hold-leave", !onRackHold(passId));
       go(categoryHash("Dresses"));
       check("pass-hold-gone-after-leave", !document.querySelector("#grid [data-product='" + passId + "']"));
+      var readsWas = state.styleReadsAvailable;
+      var accountEventsWas = state.accountEvents;
+      state.styleReadsAvailable = true;
+      state.accountEvents = [];
+      delete state.dismissed[passId];
+      go(categoryHash("Dresses"));
+      commitDismiss(passId);
+      var passRow = styleRows().filter(function (row) { return row.kind === "Passed" && row.id === passId; })[0];
+      check("pass-style-now", !!passRow && passRow.eventId === "" && reasonEditRows().some(function (row) { return row.kind === "Passed" && row.id === passId; }));
+      undoPass(passId);
+      check("pass-style-undo", !styleRows().some(function (row) { return row.id === passId; }) && !state.accountEvents.some(function (ev) { return ev && ev.event_id === "local-dismiss:" + passId; }));
+      state.styleReadsAvailable = readsWas;
+      state.accountEvents = accountEventsWas;
       state.dismissed = passDismissedWas;
       clearFilters();
       var countBefore = document.getElementById("count").textContent;
@@ -11494,8 +11544,39 @@
       text: face.button
     }));
     card.appendChild(line);
-    card.appendChild(h("p", { class: "agent-meta", text: face.when }));
+    var foot = h("div", { class: "agent-foot" });
+    foot.appendChild(h("p", { class: "agent-meta", text: face.when }));
+    if (grant && grant.grant_id && grant.status !== "disconnected") {
+      foot.appendChild(h("button", {
+        type: "button",
+        class: "btn-danger-quiet agent-remove",
+        "data-action": "remove-agent",
+        "data-id": grant.grant_id,
+        "aria-label": "Remove " + (agentTitle(grant) || "agent"),
+        text: "Remove"
+      }));
+    }
+    card.appendChild(foot);
     return card;
+  }
+
+  function removeAgent(grantId) {
+    var grant = agentGrants.filter(function (row) { return row && row.grant_id === grantId; })[0];
+    var api = accountApi();
+    if (!grant || !api || !api.revokeAgent) {
+      agentListNote = "That connection was not removed.";
+      render();
+      return;
+    }
+    var title = agentTitle(grant) || grant.name || "Agent";
+    api.revokeAgent(grantId).then(function () {
+      grant.status = "disconnected";
+      say("Removed " + title + ".");
+      if (currentView === "agents") render();
+    }, function () {
+      agentListNote = "That connection was not removed. Try again.";
+      if (currentView === "agents") render();
+    });
   }
 
   function resumeAgent(grantId) {
@@ -11534,9 +11615,22 @@
     else if (agentListNote) page.appendChild(h("p", { id: "agents-page-error", role: "alert", text: agentListNote }));
     else if (!agentGrants.length) page.appendChild(h("p", { id: "agents-page-empty", text: "No agents connected yet." }));
     else {
-      var list = h("div", { id: "agents-page-list" });
-      agentGrants.forEach(function (grant) { list.appendChild(agentCard(grant)); });
-      page.appendChild(list);
+      var live = agentGrants.filter(function (grant) { return grant && grant.status !== "disconnected"; });
+      var gone = agentGrants.filter(function (grant) { return grant && grant.status === "disconnected"; });
+      if (live.length) {
+        var list = h("div", { id: "agents-page-list" });
+        live.forEach(function (grant) { list.appendChild(agentCard(grant)); });
+        page.appendChild(list);
+      } else {
+        page.appendChild(h("p", { id: "agents-page-empty", text: "No agents connected right now." }));
+      }
+      if (gone.length) {
+        var past = h("details", { id: "agents-page-gone", class: "agents-gone" });
+        past.appendChild(h("summary", { text: "Removed (" + gone.length + ")" }));
+        past.appendChild(h("p", { class: "agent-meta", text: "These no longer have access. Picks they wrote stay on your rack." }));
+        gone.forEach(function (grant) { past.appendChild(agentCard(grant)); });
+        page.appendChild(past);
+      }
     }
     page.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "open-agents", text: "Set up a connection" }));
     page.appendChild(h("h2", { text: "Connect an agent" }));
@@ -12906,6 +13000,10 @@
     } else if (next.kind === "delete-reason") {
       copy.textContent = "Delete this reason?";
       yes.textContent = "Delete";
+    } else if (next.kind === "agent") {
+      var agent = agentGrants.filter(function (row) { return row && row.grant_id === next.grantId; })[0];
+      copy.textContent = "Remove " + ((agent && agentTitle(agent)) || "this agent") + "? It loses access to your Muse account right away. Picks it already wrote stay on your rack.";
+      yes.textContent = "Remove";
     } else {
       var piece = byId(next.productId);
       var name = piece && piece.name ? piece.name : "This piece";
@@ -12927,6 +13025,7 @@
     if (!pending) return;
     if (pending.kind === "sign-out") signOutAccount();
     else if (pending.kind === "delete-reason") confirmDeleteFeedback(pending.key || "");
+    else if (pending.kind === "agent" && pending.grantId) removeAgent(pending.grantId);
     else if (pending.kind === "closet" && pending.productId) removeFromCloset(pending.productId);
   }
 
