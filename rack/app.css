@@ -2619,6 +2619,7 @@ details:not([open]) > :not(summary) { display: none; }
 #landing .faq details p { color: var(--color-muted); max-width: 620px; margin: 0 0 24px; }
 #landing .band { margin-top: var(--space-24, 96px); background: var(--color-inverse); color: var(--color-on-inverse); border-radius: var(--radius-lg); padding: var(--space-16, 64px) var(--space-12, 48px); display: flex; justify-content: space-between; align-items: center; gap: 32px; }
 #landing .band .btn-primary { flex: none; }
+#landing .band .small { margin: 12px 0 0; color: var(--color-border-strong); }
 #landing .l-foot { display: flex; justify-content: space-between; gap: 16px; padding: 32px 0 48px; margin-top: 48px; border-top: 1px solid var(--color-border); flex-wrap: wrap; }
 #landing .l-foot nav { display: flex; gap: 24px; flex-wrap: wrap; }
 @media (max-width: 720px) {

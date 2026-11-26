@@ -7022,7 +7022,7 @@
         "For people who already use an AI app",
         "A rack of clothes picked by your own AI.",
         "Connect the AI app you already use. It adds pieces to your private Muse rack, each with one line on why. You save, pass, or buy at the retailer.",
-        "Setup takes a few minutes. Muse never takes payment.",
+        "Free. Setup takes a few minutes.",
         "Works with any AI app that supports custom connectors (MCP).",
         "Four things, one shared style.",
         "Picks with a reason",
@@ -7045,16 +7045,19 @@
         "Only you and the agents you connect can see your rack.",
         "Muse never takes payment. You buy on the retailer's own site.",
         "Disconnect an agent any time. Its picks stay; its access ends.",
+        "Do I need a paid AI plan?",
+        "No. A free plan works if your app supports custom connectors (MCP). Scheduled daily picks depend on what your app offers.",
         "Does Muse sell me clothes?",
         "No. Muse shows picks and links to the retailer. You buy there.",
         "Can Muse run my AI for me?",
         "No. Your AI runs in its own app. You ask it, or schedule it there, and it writes into Muse.",
         "What does it learn from?",
         "Only the optional reasons you give when you save, pass or buy, and the style notes you edit.",
-        "Let your AI fill your rack."
+        "Let your AI fill your rack.",
+        "Free while Muse is new."
       ];
       check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent === "A rack of clothes picked by your own AI." && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && document.querySelectorAll("#features .feat").length === 4 && document.querySelectorAll("#how .step3").length === 3 && document.querySelectorAll("#landing .float img").length === 5);
-      check("landing-r019", !!landing && landingCopy.every(function (line) { return landing.textContent.indexOf(line) !== -1; }) && landing.textContent.indexOf("Free.") === -1 && landing.textContent.indexOf("Free while Muse is new") === -1 && landing.textContent.indexOf("paid AI plan") === -1 && landing.textContent.indexOf("Outfits and scheduling") === -1 && document.documentElement.scrollWidth <= window.innerWidth + 1);
+      check("landing-r019", !!landing && landingCopy.every(function (line) { return landing.textContent.indexOf(line) !== -1; }) && landing.querySelector(".fine").textContent === "Free. Setup takes a few minutes." && landing.querySelector(".band .small").textContent === "Free while Muse is new." && landing.textContent.indexOf("Outfits and scheduling") === -1 && document.documentElement.scrollWidth <= window.innerWidth + 1);
       go("#profile");
       check("profile-signed-out", !!document.getElementById("profile-empty"));
       var savedUsageApi = window.__museSessionApi;
@@ -10597,7 +10600,7 @@
     ctas.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Start your rack" }));
     ctas.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "about-jump", "data-target": "features", text: "See what it does" }));
     hero.appendChild(ctas);
-    hero.appendChild(h("p", { class: "fine", text: "Setup takes a few minutes. Muse never takes payment." }));
+    hero.appendChild(h("p", { class: "fine", text: "Free. Setup takes a few minutes." }));
     wrap.appendChild(hero);
     wrap.appendChild(h("p", { class: "works", id: "works", text: "Works with any AI app that supports custom connectors (MCP)." }));
 
@@ -10756,7 +10759,8 @@
     faq.appendChild(faqHead);
     var faqList = h("div", { class: "faq" });
     [
-      ["Does Muse sell me clothes?", "No. Muse shows picks and links to the retailer. You buy there.", true],
+      ["Do I need a paid AI plan?", "No. A free plan works if your app supports custom connectors (MCP). Scheduled daily picks depend on what your app offers.", true],
+      ["Does Muse sell me clothes?", "No. Muse shows picks and links to the retailer. You buy there.", false],
       ["Can Muse run my AI for me?", "No. Your AI runs in its own app. You ask it, or schedule it there, and it writes into Muse.", false],
       ["What does it learn from?", "Only the optional reasons you give when you save, pass or buy, and the style notes you edit.", false]
     ].forEach(function (item) {
@@ -10769,7 +10773,10 @@
     wrap.appendChild(faq);
 
     var band = h("div", { class: "band" });
-    band.appendChild(h("h2", { text: "Let your AI fill your rack." }));
+    band.appendChild(h("div", {}, [
+      h("h2", { text: "Let your AI fill your rack." }),
+      h("p", { class: "small", text: "Free while Muse is new." })
+    ]));
     band.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Start your rack" }));
     wrap.appendChild(band);
 
