@@ -828,7 +828,11 @@ function one<T>(rows: T[]): T {
     },
     async countConnections() {
       try {
-        const rows = await rest<{ grant_id: string }[]>("agent_connections?select=grant_id");
+        // Only live connections take a slot: a removed agent (disconnected_at) or one whose
+        // sign-in cannot refresh (refresh_failed_at) frees its slot for a new agent.
+        const rows = await rest<{ grant_id: string }[]>(
+          "agent_connections?select=grant_id&disconnected_at=is.null&refresh_failed_at=is.null",
+        );
         const grantIds = rows.map((row) => row.grant_id).filter((id) => typeof id === "string" && id.length > 0);
         return { count: grantIds.length, grantIds };
       } catch (error) {

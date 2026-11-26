@@ -54,6 +54,8 @@ interface MemoryScan extends PendingScanRow {
 export function createMemoryDatabase(seed?: { globalCalls?: number }): {
   forUser(userId: string, agent?: { clientId: string; name?: string | null; grantId?: string | null }): UserDb;
   toolEvents(): ToolEventWrite[];
+  /** Test helper: what the disconnected signal does to the stored connection row. */
+  markDisconnected(userId: string, grantId: string): void;
 } {
   const data: MemoryData = {
     accounts: new Map(),
@@ -526,8 +528,9 @@ export function createMemoryDatabase(seed?: { globalCalls?: number }): {
       },
       async countConnections() {
         const grantIds: string[] = [];
-        for (const key of data.connections.keys()) {
+        for (const [key, row] of data.connections) {
           if (!key.startsWith(`${userId}\n`)) continue;
+          if (row.disconnected_at || row.refresh_failed_at) continue;
           grantIds.push(key.slice(userId.length + 1));
         }
         return { count: grantIds.length, grantIds };
@@ -578,6 +581,7 @@ export function createMemoryDatabase(seed?: { globalCalls?: number }): {
         const settings = patch.settings === undefined ? current.settings : parseAgentSettings(patch.settings);
         if (patch.settings != null && settings == null) throw new Error("bad_settings");
         const next: ConnectionStored = {
+          ...current,
           settings,
           paused_at: patch.paused_at === undefined ? current.paused_at : patch.paused_at,
           label: patch.label === undefined ? current.label ?? null : patch.label,
@@ -599,7 +603,12 @@ export function createMemoryDatabase(seed?: { globalCalls?: number }): {
     };
   }
 
-  return { forUser, toolEvents: () => toolEvents.map((row) => ({ ...row })) };
+  function markDisconnected(userId: string, grantId: string) {
+    const key = `${userId}\n${grantId}`;
+    const current = data.connections.get(key) ?? { settings: null, paused_at: null };
+    data.connections.set(key, { ...current, disconnected_at: new Date().toISOString() });
+  }
+  return { forUser, toolEvents: () => toolEvents.map((row) => ({ ...row })), markDisconnected };
 }
 
 function recommendationRow(

@@ -72,6 +72,10 @@ export interface ConnectionStored {
   paused_at: string | null;
   label?: string | null;
   agent_name?: string | null;
+  /** Set once the person removes the agent or its access ends. Such a row no longer takes an agent slot. */
+  disconnected_at?: string | null;
+  /** Set while the agent's sign-in cannot refresh. Such a row no longer takes an agent slot. */
+  refresh_failed_at?: string | null;
 }
 
 export interface EffectiveSettings {

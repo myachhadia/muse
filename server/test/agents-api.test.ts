@@ -132,6 +132,87 @@ describe("connected agents", () => {
     assert.equal(JSON.stringify(signals).includes("evil"), false);
   });
 
+  it("frees the slot of a stored agent whose grant is already gone", async () => {
+    const signals: { grantId: string; kind: string }[] = [];
+    const stored = {
+      grant_id: "grant-gone",
+      client_id: CLAUDE,
+      agent_name: "Claude",
+      agent_type: "Claude",
+      label: null,
+      disconnected_at: null,
+      refresh_failed_at: null,
+      last_seen_at: "2026-11-20T00:00:00.000Z",
+      last_write_at: null,
+      last_write_ok: false,
+      write_count: 0,
+      image_write_count: 0,
+      signals: [],
+    };
+    const deps = {
+      verify,
+      listUserGrants: async (userId: string) => ({ items: grants().filter((grant) => grant.userId === userId) }),
+      revokeGrant: async () => {
+        throw new Error("no such grant");
+      },
+      recordSignal: async (_token: string, event: { grantId: string; kind: string }) => {
+        signals.push({ grantId: event.grantId, kind: event.kind });
+      },
+      lookupClient: async () => ({ clientName: "Claude" }),
+      loadHealth: async () => [{ ...stored }],
+    };
+    const removed = await handleAgentsRequest(new Request("https://muse-mcp.example/agents/grant-gone", {
+      method: "DELETE",
+      headers: { authorization: "Bearer token-a", origin: ORIGIN },
+    }), env(), deps);
+    assert.equal(removed.status, 200);
+    assert.deepEqual(signals, [{ grantId: "grant-gone", kind: "disconnected" }]);
+
+    const missing = await handleAgentsRequest(new Request("https://muse-mcp.example/agents/grant-nobody", {
+      method: "DELETE",
+      headers: { authorization: "Bearer token-a", origin: ORIGIN },
+    }), env(), deps);
+    assert.equal(missing.status, 404);
+    assert.equal(signals.length, 1);
+  });
+
+  it("marks a long-gone stored agent disconnected when the list loads, but not a fresh one", async () => {
+    const signals: string[] = [];
+    const base = {
+      client_id: CLAUDE,
+      agent_name: "Claude",
+      agent_type: "Claude",
+      label: null,
+      disconnected_at: null,
+      refresh_failed_at: null,
+      last_write_at: null,
+      last_write_ok: false,
+      write_count: 0,
+      image_write_count: 0,
+      signals: [],
+    };
+    const response = await handleAgentsRequest(new Request("https://muse-mcp.example/agents", {
+      headers: { authorization: "Bearer token-a", origin: ORIGIN },
+    }), env(), {
+      verify,
+      listUserGrants: async (userId) => ({ items: grants().filter((grant) => grant.userId === userId) }),
+      revokeGrant: async () => undefined,
+      recordSignal: async (_token, event) => {
+        signals.push(`${event.grantId}:${event.kind}`);
+      },
+      lookupClient: async () => ({ clientName: "Claude" }),
+      loadHealth: async () => [
+        { ...base, grant_id: "grant-stale", last_seen_at: "2026-11-20T00:00:00.000Z" },
+        { ...base, grant_id: "grant-fresh", last_seen_at: new Date().toISOString() },
+        { ...base, grant_id: "grant-done", last_seen_at: "2026-11-20T00:00:00.000Z", disconnected_at: "2026-11-21T00:00:00.000Z" },
+      ],
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(signals, ["grant-stale:disconnected"]);
+    const body = await response.json() as { agents: { grant_id: string; status: string }[] };
+    assert.equal(body.agents.find((agent) => agent.grant_id === "grant-stale")?.status, "disconnected");
+  });
+
   it("uses the same origin rule as the storefront", async () => {
     const blocked = await handleAgentsRequest(new Request("https://muse-mcp.example/agents", {
       headers: { authorization: "Bearer token-a", origin: "https://evil.example" },

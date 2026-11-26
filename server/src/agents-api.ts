@@ -99,7 +99,16 @@ export async function handleAgentsRequest(request: Request, env: ScanEnv, deps: 
     const gone = [...health.values()]
       .filter((row) => !live.has(row.grant_id))
       .sort((a, b) => (b.last_seen_at ?? "").localeCompare(a.last_seen_at ?? ""));
-    for (const row of gone) agents.push(presentStored(row));
+    for (const row of gone) {
+      // The grant is gone from OAuth storage but the row still looks connected, so it
+      // would keep taking an agent slot. Record the disconnect once. Rows seen in the
+      // last few minutes are left alone, because a brand-new grant can lag the KV list.
+      if (!row.disconnected_at && staleEnough(row)) {
+        await noteDisconnected(deps, token, { id: row.grant_id, clientId: row.client_id, userId, scope: [], createdAt: 0 });
+        row.disconnected_at = new Date().toISOString();
+      }
+      agents.push(presentStored(row));
+    }
     return json({ agents }, 200, headers);
   }
 
@@ -114,7 +123,21 @@ export async function handleAgentsRequest(request: Request, env: ScanEnv, deps: 
   if (!grantId || grantId.length > 200) return json({ message: NOT_FOUND }, 404, headers);
   const grants = await listGrants(deps, userId);
   const owned = grants.find((grant) => grant.id === grantId && grant.userId === userId);
-  if (!owned) return json({ message: NOT_FOUND }, 404, headers);
+  if (!owned) {
+    if (request.method !== "DELETE") return json({ message: NOT_FOUND }, 404, headers);
+    // No live grant, but the person's own stored row may still count against the
+    // agent cap. Mark it disconnected so removing it in the storefront frees the slot.
+    const health = await readHealth(deps, token);
+    const stored = health === "error" ? null : health.get(grantId) ?? null;
+    if (!stored) return json({ message: NOT_FOUND }, 404, headers);
+    try {
+      await deps.revokeGrant(grantId, userId);
+    } catch {
+      // Already gone from OAuth storage; nothing to revoke.
+    }
+    await noteDisconnected(deps, token, { id: stored.grant_id, clientId: stored.client_id, userId, scope: [], createdAt: 0 });
+    return json({ revoked: true }, 200, headers);
+  }
 
   if (request.method === "PATCH") return patchLabel(request, headers, deps, token, owned);
   await deps.revokeGrant(grantId, userId);
@@ -166,6 +189,13 @@ async function patchLabel(request: Request, headers: Headers, deps: AgentsDeps, 
     signals: [],
   });
   return json({ agent }, 200, headers);
+}
+
+const STALE_MS = 10 * 60 * 1000;
+
+function staleEnough(row: StoredConnection): boolean {
+  const seen = Date.parse(row.last_seen_at ?? "");
+  return Number.isNaN(seen) || Date.now() - seen > STALE_MS;
 }
 
 async function noteDisconnected(deps: AgentsDeps, token: string, grant: AgentGrant): Promise<void> {

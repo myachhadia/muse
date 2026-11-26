@@ -90,6 +90,19 @@ describe("get_rules", () => {
     assert.equal(after.run.first_run, null);
   });
 
+  it("frees an agent slot once a connected agent is disconnected", async () => {
+    const database = createMemoryDatabase();
+    for (const grantId of ["grant-1", "grant-2", "grant-3"]) {
+      await database.forUser(USER, { clientId: "https://example.com", grantId }).saveConnectionSettings(grantId, { label: grantId });
+    }
+    const fourth = database.forUser(USER, { clientId: "https://example.com", grantId: "grant-4" });
+    assert.equal((await getRules(fourth)).blocked.includes("too_many_agents"), true);
+    database.markDisconnected(USER, "grant-2");
+    assert.equal((await getRules(fourth)).blocked.includes("too_many_agents"), false);
+    const accepted = await addRecommendations(fourth, { items: [pick("https://shop.example/after-remove")] });
+    assert.equal(accepted.items.length, 1);
+  });
+
   it("refuses a fourth new grant and still accepts a pick from a connected one", async () => {
     const database = createMemoryDatabase();
     for (const grantId of ["grant-1", "grant-2", "grant-3"]) {
