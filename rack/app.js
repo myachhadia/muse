@@ -6876,6 +6876,8 @@
       var phoneDown = document.querySelector("#about-faq .about-chevron .down");
       var phoneUp = document.querySelector("#about-tips .about-chevron .up");
       check("help-chevron-390", !!phoneDown && !!phoneUp && getComputedStyle(phoneDown).display !== "none" && getComputedStyle(document.querySelector("#about-faq .about-chevron .up")).display === "none" && getComputedStyle(phoneUp).display !== "none" && getComputedStyle(document.querySelector("#about-tips .about-chevron .down")).display === "none");
+      go("#home");
+      check("landing-390-fit", !!document.getElementById("landing") && document.getElementById("landing").querySelector("h1").textContent === "A rack of clothes picked by your own AI." && document.documentElement.scrollWidth <= window.innerWidth + 1);
     } else {
       var nav = document.getElementById("store-nav");
       var visible = ["discover", "saved", "closet", "style", "agents"].every(function (view) {
@@ -7016,7 +7018,43 @@
       location.hash = "";
       render();
       var landing = document.getElementById("landing");
-      check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent.indexOf("picked by your agent") !== -1 && landing.textContent.indexOf("never in Muse") !== -1 && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && !landing.querySelector("img") && !!document.getElementById("how-it-works") && document.querySelectorAll("#landing .home-card").length === 4 && document.querySelectorAll("#landing .home-step").length === 3);
+      var landingCopy = [
+        "For people who already use an AI app",
+        "A rack of clothes picked by your own AI.",
+        "Connect the AI app you already use. It adds pieces to your private Muse rack, each with one line on why. You save, pass, or buy at the retailer.",
+        "Setup takes a few minutes. Muse never takes payment.",
+        "Works with any AI app that supports custom connectors (MCP).",
+        "Four things, one shared style.",
+        "Picks with a reason",
+        "Your AI adds pieces to your rack, each with one line on why it fits you. You open Muse and see what's new.",
+        "It learns your taste",
+        "Every pass, save and buy, plus any reason you add, feeds your style notes. You can edit those notes any time.",
+        "Your closet, stored",
+        "Keep what you already own in Muse so your AI can pick pieces that go with it.",
+        "Add up to three agents",
+        "Connect up to three AI apps and set each one's name and switch. ",
+        "They all share the same style preferences.",
+        "Three steps to your first pick.",
+        "Connect your AI app",
+        "Copy your Muse connector link into the AI app you already use. It takes a few minutes.",
+        "Ask it for picks",
+        "Ask in its own app, or schedule it there. Muse can't start it for you.",
+        "Decide what stays",
+        "Save, pass, or buy at the retailer. A reason is always optional.",
+        "Your rack is yours.",
+        "Only you and the agents you connect can see your rack.",
+        "Muse never takes payment. You buy on the retailer's own site.",
+        "Disconnect an agent any time. Its picks stay; its access ends.",
+        "Does Muse sell me clothes?",
+        "No. Muse shows picks and links to the retailer. You buy there.",
+        "Can Muse run my AI for me?",
+        "No. Your AI runs in its own app. You ask it, or schedule it there, and it writes into Muse.",
+        "What does it learn from?",
+        "Only the optional reasons you give when you save, pass or buy, and the style notes you edit.",
+        "Let your AI fill your rack."
+      ];
+      check("landing-signed-out", currentView === "home" && !!landing && landing.querySelector("h1").textContent === "A rack of clothes picked by your own AI." && !document.getElementById("store-nav") && document.querySelector(".home-bar [data-action='open-account']").textContent === "Sign in" && landing.textContent.indexOf("reinforcement") === -1 && document.querySelectorAll("#features .feat").length === 4 && document.querySelectorAll("#how .step3").length === 3 && document.querySelectorAll("#landing .float img").length === 5);
+      check("landing-r019", !!landing && landingCopy.every(function (line) { return landing.textContent.indexOf(line) !== -1; }) && landing.textContent.indexOf("Free.") === -1 && landing.textContent.indexOf("Free while Muse is new") === -1 && landing.textContent.indexOf("paid AI plan") === -1 && landing.textContent.indexOf("Outfits and scheduling") === -1 && document.documentElement.scrollWidth <= window.innerWidth + 1);
       go("#profile");
       check("profile-signed-out", !!document.getElementById("profile-empty"));
       var savedUsageApi = window.__museSessionApi;
@@ -7093,14 +7131,7 @@
       profileLoad = 0;
       location.hash = "";
       render();
-      var support = document.getElementById("agent-support");
-      var supportSummary = support && support.querySelector("summary");
-      var supportCard = support && support.closest(".home-card");
-      var supportStartedClosed = !!support && !support.open;
-      if (supportSummary) supportSummary.click();
-      var supportText = support ? support.textContent : "";
-      var supportNames = ["Grok Bot", "Claude (claude.ai)", "Gemini CLI", "GitHub Copilot in VS Code", "ChatGPT"];
-      check("agent-support", currentView === "home" && supportStartedClosed && !!supportSummary && supportSummary.tagName === "SUMMARY" && supportSummary.textContent === AGENT_SUPPORT_LABEL && !!supportCard && supportCard.querySelector("h2").textContent === "Connect any agent" && support.open && support.querySelectorAll("li").length === AGENT_SUPPORT.length && supportNames.every(function (name) { return supportText.indexOf(name) !== -1; }) && supportText.indexOf("ChatGPT: Supported, including Free (add Muse as a custom connector).") !== -1 && supportText.indexOf(AGENT_SUPPORT_NOTE) !== -1);
+      check("agent-support", currentView === "home" && !document.getElementById("agent-support") && document.getElementById("works").textContent === "Works with any AI app that supports custom connectors (MCP).");
       document.querySelector("#landing [data-action='get-started']").click();
       check("landing-get-started", document.getElementById("account").open && document.getElementById("account-title").textContent === "Sign in" && document.getElementById("account-google").textContent === "Continue with Google" && document.getElementById("account-google").hidden === false && document.getElementById("account-email-row").hidden === true && document.getElementById("account-password-row").hidden && document.getElementById("account-name-row").hidden && !document.getElementById("account-create"));
       document.getElementById("account").close();
@@ -10522,67 +10553,235 @@
     return details;
   }
 
+  var LANDING_PHOTOS = [
+    "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1541099649105-f69ad21f3246?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1434389677669-e08b4cac3105?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1539533018447-63fcce2678e3?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1518310383802-640c2de311b2?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=640&q=70",
+    "https://images.unsplash.com/photo-1590874103328-eac38a683ce7?auto=format&fit=crop&w=640&q=70"
+  ];
+
+  function landingPhoto(index) {
+    return h("img", { src: LANDING_PHOTOS[index], alt: "" });
+  }
+
+  function landingMark(file, label) {
+    return h("img", { class: "app-logo", src: file, alt: label, width: "24", height: "24" });
+  }
+
   function homeView() {
     var page = h("div", { id: "landing", class: "home" });
-    var hero = h("header", { class: "home-hero" });
-    hero.appendChild(h("p", { class: "home-eyebrow", text: "A rack only your agent writes" }));
-    hero.appendChild(h("h1", { text: "Your own storefront, picked by your agent." }));
-    hero.appendChild(h("p", { class: "home-lead", text: "Your agent finds the pieces and they land on your rack. You buy on the retailer site, never in Muse." }));
-    var cta = h("div", { class: "home-cta" });
-    cta.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Create account" }));
-    cta.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "about-jump", "data-target": "how-it-works", text: "See how it works" }));
-    hero.appendChild(cta);
-    hero.appendChild(homeWorks());
-    page.appendChild(hero);
-
-    var featureBlock = h("section", { class: "home-feature-block" });
-    featureBlock.appendChild(h("h2", { class: "home-section-title", text: "From one prompt to a rack of picks" }));
-    var features = h("div", { class: "home-features", "aria-label": "What you get" });
+    var wrap = h("div", { class: "wrap" });
+    var hero = h("div", { class: "home-hero hero" });
+    hero.appendChild(h("span", { class: "kicker", text: "For people who already use an AI app" }));
+    hero.appendChild(h("h1", { text: "A rack of clothes picked by your own AI." }));
+    hero.appendChild(h("p", { class: "lead", text: "Connect the AI app you already use. It adds pieces to your private Muse rack, each with one line on why. You save, pass, or buy at the retailer." }));
+    var floats = h("div", { class: "floats", "aria-hidden": "true" });
     [
-      ["Setup", "Connect in a minute", "Create an account and paste one prompt into your agent. That is the setup."],
-      ["Use", "Picks land on your rack", "Your agent looks for pieces and writes them here. The rack shows only those picks."],
-      ["Agents", "Connect any agent", "Claude, ChatGPT, Gemini, Copilot, Grok, and any app that can add a custom connector with sign-in."],
-      ["Taste", "It learns what you keep", "Save what you want. Dismiss what you don't, and leave a reason. Those notes shape the next picks."]
-    ].forEach(function (card) {
-      var node = homeCard(card[1], card[2], card[0]);
-      if (card[1] === "Connect any agent") node.appendChild(agentSupport());
-      features.appendChild(node);
+      ["f-claude", "claude.svg", "Claude"],
+      ["f-chatgpt", "chatgpt.svg", "ChatGPT"],
+      ["f-grok", "grok.svg", "Grok"],
+      ["f-gemini", "gemini.svg", "Gemini"],
+      ["f-copilot", "copilot.png", "Copilot"]
+    ].forEach(function (mark) {
+      floats.appendChild(h("span", { class: "float " + mark[0] }, [landingMark(mark[1], ""), mark[2]]));
     });
-    featureBlock.appendChild(features);
-    page.appendChild(featureBlock);
+    hero.appendChild(floats);
+    var ctas = h("div", { class: "ctas" });
+    ctas.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Start your rack" }));
+    ctas.appendChild(h("button", { type: "button", class: "btn-secondary", "data-action": "about-jump", "data-target": "features", text: "See what it does" }));
+    hero.appendChild(ctas);
+    hero.appendChild(h("p", { class: "fine", text: "Setup takes a few minutes. Muse never takes payment." }));
+    wrap.appendChild(hero);
+    wrap.appendChild(h("p", { class: "works", id: "works", text: "Works with any AI app that supports custom connectors (MCP)." }));
 
-    var how = h("section", { id: "how-it-works", class: "home-block" });
-    how.appendChild(h("h2", { class: "home-section-title", text: "How it works" }));
-    how.appendChild(h("p", { class: "home-lead", text: "Save what you want. Dismiss what you don't. Your agent learns from your feedback." }));
-    var diagram = h("div", { class: "about home-diagram" });
-    diagram.appendChild(aboutFlow());
-    how.appendChild(diagram);
-    page.appendChild(how);
+    var features = h("section", { class: "sec", id: "features" });
+    var featureHead = h("div", { class: "sec-head" });
+    featureHead.appendChild(h("span", { class: "kicker", text: "What you get" }));
+    featureHead.appendChild(h("h2", { text: "Four things, one shared style." }));
+    features.appendChild(featureHead);
+    var grid = h("div", { class: "feat-grid" });
 
-    var steps = h("ol", { class: "home-steps" });
+    var rackViz = h("div", { class: "viz", role: "img", "aria-label": "Sample Muse rack with a piece just added by Claude" });
+    var rack = h("div", { class: "mu" });
+    rack.appendChild(h("div", { class: "mu-top" }, [h("div", { class: "mu-dots" }, [h("i"), h("i"), h("i")]), h("div", { class: "mu-url", text: "muse · your rack" })]));
+    rack.appendChild(h("div", { class: "mu-head" }, [h("b", { text: "MUSE" }), h("span", { text: "Rack · Saved · Closet · Style" })]));
+    var rackGrid = h("div", { class: "mgrid" });
     [
-      ["Create an account", "Sign in with your email. Muse is free."],
-      ["Paste the one prompt into your agent", "Add Muse as a connector and use the same account."],
-      ["Your rack fills with picks", "Save, dismiss, or open the retailer page. Opening it is not a purchase."]
-    ].forEach(function (step, index) {
-      steps.appendChild(h("li", { class: "home-step" }, [
-        h("span", { class: "home-step-num", text: String(index + 1) }),
-        h("p", { class: "home-step-title", text: step[0] }),
-        h("p", { class: "home-step-body", text: step[1] })
+      ["Wool overshirt", "A.P.C. · $275", true],
+      ["Black midi skirt", "Madewell · $128", false],
+      ["Boxy cotton tee", "COS · $45", false],
+      ["Straight jean", "Everlane · $98", false]
+    ].forEach(function (card, index) {
+      var tile = h("div", { class: card[2] ? "mt is-new" : "mt" });
+      var photo = h("div", { class: "ph" }, [landingPhoto(index)]);
+      if (card[2]) photo.appendChild(h("span", { class: "just", text: "Just added by Claude" }));
+      tile.appendChild(photo);
+      tile.appendChild(h("span", { class: "t", text: card[0] }));
+      tile.appendChild(h("span", { class: "p", text: card[1] }));
+      rackGrid.appendChild(tile);
+    });
+    rack.appendChild(rackGrid);
+    rackViz.appendChild(rack);
+    grid.appendChild(h("article", { class: "feat" }, [
+      rackViz,
+      h("div", { class: "feat-body" }, [
+        h("h3", { text: "Picks with a reason" }),
+        h("p", { text: "Your AI adds pieces to your rack, each with one line on why it fits you. You open Muse and see what's new." })
+      ])
+    ]));
+
+    var tasteViz = h("div", { class: "viz", role: "img", "aria-label": "Passed, saved and bought pieces feeding a What your AI learned panel" });
+    var stateRow = h("div", { class: "state" });
+    var passed = h("div", { class: "mt dim" });
+    passed.appendChild(h("div", { class: "ph" }, [landingPhoto(4)]));
+    passed.appendChild(h("span", { class: "chipm line", text: "I don't like this color on me" }));
+    var saved = h("div", { class: "mt" });
+    saved.appendChild(h("div", { class: "ph" }, [landingPhoto(5), h("span", { class: "heart", "aria-hidden": "true", text: "♥" })]));
+    saved.appendChild(h("span", { class: "chipm fill", text: "Saved" }));
+    var bought = h("div", { class: "mt" });
+    bought.appendChild(h("div", { class: "ph" }, [landingPhoto(6)]));
+    bought.appendChild(h("span", { class: "chipm ink", text: "Bought" }));
+    stateRow.append(passed, saved, bought);
+    tasteViz.appendChild(stateRow);
+    tasteViz.appendChild(h("div", { class: "learn-arrow", "aria-hidden": "true" }, [h("span", { class: "stem" }), h("span", { class: "down" })]));
+    tasteViz.appendChild(h("div", { class: "notes" }, [
+      h("span", { class: "k", text: "What your AI learned" }),
+      h("span", { class: "v", text: "Skips this shade of pink. Wants softer fabrics." })
+    ]));
+    grid.appendChild(h("article", { class: "feat" }, [
+      tasteViz,
+      h("div", { class: "feat-body" }, [
+        h("h3", { text: "It learns your taste" }),
+        h("p", { text: "Every pass, save and buy, plus any reason you add, feeds your style notes. You can edit those notes any time." })
+      ])
+    ]));
+
+    var closetViz = h("div", { class: "viz", role: "img", "aria-label": "Sample Closet page with four owned pieces" });
+    var closet = h("div", { class: "mu" });
+    closet.appendChild(h("div", { class: "mu-head" }, [h("span", { class: "title", text: "Closet" }), h("span", { text: "4 pieces" })]));
+    var closetGrid = h("div", { class: "mgrid" });
+    [7, 8, 9, 10].forEach(function (index) {
+      closetGrid.appendChild(h("div", { class: "mt" }, [h("div", { class: "ph" }, [landingPhoto(index)])]));
+    });
+    closet.appendChild(closetGrid);
+    closetViz.appendChild(closet);
+    grid.appendChild(h("article", { class: "feat" }, [
+      closetViz,
+      h("div", { class: "feat-body" }, [
+        h("h3", { text: "Your closet, stored" }),
+        h("p", { text: "Keep what you already own in Muse so your AI can pick pieces that go with it." })
+      ])
+    ]));
+
+    var agentViz = h("div", { class: "viz", role: "img", "aria-label": "Three agents, each with its own name and status, sharing one Your style profile" });
+    var agents = h("div", { class: "agents-viz" });
+    [
+      ["claude.svg", "Claude", "Closet scout", "working", "Working"],
+      ["chatgpt.svg", "ChatGPT", "Weekend fits", "quiet", "Quiet"],
+      ["grok.svg", "Grok", "Grok", "paused", "Paused"]
+    ].forEach(function (row) {
+      agents.appendChild(h("div", { class: "arow" }, [
+        landingMark(row[0], row[1]),
+        h("span", { class: "an" }, [h("b", { text: row[2] })]),
+        h("span", { class: "sp " + row[3], text: row[4] })
       ]));
     });
-    page.appendChild(steps);
+    agentViz.appendChild(agents);
+    agentViz.appendChild(h("div", { class: "notes" }, [
+      h("span", { class: "k", text: "Your style · shared by all three" }),
+      h("span", { class: "v", text: "Skips this shade of pink. Wants softer fabrics." })
+    ]));
+    grid.appendChild(h("article", { class: "feat" }, [
+      agentViz,
+      h("div", { class: "feat-body" }, [
+        h("h3", { text: "Add up to three agents" }),
+        h("p", {}, [
+          document.createTextNode("Connect up to three AI apps and set each one's name and switch. "),
+          h("span", { class: "share-note", text: "They all share the same style preferences." })
+        ])
+      ])
+    ]));
+    features.appendChild(grid);
+    wrap.appendChild(features);
 
-    var band = h("section", { class: "home-band" });
-    band.appendChild(h("h2", { text: "Start with one prompt." }));
-    band.appendChild(h("p", { class: "home-band-lead", text: "Create an account, connect your agent, and the picks show up on your rack." }));
-    band.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Create account" }));
-    page.appendChild(band);
+    var how = h("section", { class: "sec", id: "how" });
+    var howHead = h("div", { class: "sec-head" });
+    howHead.appendChild(h("span", { class: "kicker", text: "How it works" }));
+    howHead.appendChild(h("h2", { text: "Three steps to your first pick." }));
+    how.appendChild(howHead);
+    var steps = h("div", { class: "steps3" });
+    [
+      ["1", "Connect your AI app", "Copy your Muse connector link into the AI app you already use. It takes a few minutes."],
+      ["2", "Ask it for picks", "Ask in its own app, or schedule it there. Muse can't start it for you."],
+      ["3", "Decide what stays", "Save, pass, or buy at the retailer. A reason is always optional."]
+    ].forEach(function (step) {
+      steps.appendChild(h("div", { class: "step3" }, [
+        h("span", { class: "n", text: step[0] }),
+        h("h3", { text: step[1] }),
+        h("p", { text: step[2] })
+      ]));
+    });
+    how.appendChild(steps);
+    wrap.appendChild(how);
 
-    var footer = h("footer", { class: "home-footer" });
-    footer.appendChild(h("button", { type: "button", class: "texty", "data-action": "nav", "data-view": "about", text: "About" }));
-    footer.appendChild(h("button", { type: "button", class: "texty", "data-action": "home-privacy", text: "Privacy and data" }));
-    page.appendChild(footer);
+    var privacy = h("section", { class: "sec", id: "landing-privacy" });
+    var privacyCard = h("div", { class: "privacy" });
+    privacyCard.appendChild(h("div", {}, [
+      h("span", { class: "kicker", text: "Privacy" }),
+      h("h2", { text: "Your rack is yours." })
+    ]));
+    var privacyList = h("ul");
+    [
+      "Only you and the agents you connect can see your rack.",
+      "Muse never takes payment. You buy on the retailer's own site.",
+      "Disconnect an agent any time. Its picks stay; its access ends."
+    ].forEach(function (line) {
+      privacyList.appendChild(h("li", {}, [h("span", { "aria-hidden": "true", text: "✓" }), h("span", { text: line })]));
+    });
+    privacyCard.appendChild(privacyList);
+    privacy.appendChild(privacyCard);
+    wrap.appendChild(privacy);
+
+    var faq = h("section", { class: "sec", id: "faq" });
+    var faqHead = h("div", { class: "sec-head" });
+    faqHead.appendChild(h("span", { class: "kicker", text: "FAQ" }));
+    faqHead.appendChild(h("h2", { text: "Questions" }));
+    faq.appendChild(faqHead);
+    var faqList = h("div", { class: "faq" });
+    [
+      ["Does Muse sell me clothes?", "No. Muse shows picks and links to the retailer. You buy there.", true],
+      ["Can Muse run my AI for me?", "No. Your AI runs in its own app. You ask it, or schedule it there, and it writes into Muse.", false],
+      ["What does it learn from?", "Only the optional reasons you give when you save, pass or buy, and the style notes you edit.", false]
+    ].forEach(function (item) {
+      var details = h("details", { open: item[2] });
+      details.appendChild(h("summary", { text: item[0] }));
+      details.appendChild(h("p", { text: item[1] }));
+      faqList.appendChild(details);
+    });
+    faq.appendChild(faqList);
+    wrap.appendChild(faq);
+
+    var band = h("div", { class: "band" });
+    band.appendChild(h("h2", { text: "Let your AI fill your rack." }));
+    band.appendChild(h("button", { type: "button", class: "btn-primary", "data-action": "get-started", text: "Start your rack" }));
+    wrap.appendChild(band);
+
+    var footer = h("footer", { class: "l-foot" });
+    footer.appendChild(h("span", { class: "wordmark", text: "MUSE" }));
+    var footNav = h("nav");
+    footNav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": "faq", text: "FAQ" }));
+    footNav.appendChild(h("button", { type: "button", class: "texty", "data-action": "about-jump", "data-target": "how", text: "How it works" }));
+    footNav.appendChild(h("button", { type: "button", class: "texty", "data-action": "get-started", text: "Sign in" }));
+    footer.appendChild(footNav);
+    wrap.appendChild(footer);
+    page.appendChild(wrap);
     return page;
   }
 
