@@ -1517,3 +1517,23 @@ html.keyboard .agent-banner a:focus-visible {
   #landing .band { align-items: center; text-align: center; }
   #landing .l-foot { flex-direction: column; }
 }
+
+/* Drawer "Your reason" box: space around it, compact inside. */
+#your-reason {
+  margin: var(--space-4) 0;
+  padding: var(--space-4) var(--space-5);
+  gap: var(--space-1);
+  text-align: left;
+}
+#your-reason .kicker { margin: 0; }
+#your-reason p { margin: 0; font-size: 15px; line-height: 22px; }
+#your-reason .texty {
+  align-self: flex-start;
+  min-height: 32px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#your-reason + details { margin-top: 0; }
