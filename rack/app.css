@@ -948,7 +948,13 @@ button.style-title {
   color: var(--surface);
   border-color: var(--ink);
 }
-.subcat[aria-disabled="true"] { color: var(--muted); }
+.subcat[aria-disabled="true"],
+.subcat[aria-disabled="true"]:hover {
+  color: var(--color-muted, var(--muted));
+  background: var(--color-subtle, var(--canvas));
+  border-color: var(--color-border-subtle, var(--well));
+  cursor: default;
+}
 .count-sup { font-size: 14px; line-height: 20px; color: var(--muted); font-weight: 500; vertical-align: super; }
 .icon-btn, .save, .dismiss-photo {
   width: 44px;
@@ -2263,6 +2269,10 @@ button.purchased-badge { min-height: 44px; text-align: left; }
   .retail-sticky .store-nav > button { display: none; }
   .retail-sticky .account-anchor { grid-area: avatar; justify-content: flex-end; }
   .retail-sticky > .shop-bar .cat-filter-current:empty { display: none; }
+  .retail-sticky > .shop-bar .cat-filter-current { display: none; }
+  #chips .chip[data-key="category"],
+  #chips .chip[data-key="subcategory"] { display: inline-flex; }
+  #chips:not(:has(.chip:not([data-key="category"]):not([data-key="subcategory"]))) { display: flex; }
   .account-menu [role="menuitem"] {
     display: flex;
     align-items: center;

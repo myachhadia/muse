@@ -2855,7 +2855,8 @@
     var countTotal = ORDER.length;
     if (currentView === "saved") countTotal = savedDenom();
     else if (pageTotals.account && currentView === "discover" && pageTotals.items) countTotal = pageTotals.items;
-    if (currentView === "discover") {
+    if (currentView === "discover" && activeChips().length) countTotal = list.length;
+    else if (currentView === "discover") {
       var offGridDismissed = 0;
       ORDER.forEach(function (id) {
         if (!state.dismissed[id]) return;
@@ -6850,6 +6851,20 @@
       var row = tops.every(function (top) { return Math.abs(top - tops[0]) < 12; });
       var rack = document.querySelector("#store-nav [data-view='discover']");
       check("header-390-row", !!bar && row && bar.getBoundingClientRect().height <= 88 && getComputedStyle(menuBtn).display === "none" && !!rack && getComputedStyle(rack).display === "none" && getComputedStyle(filter).display !== "none" && avatar.classList.contains("account-nav"));
+      var searchBefore = search.querySelector("input").getBoundingClientRect().width;
+      go(categoryHash("Accessories"));
+      var barFiltered = document.querySelector(".shop-bar");
+      var inputFiltered = barFiltered.querySelector(".search input");
+      var filterFiltered = barFiltered.querySelector(".cat-filter-btn");
+      var inputBox = inputFiltered.getBoundingClientRect();
+      var filterBox = filterFiltered.getBoundingClientRect();
+      var headerSlot = document.querySelector(".cat-filter-current");
+      var contentChip = document.querySelector("#chips .chip[data-key='category']");
+      var clearBtn = document.querySelector("#chips [data-action='clear-filters']");
+      check("header-390-chip", inputBox.width >= searchBefore - 2 && inputBox.right <= filterBox.left + 1 && Math.abs(inputBox.top - filterBox.top) < 12 && barFiltered.getBoundingClientRect().height <= 88 && (!headerSlot || getComputedStyle(headerSlot).display === "none") && !!contentChip && !contentChip.closest(".shop-bar") && getComputedStyle(contentChip).display !== "none" && contentChip.textContent.indexOf("Accessories") !== -1 && !!clearBtn && clearBtn.parentElement === contentChip.parentElement && getComputedStyle(clearBtn).display !== "none");
+      clearFilters();
+      filter = document.querySelector(".shop-bar .cat-filter-btn");
+      avatar = document.querySelector(".shop-bar [data-action='open-account']");
       var toolbarFilter = document.querySelector(".toolbar [data-action='open-filters']");
       var sort = document.querySelector(".toolbar select");
       filter.click();
@@ -8101,6 +8116,9 @@
       document.querySelector("#cat-nav [data-cat='Accessories']").click();
       var accessoryPills = Array.prototype.map.call(document.querySelectorAll("#subcats .subcat"), function (btn) { return btn.textContent.replace(/\s+\d+$/, ""); });
       check("accessories-pills", text("#breadcrumb").indexOf("Accessories") !== -1 && accessoryPills.join("|") === "All|Hats|Bags|Belts|Other");
+      var accessoryShown = document.querySelectorAll("#grid .card").length;
+      var accessoryTitle = document.querySelector("#rack-heading .count-sup").textContent;
+      check("r038-filter", document.getElementById("count").textContent === accessoryShown + " of " + accessoryTitle && accessoryTitle === String(accessoryShown));
       var hatsBtn = document.querySelector("#subcats [data-sub='Hats']");
       hatsBtn.click();
       check("accessories-hats", hatsBtn.getAttribute("aria-disabled") === "true" ? ui.subcategory !== "Hats" : (ui.category === "Accessories" && ui.subcategory === "Hats" && (location.hash || "").indexOf("accessories/hats") !== -1));
@@ -8108,6 +8126,18 @@
       go(categoryHash("Accessories", "Hats"));
       var currentZero = document.querySelector("#subcats [data-sub='Hats']");
       check("r037-current", !!currentZero && currentZero.getAttribute("aria-pressed") === "true" && currentZero.getAttribute("aria-disabled") !== "true" && currentZero.getAttribute("tabindex") !== "-1");
+      clearFilters();
+      document.querySelector("#cat-nav [data-cat='Dresses']").click();
+      var passId = document.querySelector("#grid .card").getAttribute("data-product");
+      var passBefore = document.querySelectorAll("#grid .card").length;
+      var passDismissedWas = state.dismissed;
+      state.dismissed = Object.assign({}, state.dismissed);
+      state.dismissed[passId] = { reasons: [], note: "" };
+      go(categoryHash("Dresses"));
+      var passAfter = document.querySelectorAll("#grid .card").length;
+      var passCard = document.querySelector("#grid [data-product='" + passId + "']");
+      check("r038-passed", passBefore > 0 && passAfter === passBefore && !!passCard && passCard.classList.contains("is-passed") && document.getElementById("count").textContent === passAfter + " of " + passAfter && document.querySelector("#rack-heading .count-sup").textContent === String(passAfter));
+      state.dismissed = passDismissedWas;
       clearFilters();
       var countBefore = document.getElementById("count").textContent;
       var cardsBefore = document.querySelectorAll("#grid .card").length;
