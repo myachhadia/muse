@@ -2682,3 +2682,17 @@ details:not([open]) > :not(summary) { display: none; }
 .agents-gone { margin-top: 24px; }
 .agents-gone summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); font-size: 14px; }
 .agents-gone > .agent-meta { margin: 0 0 12px; }
+
+/* Agent setup steps: one even rhythm, nothing touching. */
+#agent-step { display: flex; flex-direction: column; gap: 16px; }
+#agent-step > * { margin: 0; }
+#agent-step > .agent-progress { margin: 4px 0 0; }
+#agent-step > .agent-step-label { margin: -6px 0 0; }
+#agent-step > h2 { margin: 0; }
+#agent-step > .agent-prompt { margin: 0; }
+#agent-step > [data-action="copy-agent-prompt"],
+#agent-step > .agent-url-row > .btn-secondary { align-self: flex-start; min-width: 120px; }
+#agent-step > .agent-label-field { display: grid; gap: 8px; margin: 8px 0 0; }
+#agent-step > .agent-checking { margin: 0; }
+#agent-step > .agent-nav { margin: 8px 0 0; }
+#agent-step > .agent-url-row { margin: 0; }

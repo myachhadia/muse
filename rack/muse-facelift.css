@@ -1537,3 +1537,24 @@ html.keyboard .agent-banner a:focus-visible {
   text-underline-offset: 3px;
 }
 #your-reason + details { margin-top: 0; }
+
+/* Landing closet card: a quiet "Coming soon" note under the description. */
+#landing .feat-body .soon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: var(--space-2) auto 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+#landing .feat-body .soon-tag {
+  font: var(--text-caps);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--color-ink);
+  font-size: 11px;
+}

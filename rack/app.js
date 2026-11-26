@@ -7137,6 +7137,8 @@
         "Every pass, save and buy, plus any reason you add, feeds your style notes. You can edit those notes any time.",
         "Your closet, stored",
         "Keep what you already own in Muse so your AI can pick pieces that go with it.",
+        "Coming soon",
+        "Outfits built from what you own, packing lists for a trip, and a note on what your closet is missing.",
         "Add up to three agents",
         "Connect up to three AI apps and set each one's name and switch. ",
         "They all share the same style preferences.",
@@ -10875,7 +10877,11 @@
       closetViz,
       h("div", { class: "feat-body" }, [
         h("h3", { text: "Your closet, stored" }),
-        h("p", { text: "Keep what you already own in Muse so your AI can pick pieces that go with it." })
+        h("p", { text: "Keep what you already own in Muse so your AI can pick pieces that go with it." }),
+        h("p", { class: "soon" }, [
+          h("span", { class: "soon-tag", text: "Coming soon" }),
+          h("span", { text: "Outfits built from what you own, packing lists for a trip, and a note on what your closet is missing." })
+        ])
       ])
     ]));
 
@@ -13255,6 +13261,12 @@
       stopAgentPoll();
       agentWalk = null;
       agentDisconnectId = "";
+      // The pop-up may have connected or removed an agent, and opening it cancels
+      // the page's own load. Reload so Agents and its "N of 3" match.
+      if (currentView === "agents") {
+        agentsPageStarted = false;
+        render();
+      }
     });
     window.addEventListener("hashchange", function () {
       if ((location.hash || "") === renderedHash) {
